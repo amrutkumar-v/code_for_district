@@ -36,7 +36,7 @@ function makePinIcon(color: string, label: string, selected = false): L.DivIcon 
       color:#ffffff;
       font-size:${selected ? 11 : 10}px;
       font-weight:700;
-      font-family:Inter,sans-serif;
+      font-family:'IBM Plex Sans',sans-serif;
     ">${label}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],

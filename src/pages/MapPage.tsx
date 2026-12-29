@@ -37,6 +37,7 @@ import {
   Input,
   Select,
 } from '../components/ui';
+import { MarkerDeclutter } from '../components/gis/MarkerDeclutter';
 import { PageHeader } from '../components/ui/PageHeader';
 import {
   CATEGORY_LABELS,
@@ -192,10 +193,10 @@ function createCheckPostIcon(
   const incCount = item.filteredIncidents.length;
 
   const html = `
-    <div style="display:inline-flex;align-items:center;gap:5px;background:#ffffff;border:2px solid ${borderColor};border-radius:9999px;padding:2.5px 8px 2.5px 5px;box-shadow:${ring};white-space:nowrap;font-family:Inter,ui-sans-serif,system-ui,sans-serif;">
+    <div style="display:inline-flex;align-items:center;gap:5px;background:#ffffff;border:2px solid ${borderColor};border-radius:9999px;padding:2.5px 8px 2.5px 5px;box-shadow:${ring};white-space:nowrap;font-family:'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;">
       <span style="width:9px;height:9px;border-radius:9999px;background:${dotBg};flex-shrink:0;display:inline-block;"></span>
-      <span style="font-size:10.5px;font-weight:700;color:#0f1f3d;line-height:1;">${escapeHtml(labelText)}</span>
-      ${isDemo ? '<span style="font-size:8.5px;font-weight:700;color:#92400e;background:#fef3c7;padding:1px 4px;border-radius:9999px;line-height:1.1;">DEMO</span>' : ''}
+      <span class="cp-detail" style="font-size:10.5px;font-weight:700;color:#0f1f3d;line-height:1;">${escapeHtml(labelText)}</span>
+      ${isDemo ? '<span class="cp-detail" style="font-size:8.5px;font-weight:700;color:#92400e;background:#fef3c7;padding:1px 4px;border-radius:9999px;line-height:1.1;">DEMO</span>' : ''}
       ${showInspectionBadge ? `<span style="font-size:9px;font-weight:700;color:#1e3a6d;background:#dce6f5;padding:1px 4px;border-radius:9999px;line-height:1.1;">${item.totalInspections}</span>` : ''}
       ${showDiscrepancyBadge && discCount > 0 ? `<span style="font-size:9px;font-weight:700;color:#92400e;background:#fef3c7;border:1px solid #f59e0b;padding:1px 4px;border-radius:9999px;line-height:1.1;">${discCount}!</span>` : ''}
       ${incCount > 0 ? `<span style="font-size:9px;font-weight:700;color:#991b1b;background:#fee2e2;border:1px solid #fca5a5;padding:1px 4px;border-radius:9999px;line-height:1.1;">${incCount} inc</span>` : ''}
@@ -222,7 +223,7 @@ function createIncidentPinIcon(incident: Incident): L.DivIcon {
         ? 'Ack.'
         : 'Inv.';
   const html = `
-    <div style="display:inline-flex;align-items:center;gap:4px;background:${bg};color:#ffffff;border:2px solid #ffffff;border-radius:6px;padding:2px 6px;box-shadow:0 2px 6px rgba(15,23,42,0.32);white-space:nowrap;font-family:Inter,ui-sans-serif,system-ui,sans-serif;font-size:9.5px;font-weight:700;line-height:1.2;">
+    <div style="display:inline-flex;align-items:center;gap:4px;background:${bg};color:#ffffff;border:2px solid #ffffff;border-radius:6px;padding:2px 6px;box-shadow:0 2px 6px rgba(15,23,42,0.32);white-space:nowrap;font-family:'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;font-size:9.5px;font-weight:700;line-height:1.2;">
       <span>!</span>
       <span>${escapeHtml(CATEGORY_LABELS[incident.category])} • ${label}</span>
     </div>
@@ -251,7 +252,7 @@ function createLabelIcon(text: string, variant: 'taluk' | 'neighbour' | 'city' |
   };
   return L.divIcon({
     className: 'ecpms-geo-label',
-    html: `<span style="display:inline-block;white-space:nowrap;pointer-events:none;font-family:Inter,ui-sans-serif,system-ui,sans-serif;${styles[variant]}">${escapeHtml(text)}</span>`,
+    html: `<span style="display:inline-block;white-space:nowrap;pointer-events:none;font-family:'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;${styles[variant]}">${escapeHtml(text)}</span>`,
     iconSize: undefined,
     iconAnchor: [24, 8],
   });
@@ -1060,6 +1061,8 @@ export function MapPage() {
                 />
               )}
 
+              <MarkerDeclutter />
+
               <MapController
                 mapRef={mapRef}
                 selectedPost={repositioning ? null : selectedItem?.post ?? null}
@@ -1129,7 +1132,7 @@ export function MapPage() {
                       const props = feat.properties as TalukProps;
                       const stat = talukStatMap.get(props.name);
                       layer.bindTooltip(
-                        `<div style="font-size:11px;font-family:Inter,sans-serif;">
+                        `<div style="font-size:11px;font-family:'IBM Plex Sans',sans-serif;">
                           <strong>${escapeHtml(props.name)} Taluk</strong><br/>
                           Posts: ${stat?.checkPostCount ?? 0} • Insp: ${stat?.inspectionsTotal ?? 0}<br/>
                           Inc: ${stat?.incidentsTotal ?? 0} • Disc/Anom: ${(stat?.routeDiscrepancies ?? 0) + (stat?.travelTimeAnomalies ?? 0)}

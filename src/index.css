@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
+@import "./fonts.css";
 
 /*
  * ECP command-centre design tokens.
@@ -146,4 +147,29 @@ select.ecpms-select::picker-icon {
   .no-print {
     display: none !important;
   }
+}
+
+/* Map marker de-cluttering: a nudged label keeps a leader line back to its true position. */
+.ecpms-cp-marker > div,
+.ecpms-inc-marker > div {
+  position: relative;
+}
+.marker-compact .cp-detail {
+  display: none;
+}
+.marker-nudged-down::after,
+.marker-nudged-up::after {
+  content: "";
+  position: absolute;
+  left: 11px;
+  width: 2px;
+  height: var(--nudge);
+  background: #0f1f3d;
+  pointer-events: none;
+}
+.marker-nudged-down::after {
+  bottom: 100%;
+}
+.marker-nudged-up::after {
+  top: 100%;
 }
