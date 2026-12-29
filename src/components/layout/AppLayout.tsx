@@ -17,6 +17,12 @@ import { NAV_ITEMS, ROLE_LABELS, type NavItemConfig } from '../../config/routes'
 import { useAppStore } from '../../store';
 import { Badge, Button } from '../ui';
 
+const ROLE_SHORT_LABELS: Record<keyof typeof ROLE_LABELS, string> = {
+  officer: 'Officer',
+  supervisor: 'Supervisor',
+  admin: 'Admin',
+};
+
 const ICONS: Record<NavItemConfig['icon'], React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
   map: Map,
@@ -72,7 +78,7 @@ export function AppLayout() {
               onClick={() => setSidebarOpen(false)}
               className={({ isActive }) =>
                 [
-                  'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                  'flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
                   isActive
                     ? 'bg-white/15 text-white shadow-xs'
                     : 'text-slate-200 hover:bg-white/10 hover:text-white',
@@ -109,7 +115,7 @@ export function AppLayout() {
           type="button"
           onClick={() => setSidebarOpen(false)}
           aria-label="Close navigation menu"
-          className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white lg:hidden cursor-pointer"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white lg:hidden cursor-pointer shrink-0"
         >
           <X className="h-5 w-5" />
         </button>
@@ -140,7 +146,7 @@ export function AppLayout() {
           fullWidth
           leftIcon={<LogOut className="h-3.5 w-3.5" />}
           onClick={handleLogout}
-          className="bg-white/10 border-white/20 text-white hover:bg-white/20 hover:border-white/30"
+          className="min-h-[44px] bg-white/10 border-white/20 text-white hover:bg-white/20 hover:border-white/30"
         >
           Sign out
         </Button>
@@ -149,15 +155,15 @@ export function AppLayout() {
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex bg-slate-50 overflow-x-clip">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col">
+      <aside className="hidden print:hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col">
         {sidebarContent}
       </aside>
 
       {/* Mobile slide-over sidebar */}
       {sidebarOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
+        <div className="fixed inset-0 z-40 flex print:hidden lg:hidden">
           <div
             className="fixed inset-0 bg-navy-950/60"
             onClick={() => setSidebarOpen(false)}
@@ -170,37 +176,55 @@ export function AppLayout() {
       )}
 
       {/* Main content area */}
-      <div className="flex flex-1 flex-col min-w-0 lg:pl-64">
-        {/* Top bar */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="flex flex-1 flex-col min-w-0 lg:pl-64 print:pl-0">
+        {/* Top bar — progressive labels prevent truncation/overlap at 390px–1920px */}
+        <header className="sticky top-0 z-20 flex min-h-14 items-center justify-between gap-2 sm:gap-3 border-b border-slate-200 bg-white px-3 py-1.5 sm:px-6 print:hidden">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open navigation menu"
-              className="inline-flex items-center justify-center rounded-lg border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-100 lg:hidden cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 lg:hidden cursor-pointer"
             >
               <Menu className="h-5 w-5" />
             </button>
             <div className="flex items-center gap-2 min-w-0">
-              <span className="truncate text-sm font-semibold text-navy-900">
+              <span className="truncate text-sm font-semibold text-navy-900 sm:hidden">
+                ECP Shivamogga
+              </span>
+              <span className="hidden truncate text-sm font-semibold text-navy-900 sm:inline lg:hidden">
+                Election Check Post
+              </span>
+              <span className="hidden truncate text-sm font-semibold text-navy-900 lg:inline">
                 Election Check Post Management System
               </span>
-              <Badge variant="amber" dot={false} className="hidden sm:inline-flex">
-                Prototype • Fictional Data
-              </Badge>
+              <div className="hidden md:flex xl:hidden shrink-0">
+                <Badge variant="amber" dot={false}>
+                  Prototype
+                </Badge>
+              </div>
+              <div className="hidden xl:flex shrink-0">
+                <Badge variant="amber" dot={false}>
+                  Prototype • Fictional Data
+                </Badge>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <Badge variant="navy" dot={false}>
-              {ROLE_LABELS[currentUser.role]}
+          <div className="flex items-center gap-2 shrink-0">
+            <Badge
+              variant="navy"
+              dot={false}
+              aria-label={`Role: ${ROLE_LABELS[currentUser.role]}`}
+            >
+              <span className="sm:hidden">{ROLE_SHORT_LABELS[currentUser.role]}</span>
+              <span className="hidden sm:inline">{ROLE_LABELS[currentUser.role]}</span>
             </Badge>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0">
-          <div className="mx-auto max-w-7xl">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 print:p-0 min-w-0">
+          <div className="mx-auto max-w-7xl print:max-w-none">
             <Outlet />
           </div>
         </main>

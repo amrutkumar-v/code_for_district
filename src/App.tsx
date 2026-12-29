@@ -1,18 +1,60 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { AppLayout } from './components/layout/AppLayout';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
 import { ROLE_HOME, ROUTE_ACCESS } from './config/routes';
 import { useAppStore } from './store';
-import { LoginPage } from './pages/LoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { MapPage } from './pages/MapPage';
-import { IncidentsPage } from './pages/IncidentsPage';
-import { IncidentDetailPage } from './pages/IncidentDetailPage';
-import { ReportsPage } from './pages/ReportsPage';
-import { InspectPage } from './pages/InspectPage';
-import { HistoryPage } from './pages/HistoryPage';
-import { CheckPostsPage } from './pages/CheckPostsPage';
-import { AdminPage } from './pages/AdminPage';
+
+// Route-level lazy loading keeps initial login/shell payload light while
+// preserving Tesseract.js lazy loading inside PlateOcrPanel.
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const MapPage = lazy(() =>
+  import('./pages/MapPage').then((m) => ({ default: m.MapPage }))
+);
+const IncidentsPage = lazy(() =>
+  import('./pages/IncidentsPage').then((m) => ({ default: m.IncidentsPage }))
+);
+const IncidentDetailPage = lazy(() =>
+  import('./pages/IncidentDetailPage').then((m) => ({ default: m.IncidentDetailPage }))
+);
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const InspectPage = lazy(() =>
+  import('./pages/InspectPage').then((m) => ({ default: m.InspectPage }))
+);
+const HistoryPage = lazy(() =>
+  import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage }))
+);
+const CheckPostsPage = lazy(() =>
+  import('./pages/CheckPostsPage').then((m) => ({ default: m.CheckPostsPage }))
+);
+const AdminPage = lazy(() =>
+  import('./pages/AdminPage').then((m) => ({ default: m.AdminPage }))
+);
+
+function RouteLoader({ fullScreen = false }: { fullScreen?: boolean }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={
+        fullScreen
+          ? 'min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 text-navy-900'
+          : 'min-h-[40vh] flex flex-col items-center justify-center gap-3 text-navy-900'
+      }
+    >
+      <Loader2 className="h-6 w-6 animate-spin text-navy-700" aria-hidden="true" />
+      <p className="text-sm font-medium text-slate-600">Loading page...</p>
+    </div>
+  );
+}
 
 function HomeRedirect() {
   const currentUser = useAppStore((s) => s.currentUser);
@@ -26,14 +68,23 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/login"
+          element={
+            <Suspense fallback={<RouteLoader fullScreen />}>
+              <LoginPage />
+            </Suspense>
+          }
+        />
 
         <Route element={<AppLayout />}>
           <Route
             path="/dashboard"
             element={
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.dashboard}>
-                <DashboardPage />
+                <Suspense fallback={<RouteLoader />}>
+                  <DashboardPage />
+                </Suspense>
               </ProtectedRoute>
             }
           />
@@ -41,7 +92,9 @@ export default function App() {
             path="/map"
             element={
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.map}>
-                <MapPage />
+                <Suspense fallback={<RouteLoader />}>
+                  <MapPage />
+                </Suspense>
               </ProtectedRoute>
             }
           />
@@ -49,7 +102,9 @@ export default function App() {
             path="/incidents"
             element={
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.incidents}>
-                <IncidentsPage />
+                <Suspense fallback={<RouteLoader />}>
+                  <IncidentsPage />
+                </Suspense>
               </ProtectedRoute>
             }
           />
@@ -57,7 +112,9 @@ export default function App() {
             path="/incidents/:id"
             element={
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.incidentDetail}>
-                <IncidentDetailPage />
+                <Suspense fallback={<RouteLoader />}>
+                  <IncidentDetailPage />
+                </Suspense>
               </ProtectedRoute>
             }
           />
@@ -65,7 +122,9 @@ export default function App() {
             path="/reports"
             element={
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.reports}>
-                <ReportsPage />
+                <Suspense fallback={<RouteLoader />}>
+                  <ReportsPage />
+                </Suspense>
               </ProtectedRoute>
             }
           />
@@ -73,7 +132,9 @@ export default function App() {
             path="/inspect"
             element={
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.inspect}>
-                <InspectPage />
+                <Suspense fallback={<RouteLoader />}>
+                  <InspectPage />
+                </Suspense>
               </ProtectedRoute>
             }
           />
@@ -81,7 +142,9 @@ export default function App() {
             path="/history"
             element={
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.history}>
-                <HistoryPage />
+                <Suspense fallback={<RouteLoader />}>
+                  <HistoryPage />
+                </Suspense>
               </ProtectedRoute>
             }
           />
@@ -89,7 +152,9 @@ export default function App() {
             path="/checkposts"
             element={
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.checkposts}>
-                <CheckPostsPage />
+                <Suspense fallback={<RouteLoader />}>
+                  <CheckPostsPage />
+                </Suspense>
               </ProtectedRoute>
             }
           />
@@ -97,7 +162,9 @@ export default function App() {
             path="/admin"
             element={
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.admin}>
-                <AdminPage />
+                <Suspense fallback={<RouteLoader />}>
+                  <AdminPage />
+                </Suspense>
               </ProtectedRoute>
             }
           />
