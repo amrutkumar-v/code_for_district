@@ -5,14 +5,143 @@ import {
   SAMPLE_INSPECTIONS,
   SAMPLE_USERS,
 } from './data/sample';
-import type {
-  CheckPost,
-  Incident,
-  Inspection,
-  SharedData,
-  TimelineEntry,
-  User,
+import {
+  INSPECTION_ISSUE_TYPES,
+  type CheckPost,
+  type Incident,
+  type Inspection,
+  type InspectionIssueType,
+  type SharedData,
+  type TimelineEntry,
+  type User,
 } from './types';
+
+// ---------------------------------------------------------------------------
+// Vehicle history helpers (shared across pages)
+// ---------------------------------------------------------------------------
+export function normalizeVehicleNo(value: string): string {
+  return value.toUpperCase().replace(/[\s-]+/g, '');
+}
+
+const ISSUE_LABEL_MAP = new Map<InspectionIssueType, string>(
+  INSPECTION_ISSUE_TYPES.map((item) => [item.value, item.label])
+);
+
+export interface VehicleHistoryIssue {
+  key: InspectionIssueType;
+  label: string;
+  count: number;
+}
+
+export interface VehicleHistoryVisit {
+  inspection: Inspection;
+  checkPostName: string;
+  issues: string[];
+  incidentId?: string;
+}
+
+export interface VehicleHistorySummary {
+  normalizedVehicleNo: string;
+  totalInspections: number;
+  checkPostCount: number;
+  pastIssues: VehicleHistoryIssue[];
+  lastThreeVisits: VehicleHistoryVisit[];
+  flaggedDocCount: number;
+}
+
+export function getVehicleHistory(
+  inspections: Inspection[],
+  incidents: Incident[],
+  checkPosts: CheckPost[],
+  vehicleNo: string
+): VehicleHistorySummary {
+  const normalizedVehicleNo = normalizeVehicleNo(vehicleNo);
+  if (!normalizedVehicleNo) {
+    return {
+      normalizedVehicleNo: '',
+      totalInspections: 0,
+      checkPostCount: 0,
+      pastIssues: [],
+      lastThreeVisits: [],
+      flaggedDocCount: 0,
+    };
+  }
+
+  const checkPostNameMap = new Map<string, string>();
+  for (const cp of checkPosts) {
+    checkPostNameMap.set(cp.id, cp.name);
+  }
+
+  const incidentsByInspection = new Map<string, Incident[]>();
+  for (const inc of incidents) {
+    const list = incidentsByInspection.get(inc.inspectionId) ?? [];
+    list.push(inc);
+    incidentsByInspection.set(inc.inspectionId, list);
+  }
+
+  const matched = inspections
+    .filter((ins) => normalizeVehicleNo(ins.vehicleNo) === normalizedVehicleNo)
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+  const uniquePosts = new Set<string>();
+  const issueCounts = new Map<InspectionIssueType, number>();
+  let flaggedDocCount = 0;
+
+  const visits: VehicleHistoryVisit[] = matched.map((ins) => {
+    uniquePosts.add(ins.checkPostId);
+    if (ins.documents.some((d) => d.status !== 'verified')) {
+      flaggedDocCount += 1;
+    }
+
+    const linkedIncidents = incidentsByInspection.get(ins.id) ?? [];
+    const visitIssueKeys = new Set<InspectionIssueType>();
+
+    if (Array.isArray(ins.issues)) {
+      for (const issue of ins.issues) {
+        visitIssueKeys.add(issue);
+      }
+    }
+    for (const inc of linkedIncidents) {
+      visitIssueKeys.add(inc.category);
+    }
+    if (ins.result === 'document_issue') {
+      visitIssueKeys.add('document_issue');
+    }
+
+    for (const key of visitIssueKeys) {
+      issueCounts.set(key, (issueCounts.get(key) ?? 0) + 1);
+    }
+
+    return {
+      inspection: ins,
+      checkPostName: checkPostNameMap.get(ins.checkPostId) ?? ins.checkPostId,
+      issues: Array.from(visitIssueKeys).map(
+        (key) => ISSUE_LABEL_MAP.get(key) ?? key
+      ),
+      incidentId: linkedIncidents[0]?.id,
+    };
+  });
+
+  const pastIssues: VehicleHistoryIssue[] = Array.from(issueCounts.entries())
+    .map(([key, count]) => ({
+      key,
+      label: ISSUE_LABEL_MAP.get(key) ?? key,
+      count,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    normalizedVehicleNo,
+    totalInspections: matched.length,
+    checkPostCount: uniquePosts.size,
+    pastIssues,
+    lastThreeVisits: visits.slice(0, 3),
+    flaggedDocCount,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Storage adapter (swap these helpers for REST/WebSocket calls later)
@@ -264,6 +393,16 @@ export type NewInspectionInput = Omit<Inspection, 'id' | 'refNo' | 'createdAt'> 
 export type NewIncidentInput = Omit<Incident, 'id' | 'createdAt' | 'timeline'> &
   Partial<Pick<Incident, 'id' | 'createdAt' | 'timeline'>>;
 
+export interface SubmitInspectionInput {
+  inspection: NewInspectionInput;
+  incident?: Omit<NewIncidentInput, 'inspectionId' | 'checkPostId' | 'createdAt'>;
+}
+
+export interface SubmitInspectionResult {
+  inspection: Inspection;
+  incident: Incident | null;
+}
+
 export type NewCheckPostInput = Omit<CheckPost, 'id'> &
   Partial<Pick<CheckPost, 'id'>>;
 
@@ -292,6 +431,7 @@ export interface AppStoreState {
   // Shared record actions (localStorage — synced live across browser tabs)
   updateUser: (id: string, patch: UserPatch) => User | null;
   addInspection: (input: NewInspectionInput) => Inspection;
+  submitInspection: (input: SubmitInspectionInput) => SubmitInspectionResult;
   addIncident: (input: NewIncidentInput) => Incident;
   updateIncident: (
     id: string,
@@ -390,6 +530,51 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       };
       commitSharedData(next);
       return record;
+    },
+
+    submitInspection: ({ inspection: input, incident: incidentInput }) => {
+      const latest = readSharedData();
+      const createdAt = input.createdAt ?? new Date().toISOString();
+      const inspectionRecord: Inspection = {
+        ...input,
+        id: input.id ?? createId('ins'),
+        refNo: input.refNo ?? generateInspectionRefNo(latest.inspections.length),
+        createdAt,
+      };
+
+      let incidentRecord: Incident | null = null;
+      if (incidentInput) {
+        const actorId = get().currentUser?.id ?? inspectionRecord.officerId ?? 'system';
+        const defaultTimeline: TimelineEntry[] = [
+          {
+            time: createdAt,
+            userId: actorId,
+            action: 'Incident reported',
+            note: 'Logged as suspected violation pending officer review.',
+          },
+        ];
+        incidentRecord = {
+          ...incidentInput,
+          id: incidentInput.id ?? createId('inc'),
+          inspectionId: inspectionRecord.id,
+          checkPostId: inspectionRecord.checkPostId,
+          createdAt,
+          timeline:
+            incidentInput.timeline && incidentInput.timeline.length > 0
+              ? incidentInput.timeline
+              : defaultTimeline,
+        };
+      }
+
+      const next: StoredSharedData = {
+        ...latest,
+        inspections: [inspectionRecord, ...latest.inspections],
+        incidents: incidentRecord
+          ? [incidentRecord, ...latest.incidents]
+          : latest.incidents,
+      };
+      commitSharedData(next);
+      return { inspection: inspectionRecord, incident: incidentRecord };
     },
 
     addIncident: (input) => {

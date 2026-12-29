@@ -44,6 +44,7 @@ export interface DocumentCheck {
   expiryDate?: string;
   status: DocumentStatus;
   remarks?: string;
+  attachmentIds?: string[];
 }
 
 export type VehicleType =
@@ -56,7 +57,9 @@ export type VehicleType =
   | 'Bus'
   | 'Other';
 
-export type InspectionResult = 'cleared' | 'suspected';
+export type InspectionResult = 'cleared' | 'document_issue' | 'suspected';
+
+export type InspectionIssueType = 'document_issue' | IncidentCategory;
 
 export interface Inspection {
   id: string;
@@ -76,6 +79,11 @@ export interface Inspection {
   cashPurpose?: string;
   goods: string;
   photos: string[];
+  photoIds?: string[];
+  videoId?: string;
+  issues?: InspectionIssueType[];
+  issueDescription?: string;
+  overrideReason?: string;
   remarks: string;
   result: InspectionResult;
 }
@@ -148,6 +156,18 @@ export const DOCUMENT_STATUSES: DocumentStatus[] = [
 ];
 
 export const INCIDENT_CATEGORIES: { value: IncidentCategory; label: string }[] = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'liquor', label: 'Liquor' },
+  { value: 'drugs', label: 'Drugs' },
+  { value: 'weapons', label: 'Weapons' },
+  { value: 'other', label: 'Other' },
+];
+
+export const INSPECTION_ISSUE_TYPES: {
+  value: InspectionIssueType;
+  label: string;
+}[] = [
+  { value: 'document_issue', label: 'Document issue' },
   { value: 'cash', label: 'Cash' },
   { value: 'liquor', label: 'Liquor' },
   { value: 'drugs', label: 'Drugs' },
