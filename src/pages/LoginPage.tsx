@@ -126,9 +126,18 @@ export function LoginPage() {
   };
 
   const handleResetDemo = () => {
-    resetDemoData();
-    setResetMessage('Sample check posts, inspections, and incidents were restored.');
-    window.setTimeout(() => setResetMessage(''), 4000);
+    try {
+      resetDemoData();
+      setError('');
+      setResetMessage('Sample check posts, inspections, and incidents were restored.');
+      window.setTimeout(() => setResetMessage(''), 4000);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to reset sample data in browser storage.'
+      );
+    }
   };
 
   return (
@@ -480,15 +489,15 @@ export function LoginPage() {
               </p>
             )}
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="min-h-[44px] sm:min-h-[38px] self-start sm:self-auto"
-            leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-            onClick={handleResetDemo}
-          >
-            Reset sample data
-          </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-[44px] self-start sm:self-auto"
+              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+              onClick={handleResetDemo}
+            >
+              Reset sample data
+            </Button>
         </footer>
       </div>
     </div>
