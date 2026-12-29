@@ -21,6 +21,7 @@ import { computeOperationalInsights } from '../../lib/anomalyAnalytics';
 import { isAssignmentExpiredNeedsRenewal, isAssignmentExpiringSoon } from '../../lib/deploymentEngine';
 import { useAppStore } from '../../store';
 import { Badge } from '../ui';
+import { BrandEmblem } from '../ui/BrandEmblem';
 
 const ICONS: Record<NavItemConfig['icon'], React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
@@ -199,9 +200,7 @@ export function AppLayout() {
     <div className="flex h-full flex-col bg-navy-950 text-white">
       <div className="flex items-center justify-between gap-2 border-b border-white/10 px-5 py-4">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border-2 border-khaki-400 font-display text-sm font-bold text-khaki-300">
-            ECP
-          </div>
+          <BrandEmblem size="md" />
           <div className="min-w-0">
             <p className="truncate font-display text-base font-bold leading-tight">{t('app.brand')}</p>
             <p className="truncate text-xs leading-tight text-slate-300">{t('app.tagline')}</p>
@@ -280,6 +279,7 @@ export function AppLayout() {
             >
               <Menu className="h-5 w-5" />
             </button>
+            <BrandEmblem size="sm" className="lg:hidden" />
             <div className="min-w-0">
               <p className="truncate font-display text-base font-bold leading-tight text-navy-900">
                 {sectionLabel}
@@ -547,14 +547,13 @@ export function AppLayout() {
           <div className="mx-auto w-full max-w-[1400px] flex-1 print:max-w-none">
             <Outlet />
           </div>
-          {dataMode === 'demo' && (
-            <footer
-              aria-label={t('app.mode.demoFooter')}
-              className="mx-auto mt-8 w-full max-w-[1400px] border-t border-slate-200 pt-3 text-center text-[11px] text-slate-500 print:hidden"
-            >
-              {t('app.mode.demoFooter')}
-            </footer>
-          )}
+          <footer
+            aria-label={t('branding.hackathonDisclosure')}
+            className="mx-auto mt-8 w-full max-w-[1400px] border-t border-slate-200 pt-3 text-center text-[11px] text-slate-500 print:hidden"
+          >
+            {dataMode === 'demo' ? `${t('app.mode.demoFooter')} · ` : ''}
+            {t('branding.hackathonDisclosure')}
+          </footer>
         </main>
 
         <nav

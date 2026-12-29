@@ -687,6 +687,8 @@ export const KN_MESSAGES: Record<TranslationKey, string> = {
   'roster.status.completed': 'ಪೂರ್ಣಗೊಂಡಿದೆ',
   'roster.status.archived': 'ಸಂಗ್ರಹಿಸಲಾಗಿದೆ',
   'reports.tab.rosters': 'ರೋಸ್ಟರ್ ಮತ್ತು ಪಾಳಿಗಳು',
+  'branding.emblemAlt': 'ಕರ್ನಾಟಕ ರಾಜ್ಯ ಪೊಲೀಸ್ ಲಾಂಛನ',
+  'branding.hackathonDisclosure': 'ಹ್ಯಾಕಥಾನ್ ಯೋಜನೆ (Code for District — PS-04). ಆಯೋಜಕರ ಅನುಮೋದನೆಗೆ ಒಳಪಟ್ಟು ಲಾಂಛನ ಪ್ರದರ್ಶಿಸಲಾಗಿದೆ; ಇದು ಅಧಿಕೃತ ಸರ್ಕಾರಿ ಅನುಮೋದನೆ ಅಲ್ಲ.',
 };
 
 /**

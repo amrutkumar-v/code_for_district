@@ -20,6 +20,7 @@ import { backendDataProvider } from '../lib/dataProvider';
 import { useAppStore } from '../store';
 import type { User, UserRole } from '../types';
 import { Badge, Button, Input, Select } from '../components/ui';
+import { BrandEmblem } from '../components/ui/BrandEmblem';
 import { DISTRICT_PATH, DISTRICT_POSTS, DISTRICT_VIEWBOX, TALUK_PATH } from '../data/districtOutline';
 
 const ROLE_ORDER: UserRole[] = ['officer', 'station_roster_manager', 'supervisor', 'admin'];
@@ -185,16 +186,11 @@ export function LoginPage() {
     <div className="flex min-h-screen flex-col bg-white lg:flex-row">
       {/* Identity panel: district outline drawn from the same boundaries the GIS uses */}
       <section className="relative flex flex-col overflow-hidden bg-navy-950 px-5 py-5 text-white sm:px-8 lg:sticky lg:top-0 lg:h-screen lg:w-[46%] lg:px-12 lg:py-10">
-        <div className="flex items-center gap-3">
-          <div
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border-2 border-khaki-400 font-display text-sm font-bold text-khaki-300"
-            aria-hidden="true"
-          >
-            ECP
-          </div>
+        <div className="flex items-center gap-4">
+          <BrandEmblem size="lg" />
           <div className="leading-tight">
-            <p className="font-display text-base font-bold">{t('app.brand')}</p>
-            <p className="text-xs text-slate-300">{t('app.org')}</p>
+            <p className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">{t('app.brand')}</p>
+            <p className="mt-0.5 text-xs sm:text-sm font-medium text-khaki-300">{t('app.org')}</p>
           </div>
         </div>
 
@@ -228,6 +224,9 @@ export function LoginPage() {
 
         <p className="mt-4 hidden text-xs text-slate-400 lg:block">
           {t('login.osmAttribution')}{backendMode ? '' : ` ${t('login.illustrativePosts')}`}
+        </p>
+        <p className="mt-1.5 text-[11px] text-slate-400">
+          {t('branding.hackathonDisclosure')}
         </p>
       </section>
 

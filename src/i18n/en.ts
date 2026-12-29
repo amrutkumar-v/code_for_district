@@ -676,6 +676,8 @@ export const EN_MESSAGES = {
   'roster.status.completed': 'Completed',
   'roster.status.archived': 'Archived',
   'reports.tab.rosters': 'Rosters & Shifts',
+  'branding.emblemAlt': 'Karnataka State Police emblem',
+  'branding.hackathonDisclosure': 'Hackathon project (Code for District — PS-04). Emblem displayed subject to organizer authorization; does not imply official government endorsement.',
 } as const;
 
 export type TranslationKey = keyof typeof EN_MESSAGES;
