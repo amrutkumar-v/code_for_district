@@ -34,7 +34,6 @@ export interface TalukAggregateStat {
   activeCheckPostCount: number;
   inspectionsTotal: number;
   inspectionsCleared: number;
-  inspectionsDocIssue: number;
   inspectionsSuspected: number;
   incidentsTotal: number;
   incidentsOpen: number;
@@ -159,7 +158,6 @@ export function computeDistrictGeoAnalytics(params: {
       activeCheckPostCount: 0,
       inspectionsTotal: 0,
       inspectionsCleared: 0,
-      inspectionsDocIssue: 0,
       inspectionsSuspected: 0,
       incidentsTotal: 0,
       incidentsOpen: 0,
@@ -218,9 +216,8 @@ export function computeDistrictGeoAnalytics(params: {
     const tStat = tName ? talukMap.get(tName) : undefined;
     if (tStat) {
       tStat.inspectionsTotal += 1;
-      if (ins.result === 'cleared') tStat.inspectionsCleared += 1;
-      else if (ins.result === 'document_issue') tStat.inspectionsDocIssue += 1;
-      else if (ins.result === 'suspected') tStat.inspectionsSuspected += 1;
+      if (ins.result === 'suspected') tStat.inspectionsSuspected += 1;
+      else tStat.inspectionsCleared += 1;
     }
   }
 

@@ -35,12 +35,13 @@ import {
 } from './lib/travelTimeEngine';
 import {
   DEFAULT_OVERDUE_GRACE_MINUTES,
-  INSPECTION_ISSUE_TYPES,
+  INCIDENT_CATEGORIES,
+  violationIssues,
   type CheckPost,
   type CheckpostRouteEstimate,
   type Incident,
   type Inspection,
-  type InspectionIssueType,
+  type IncidentCategory,
   type JourneyAlert,
   type JourneyAlertStatus,
   type JourneyEvent,
@@ -80,12 +81,12 @@ export function normalizeVehicleNo(value: string): string {
   return value.toUpperCase().replace(/[\s-]+/g, '');
 }
 
-const ISSUE_LABEL_MAP = new Map<InspectionIssueType, string>(
-  INSPECTION_ISSUE_TYPES.map((item) => [item.value, item.label])
+const ISSUE_LABEL_MAP = new Map<IncidentCategory, string>(
+  INCIDENT_CATEGORIES.map((item) => [item.value, item.label])
 );
 
 export interface VehicleHistoryIssue {
-  key: InspectionIssueType;
+  key: IncidentCategory;
   label: string;
   count: number;
 }
@@ -103,7 +104,6 @@ export interface VehicleHistorySummary {
   checkPostCount: number;
   pastIssues: VehicleHistoryIssue[];
   lastThreeVisits: VehicleHistoryVisit[];
-  flaggedDocCount: number;
 }
 
 export function getVehicleHistory(
@@ -120,7 +120,6 @@ export function getVehicleHistory(
       checkPostCount: 0,
       pastIssues: [],
       lastThreeVisits: [],
-      flaggedDocCount: 0,
     };
   }
 
@@ -144,28 +143,14 @@ export function getVehicleHistory(
     );
 
   const uniquePosts = new Set<string>();
-  const issueCounts = new Map<InspectionIssueType, number>();
-  let flaggedDocCount = 0;
+  const issueCounts = new Map<IncidentCategory, number>();
 
   const visits: VehicleHistoryVisit[] = matched.map((ins) => {
     uniquePosts.add(ins.checkPostId);
-    if (ins.documents.some((d) => d.status !== 'verified')) {
-      flaggedDocCount += 1;
-    }
-
     const linkedIncidents = incidentsByInspection.get(ins.id) ?? [];
-    const visitIssueKeys = new Set<InspectionIssueType>();
-
-    if (Array.isArray(ins.issues)) {
-      for (const issue of ins.issues) {
-        visitIssueKeys.add(issue);
-      }
-    }
+    const visitIssueKeys = new Set<IncidentCategory>(violationIssues(ins.issues));
     for (const inc of linkedIncidents) {
       visitIssueKeys.add(inc.category);
-    }
-    if (ins.result === 'document_issue') {
-      visitIssueKeys.add('document_issue');
     }
 
     for (const key of visitIssueKeys) {
@@ -196,7 +181,6 @@ export function getVehicleHistory(
     checkPostCount: uniquePosts.size,
     pastIssues,
     lastThreeVisits: visits.slice(0, 3),
-    flaggedDocCount,
   };
 }
 

@@ -61,7 +61,6 @@ interface CheckPostRow {
   post: CheckPost;
   totalInspections: number;
   cleared: number;
-  docIssues: number;
   suspected: number;
   openIncidents: number;
   officerNames: string[];
@@ -154,11 +153,9 @@ export function CheckPostsPage() {
     return checkPosts.map((post) => {
       const postInspections = inspections.filter((i) => i.checkPostId === post.id);
       let cleared = 0;
-      let docIssues = 0;
       let suspected = 0;
       for (const ins of postInspections) {
-        if (ins.result === 'document_issue') docIssues += 1;
-        else if (ins.result === 'suspected') suspected += 1;
+        if (ins.result === 'suspected') suspected += 1;
         else cleared += 1;
       }
       const openIncidents = incidents.filter(
@@ -171,7 +168,6 @@ export function CheckPostsPage() {
         post,
         totalInspections: postInspections.length,
         cleared,
-        docIssues,
         suspected,
         openIncidents,
         officerNames,
@@ -423,9 +419,6 @@ export function CheckPostsPage() {
           <Badge variant="neutral" dot={false}>
             {row.totalInspections} total
           </Badge>
-          {row.docIssues > 0 && (
-            <Badge variant="amber">{row.docIssues} doc</Badge>
-          )}
           {row.suspected > 0 && (
             <Badge variant="suspected">{row.suspected} susp.</Badge>
           )}
@@ -704,9 +697,6 @@ export function CheckPostsPage() {
                     <Badge variant="neutral" dot={false}>
                       {row.totalInspections} inspections
                     </Badge>
-                    {row.docIssues > 0 && (
-                      <Badge variant="amber">{row.docIssues} doc issue</Badge>
-                    )}
                     {row.suspected > 0 && (
                       <Badge variant="suspected">{row.suspected} suspected</Badge>
                     )}

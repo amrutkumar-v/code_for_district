@@ -510,8 +510,7 @@ export function LoginPage() {
                 'Backend mode: no fictional fallback records are loaded.'
               ) : (
                 <>
-                  DEMO mode: all names, vehicles and records are fictional, and document checks are{' '}
-                  <strong>Simulated</strong>. Each browser tab keeps its own session.
+                  DEMO mode: all names, vehicles and records are fictional. Each browser tab keeps its own session.
                 </>
               )}
             </p>

@@ -1,12 +1,10 @@
 import type { BadgeVariant } from '../ui';
 import type {
   CheckPost,
-  DocumentType,
   Incident,
   IncidentCategory,
   IncidentStatus,
-  InspectionIssueType,
-  InspectionResult,
+  InspectionOutcome,
 } from '../../types';
 
 export const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
@@ -46,22 +44,6 @@ export const CATEGORY_LABELS: Record<IncidentCategory, string> = {
   other: 'Other',
 };
 
-export const ISSUE_LABELS: Record<InspectionIssueType, string> = {
-  document_issue: 'Document issue',
-  cash: 'Cash',
-  liquor: 'Liquor',
-  drugs: 'Drugs',
-  weapons: 'Weapons',
-  other: 'Other',
-};
-
-export const DOC_TYPE_LABELS: Record<DocumentType, string> = {
-  rc: 'RC Book',
-  licence: 'Driving Licence',
-  insurance: 'Insurance',
-  other: 'Other Permit',
-};
-
 export const INCIDENT_STATUS_META: Record<
   IncidentStatus,
   { label: string; variant: BadgeVariant; order: number }
@@ -73,7 +55,7 @@ export const INCIDENT_STATUS_META: Record<
 };
 
 export const INSPECTION_RESULT_META: Record<
-  InspectionResult,
+  InspectionOutcome,
   { label: string; shortLabel: string; variant: BadgeVariant; color: string }
 > = {
   cleared: {
@@ -81,12 +63,6 @@ export const INSPECTION_RESULT_META: Record<
     shortLabel: 'Cleared',
     variant: 'cleared',
     color: '#059669',
-  },
-  document_issue: {
-    label: 'Document issue',
-    shortLabel: 'Doc issue',
-    variant: 'amber',
-    color: '#d97706',
   },
   suspected: {
     label: 'Suspected violation',

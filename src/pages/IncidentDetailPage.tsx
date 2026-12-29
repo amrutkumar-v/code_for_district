@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  FileText,
   IndianRupee,
   MessageSquarePlus,
   ShieldAlert,
@@ -25,10 +24,8 @@ import { EvidenceGallery } from '../components/command/EvidenceGallery';
 import {
   CATEGORY_LABELS,
   CLOSURE_DISPOSITION_LABELS,
-  DOC_TYPE_LABELS,
   INCIDENT_STATUS_META,
   INSPECTION_RESULT_META,
-  ISSUE_LABELS,
   formatCurrency,
   formatDateTime,
   parseIncidentReviewSummary,
@@ -38,6 +35,8 @@ import { useAppStore } from '../store';
 import {
   INCIDENT_STATUSES,
   type IncidentStatus,
+  inspectionOutcome,
+  violationIssues,
 } from '../types';
 
 const STATUS_ACTIONS: Record<
@@ -428,18 +427,15 @@ export function IncidentDetailPage() {
                 </p>
               </div>
 
-              {linkedInspection?.issues && linkedInspection.issues.length > 0 && (
+              {linkedInspection && violationIssues(linkedInspection.issues).length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-xs font-semibold text-slate-600">
                     Selected Issues from Inspection
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {linkedInspection.issues.map((issue) => (
-                      <Badge
-                        key={issue}
-                        variant={issue === 'document_issue' ? 'amber' : 'suspected'}
-                      >
-                        {ISSUE_LABELS[issue] ?? issue}
+                    {violationIssues(linkedInspection.issues).map((issue) => (
+                      <Badge key={issue} variant="suspected">
+                        {CATEGORY_LABELS[issue] ?? issue}
                       </Badge>
                     ))}
                   </div>
@@ -466,19 +462,13 @@ export function IncidentDetailPage() {
                 </div>
               )}
 
-              {linkedInspection?.overrideReason && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                  <p className="font-semibold">Override Reason Recorded</p>
-                  <p className="mt-0.5">{linkedInspection.overrideReason}</p>
-                </div>
-              )}
             </div>
           </Card>
 
           {/* Evidence Gallery */}
           <Card
             title="Evidence"
-            subtitle="Photos, document PDFs, and inspection videos loaded from local mediaDb (IndexedDB)"
+            subtitle="Photos, evidence PDFs, and inspection videos loaded from local mediaDb (IndexedDB)"
           >
             <EvidenceGallery incident={incident} inspection={linkedInspection} />
           </Card>
@@ -493,8 +483,8 @@ export function IncidentDetailPage() {
             }
             action={
               linkedInspection ? (
-                <Badge variant={INSPECTION_RESULT_META[linkedInspection.result].variant}>
-                  {INSPECTION_RESULT_META[linkedInspection.result].label}
+                <Badge variant={INSPECTION_RESULT_META[inspectionOutcome(linkedInspection.result)].variant}>
+                  {INSPECTION_RESULT_META[inspectionOutcome(linkedInspection.result)].label}
                 </Badge>
               ) : undefined
             }
@@ -593,72 +583,6 @@ export function IncidentDetailPage() {
                     </div>
                   </div>
                 )}
-
-                {/* Document Checklist */}
-                <div className="pt-3 border-t border-slate-200 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                      Document Checks
-                    </p>
-                    <Badge variant="amber" dot={false}>
-                      Simulated Verification
-                    </Badge>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-lg border border-slate-200">
-                    <table className="min-w-full divide-y divide-slate-200 text-xs">
-                      <thead className="bg-slate-50">
-                        <tr>
-                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
-                            Document
-                          </th>
-                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
-                            Number
-                          </th>
-                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
-                            Expiry
-                          </th>
-                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
-                            Status
-                          </th>
-                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
-                            Remarks / Files
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200 bg-white">
-                        {linkedInspection.documents.map((doc) => (
-                          <tr key={doc.type}>
-                            <td className="px-3 py-2.5 font-semibold text-navy-900 whitespace-nowrap">
-                              {DOC_TYPE_LABELS[doc.type] ?? doc.type}
-                            </td>
-                            <td className="px-3 py-2.5 font-mono text-slate-700 whitespace-nowrap">
-                              {doc.number}
-                            </td>
-                            <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
-                              {doc.expiryDate ?? '—'}
-                            </td>
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <Badge variant={doc.status}>
-                                {doc.status.charAt(0).toUpperCase() + doc.status.slice(1)}
-                              </Badge>
-                            </td>
-                            <td className="px-3 py-2.5 text-slate-600">
-                              <span>{doc.remarks ?? '—'}</span>
-                              {doc.attachmentIds && doc.attachmentIds.length > 0 && (
-                                <span className="ml-2 inline-block font-semibold text-navy-700">
-                                  ({doc.attachmentIds.length} file
-                                  {doc.attachmentIds.length === 1 ? '' : 's'})
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
               </div>
             )}
           </Card>

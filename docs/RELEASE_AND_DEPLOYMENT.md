@@ -11,7 +11,7 @@
 
 ECP Shivamogga converts manually collected vehicle-inspection records across checkposts into structured, district-wide operational visibility:
 
-- **Field inspection capture (`/inspect`)** — Manual plate entry or client-side OCR assist, driver/passenger/document/goods/cash capture, local evidence attachments, auto-saved drafts, and instant repeat-vehicle & active-journey lookup.
+- **Field inspection capture (`/inspect`)** — Manual plate entry or client-side OCR assist, driver/passenger/goods/cash capture, local evidence attachments, auto-saved drafts, and instant repeat-vehicle & active-journey lookup.
 - **Cross-checkpost journey monitoring (`/dashboard`, `/inspect`)** — Links declared destinations and expected next checkposts to subsequent arrivals; flags route discrepancies and overdue journeys as observations requiring human review.
 - **Travel time anomaly detection (TTAD)** — Compares recorded arrival timestamps against cached OSRM road-network driving durations with configurable tolerances (`late = 30 min`, `early = max(5 min, 25%)`), requiring officer acknowledgement and explanation (including `Driver unable to provide an explanation`).
 - **Real Shivamogga district GIS (`/map`, `/checkposts`)** — Verified WGS84 OpenStreetMap boundaries (district, all 7 taluks, 5 neighbouring districts), road network (NH/SH/MDR), rivers/reservoirs, major towns/villages, checkpost registry, journey overlays, route estimator, aggregate taluk analytics, and **automatic offline vector fallback**.

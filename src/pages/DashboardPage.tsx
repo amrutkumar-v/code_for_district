@@ -8,7 +8,6 @@ import {
   BellRing,
   CheckCircle2,
   ClipboardCheck,
-  FileWarning,
   Map as MapIcon,
   ShieldAlert,
   X,
@@ -42,7 +41,7 @@ import {
   shortPostLabel,
 } from '../components/command/commandUtils';
 import { useAppStore } from '../store';
-import type { CheckPost, InspectionResult } from '../types';
+import { inspectionOutcome, type CheckPost, type InspectionResult } from '../types';
 
 interface ActivityItem {
   id: string;
@@ -54,7 +53,6 @@ interface ActivityItem {
   checkPostName: string;
   badgeLabel: string;
   badgeVariant: BadgeVariant;
-  subBadgeLabel?: string;
   href?: string;
   isLiveNew: boolean;
 }
@@ -63,7 +61,6 @@ interface CheckPostSummaryRow {
   post: CheckPost;
   inspectionsCount: number;
   clearedCount: number;
-  documentIssueCount: number;
   suspectedCount: number;
   openIncidentsCount: number;
   totalCash: number;
@@ -165,19 +162,14 @@ export function DashboardPage() {
     const activePosts = checkPosts.filter((cp) => cp.status === 'active').length;
     const inactivePosts = checkPosts.length - activePosts;
     let clearedCount = 0;
-    let documentIssueCount = 0;
     let suspectedCount = 0;
     let totalCash = 0;
-    let documentIssueCash = 0;
     let suspectedCash = 0;
 
     for (const ins of inspections) {
       const cash = Number(ins.cashAmount) || 0;
       totalCash += cash;
-      if (ins.result === 'document_issue') {
-        documentIssueCount += 1;
-        documentIssueCash += cash;
-      } else if (ins.result === 'suspected') {
+      if (ins.result === 'suspected') {
         suspectedCount += 1;
         suspectedCash += cash;
       } else {
@@ -196,7 +188,6 @@ export function DashboardPage() {
       totalPosts: checkPosts.length,
       totalInspections: inspections.length,
       clearedCount,
-      documentIssueCount,
       suspectedCount,
       openIncidents,
       reportedIncidents,
@@ -204,7 +195,6 @@ export function DashboardPage() {
       investigatingIncidents,
       closedIncidents: incidents.length - openIncidents,
       totalCash,
-      documentIssueCash,
       suspectedCash,
     };
   }, [checkPosts, inspections, incidents]);
@@ -235,18 +225,15 @@ export function DashboardPage() {
     return checkPosts.map((cp) => {
       const postInspections = inspections.filter((i) => i.checkPostId === cp.id);
       let cleared = 0;
-      let documentIssue = 0;
       let suspected = 0;
       for (const ins of postInspections) {
-        if (ins.result === 'document_issue') documentIssue += 1;
-        else if (ins.result === 'suspected') suspected += 1;
+        if (ins.result === 'suspected') suspected += 1;
         else cleared += 1;
       }
       return {
         label: shortPostLabel(cp),
         fullName: cp.name,
         Cleared: cleared,
-        'Document issue': documentIssue,
         'Suspected violation': suspected,
       };
     });
@@ -256,16 +243,14 @@ export function DashboardPage() {
   const vehicleTypeChartData = useMemo(() => {
     const counts = new Map<
       string,
-      { cleared: number; documentIssue: number; suspected: number }
+      { cleared: number; suspected: number }
     >();
     for (const ins of inspections) {
       const current = counts.get(ins.vehicleType) ?? {
         cleared: 0,
-        documentIssue: 0,
         suspected: 0,
       };
-      if (ins.result === 'document_issue') current.documentIssue += 1;
-      else if (ins.result === 'suspected') current.suspected += 1;
+      if (ins.result === 'suspected') current.suspected += 1;
       else current.cleared += 1;
       counts.set(ins.vehicleType, current);
     }
@@ -274,9 +259,8 @@ export function DashboardPage() {
         vehicleType,
         fullName: vehicleType,
         Cleared: tally.cleared,
-        'Document issue': tally.documentIssue,
         'Suspected violation': tally.suspected,
-        total: tally.cleared + tally.documentIssue + tally.suspected,
+        total: tally.cleared + tally.suspected,
       }))
       .sort((a, b) => b.total - a.total);
   }, [inspections]);
@@ -286,13 +270,11 @@ export function DashboardPage() {
     return checkPosts.map((post) => {
       const postInspections = inspections.filter((i) => i.checkPostId === post.id);
       let clearedCount = 0;
-      let documentIssueCount = 0;
       let suspectedCount = 0;
       let totalCash = 0;
       for (const ins of postInspections) {
         totalCash += Number(ins.cashAmount) || 0;
-        if (ins.result === 'document_issue') documentIssueCount += 1;
-        else if (ins.result === 'suspected') suspectedCount += 1;
+        if (ins.result === 'suspected') suspectedCount += 1;
         else clearedCount += 1;
       }
       const openIncidentsCount = incidents.filter(
@@ -302,7 +284,6 @@ export function DashboardPage() {
         post,
         inspectionsCount: postInspections.length,
         clearedCount,
-        documentIssueCount,
         suspectedCount,
         openIncidentsCount,
         totalCash,
@@ -326,14 +307,13 @@ export function DashboardPage() {
 
     for (const ins of inspections) {
       const cpName = checkPostMap.get(ins.checkPostId)?.name ?? ins.checkPostId;
-      const outcomeMeta = INSPECTION_RESULT_META[ins.result];
-      const hasDocFlag = ins.documents.some((d) => d.status !== 'verified');
+      const outcomeMeta = INSPECTION_RESULT_META[inspectionOutcome(ins.result)];
       const linkedIncidentId = incidentByInspectionMap.get(ins.id);
 
       items.push({
         id: `act-ins-${ins.id}`,
         kind: 'inspection',
-        outcome: ins.result,
+        outcome: inspectionOutcome(ins.result),
         timestamp: ins.createdAt,
         title: `${ins.vehicleNo} (${ins.vehicleType})`,
         detail: `${ins.refNo} • ${userNameMap.get(ins.officerId) ?? ins.officerId}${
@@ -342,12 +322,6 @@ export function DashboardPage() {
         checkPostName: cpName,
         badgeLabel: outcomeMeta.label,
         badgeVariant: outcomeMeta.variant,
-        subBadgeLabel:
-          hasDocFlag && ins.result !== 'document_issue'
-            ? 'Simulated doc flag'
-            : ins.result === 'document_issue'
-              ? 'No incident'
-              : undefined,
         href: linkedIncidentId ? `/incidents/${linkedIncidentId}` : undefined,
         isLiveNew: !initialIns?.has(ins.id),
       });
@@ -439,19 +413,6 @@ export function DashboardPage() {
       render: (row) => (
         <Badge variant="cleared">{row.clearedCount}</Badge>
       ),
-    },
-    {
-      key: 'documentIssues',
-      header: 'Doc',
-      align: 'right',
-      className: 'px-2.5 py-2.5',
-      headerClassName: 'px-2.5',
-      render: (row) =>
-        row.documentIssueCount > 0 ? (
-          <Badge variant="amber">{row.documentIssueCount}</Badge>
-        ) : (
-          <span className="text-xs text-slate-500 tabular-nums">0</span>
-        ),
     },
     {
       key: 'suspected',
@@ -606,7 +567,7 @@ export function DashboardPage() {
               <span className="font-mono font-semibold">
                 {newlyArrivedInspections[0].vehicleNo}
               </span>{' '}
-              ({INSPECTION_RESULT_META[newlyArrivedInspections[0].result].label}) at{' '}
+              ({INSPECTION_RESULT_META[inspectionOutcome(newlyArrivedInspections[0].result)].label}) at{' '}
               {checkPostMap.get(newlyArrivedInspections[0].checkPostId)?.name ??
                 newlyArrivedInspections[0].checkPostId}
               .
@@ -649,7 +610,7 @@ export function DashboardPage() {
           {
             label: 'Vehicles inspected',
             value: kpis.totalInspections,
-            detail: `${kpis.clearedCount} cleared, ${kpis.documentIssueCount} document issue, ${kpis.suspectedCount} suspected`,
+            detail: `${kpis.clearedCount} cleared, ${kpis.suspectedCount} suspected`,
             onSelect: () => navigate('/history'),
           },
           {
@@ -767,7 +728,7 @@ export function DashboardPage() {
         <Card
           className="min-w-0"
           title="Inspections by Check Post"
-          subtitle="Cleared (green), document issues (amber), and suspected violations (red)"
+          subtitle="Cleared (green) and suspected violations (red)"
           action={<Badge variant="neutral" dot={false}>{checkPosts.length} posts</Badge>}
         >
           {checkPostChartData.length === 0 ? (
@@ -805,13 +766,6 @@ export function DashboardPage() {
                       radius={[0, 0, 0, 0]}
                     />
                     <Bar
-                      dataKey="Document issue"
-                      stackId="a"
-                      fill="#d97706"
-                      isAnimationActive={false}
-                      radius={[0, 0, 0, 0]}
-                    />
-                    <Bar
                       dataKey="Suspected violation"
                       stackId="a"
                       fill="#dc2626"
@@ -828,7 +782,7 @@ export function DashboardPage() {
         <Card
           className="min-w-0"
           title="Inspections by Vehicle Type"
-          subtitle="Cleared (green), document issues (amber), and suspected violations (red)"
+          subtitle="Cleared (green) and suspected violations (red)"
           action={
             <Badge variant="neutral" dot={false}>
               {vehicleTypeChartData.length} types
@@ -866,13 +820,6 @@ export function DashboardPage() {
                       dataKey="Cleared"
                       stackId="v"
                       fill="#059669"
-                      isAnimationActive={false}
-                      radius={[0, 0, 0, 0]}
-                    />
-                    <Bar
-                      dataKey="Document issue"
-                      stackId="v"
-                      fill="#d97706"
                       isAnimationActive={false}
                       radius={[0, 0, 0, 0]}
                     />
@@ -937,15 +884,11 @@ export function DashboardPage() {
                         'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border',
                         item.kind === 'incident' || item.outcome === 'suspected'
                           ? 'bg-red-50 border-red-200 text-red-700'
-                          : item.outcome === 'document_issue'
-                            ? 'bg-amber-50 border-amber-200 text-amber-800'
-                            : 'bg-navy-50 border-navy-100 text-navy-800',
+                          : 'bg-navy-50 border-navy-100 text-navy-800',
                       ].join(' ')}
                     >
                       {item.kind === 'incident' || item.outcome === 'suspected' ? (
                         <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                      ) : item.outcome === 'document_issue' ? (
-                        <FileWarning className="h-4 w-4" aria-hidden="true" />
                       ) : (
                         <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
                       )}
@@ -967,11 +910,6 @@ export function DashboardPage() {
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         <Badge variant={item.badgeVariant}>{item.badgeLabel}</Badge>
-                        {item.subBadgeLabel && (
-                          <Badge variant="amber" dot={false}>
-                            {item.subBadgeLabel}
-                          </Badge>
-                        )}
                         {item.isLiveNew && (
                           <Badge variant="red" dot={false}>
                             Live
@@ -1041,8 +979,7 @@ export function DashboardPage() {
             emptyMessage="No check posts registered."
           />
           <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
-            Document verification badges are <strong>Simulated</strong> in DEMO mode. Flagged items remain <strong>Suspected violations</strong>{' '}
-            until confirmed by an authorized officer.
+            Reported items remain <strong>Suspected violations</strong> until confirmed by an authorized officer.
           </div>
         </Card>
 

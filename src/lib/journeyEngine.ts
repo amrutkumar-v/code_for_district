@@ -1,11 +1,13 @@
 import type { BadgeVariant } from '../components/ui';
 import {
   DEFAULT_OVERDUE_GRACE_MINUTES,
-  INSPECTION_ISSUE_TYPES,
+  INCIDENT_CATEGORIES,
+  inspectionOutcome,
+  violationIssues,
   type CheckPost,
   type Incident,
   type Inspection,
-  type InspectionIssueType,
+  type IncidentCategory,
   type JourneyAlert,
   type JourneyAlertStatus,
   type JourneyAlertType,
@@ -19,8 +21,8 @@ export function normalizePlate(value: string): string {
   return value.toUpperCase().replace(/[\s-]+/g, '');
 }
 
-const ISSUE_LABEL_MAP = new Map<InspectionIssueType, string>(
-  INSPECTION_ISSUE_TYPES.map((item) => [item.value, item.label])
+const ISSUE_LABEL_MAP = new Map<IncidentCategory, string>(
+  INCIDENT_CATEGORIES.map((item) => [item.value, item.label])
 );
 
 export const JOURNEY_STATUS_META: Record<
@@ -301,9 +303,8 @@ export function getVehicleJourneyIntelligence(
   const previousInspection = matchedInspections[0] ?? null;
   const previousInspectionIssues: string[] = [];
   if (previousInspection) {
-    const issueSet = new Set<InspectionIssueType>();
-    for (const issue of previousInspection.issues ?? []) issueSet.add(issue);
-    if (previousInspection.result === 'document_issue') issueSet.add('document_issue');
+    const issueSet = new Set<IncidentCategory>();
+    for (const issue of violationIssues(previousInspection.issues)) issueSet.add(issue);
     for (const inc of incidents) {
       if (inc.inspectionId === previousInspection.id) issueSet.add(inc.category);
     }
@@ -349,13 +350,9 @@ export function getVehicleJourneyIntelligence(
       checkpostName: cpNameMap.get(ins.checkPostId) ?? ins.checkPostId,
       label: `Inspection ${ins.refNo}`,
       detail: `${ins.vehicleType} • Result: ${
-        ins.result === 'document_issue'
-          ? 'Document issue'
-          : ins.result === 'suspected'
-            ? 'Suspected violation'
-            : 'Cleared'
+        ins.result === 'suspected' ? 'Suspected violation' : 'Cleared'
       }`,
-      result: ins.result,
+      result: inspectionOutcome(ins.result),
       inspectionRefNo: ins.refNo,
     });
   }

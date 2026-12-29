@@ -73,17 +73,14 @@ import {
   type SubmitJourneyAction,
 } from '../store';
 import {
-  DOCUMENT_STATUSES,
-  INSPECTION_ISSUE_TYPES,
+  INCIDENT_CATEGORIES,
   VEHICLE_TYPES,
-  type DocumentCheck,
-  type DocumentStatus,
-  type DocumentType,
+  inspectionOutcome,
+  violationIssues,
   type CheckpostRouteEstimate,
   type Incident,
   type IncidentCategory,
   type Inspection,
-  type InspectionIssueType,
   type Person,
   type TravelTimeExplanationCategory,
   type VehicleType,
@@ -97,26 +94,9 @@ const PHONE_RE = /^\+?\d{10,13}$/;
 const DRAFT_STORAGE_PREFIX = 'ecpms_inspect_draft_v1:';
 const DUPLICATE_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 
-const DOCUMENT_ORDER: { type: DocumentType; label: string; placeholder: string }[] = [
-  { type: 'rc', label: 'RC Book', placeholder: 'e.g. KA14-RC-1024' },
-  { type: 'licence', label: 'Driving Licence', placeholder: 'e.g. KA14-DL-2048' },
-  { type: 'insurance', label: 'Insurance', placeholder: 'e.g. INS-2026-8841' },
-  { type: 'other', label: 'Other Permit', placeholder: 'e.g. Permit / manifest ref' },
-];
-
-const DOC_LABEL_MAP = new Map<DocumentType, string>(
-  DOCUMENT_ORDER.map((d) => [d.type, d.label])
+const ISSUE_LABEL_MAP = new Map<IncidentCategory, string>(
+  INCIDENT_CATEGORIES.map((i) => [i.value, i.label])
 );
-
-const ISSUE_LABEL_MAP = new Map<InspectionIssueType, string>(
-  INSPECTION_ISSUE_TYPES.map((i) => [i.value, i.label])
-);
-
-const DOC_STATUS_OPTIONS: { value: DocumentStatus; label: string }[] =
-  DOCUMENT_STATUSES.map((status) => ({
-    value: status,
-    label: status.charAt(0).toUpperCase() + status.slice(1),
-  }));
 
 const ID_TYPE_OPTIONS = [
   { value: 'Simulated ID', label: 'Simulated ID' },
@@ -134,15 +114,6 @@ interface MediaPreviewItem {
   size: number;
   url: string;
   durationSec?: number;
-}
-
-interface DocumentFormRow {
-  type: DocumentType;
-  number: string;
-  expiryDate: string;
-  status: DocumentStatus;
-  remarks: string;
-  attachments: MediaPreviewItem[];
 }
 
 interface PreviewModalState {
@@ -168,23 +139,15 @@ interface PersistedDraft {
   driverIdType: string;
   driverIdNumber: string;
   passengers: Person[];
-  documents: {
-    type: DocumentType;
-    number: string;
-    expiryDate: string;
-    status: DocumentStatus;
-    remarks: string;
-    attachmentIds: string[];
-  }[];
   cashAmount: string;
   cashPurpose: string;
   goods: string;
   remarks: string;
   photoIds: string[];
   videoId: string | null;
+  evidenceIds?: string[];
   decision: FinalDecision;
-  overrideReason: string;
-  selectedIssues: InspectionIssueType[];
+  selectedIssues: IncidentCategory[];
   issueDescription: string;
   // Optional additive journey draft fields (backward-compatible with older drafts)
   journey?: {
@@ -200,17 +163,6 @@ interface PersistedDraft {
   };
 }
 
-function createInitialDocuments(): DocumentFormRow[] {
-  return DOCUMENT_ORDER.map(({ type }) => ({
-    type,
-    number: '',
-    expiryDate: '',
-    status: 'verified',
-    remarks: '',
-    attachments: [],
-  }));
-}
-
 import { formatDateTime } from '../components/command/commandUtils';
 
 function resultBadgeMeta(result: Inspection['result']): {
@@ -219,9 +171,6 @@ function resultBadgeMeta(result: Inspection['result']): {
 } {
   if (result === 'suspected') {
     return { label: 'Suspected violation', variant: 'suspected' };
-  }
-  if (result === 'document_issue') {
-    return { label: 'Document issue', variant: 'amber' };
   }
   return { label: 'Cleared', variant: 'cleared' };
 }
@@ -236,7 +185,7 @@ function readDraft(key: string): PersistedDraft | null {
     const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PersistedDraft>;
-    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.documents)) {
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.vehicleNo !== 'string') {
       return null;
     }
     return parsed as PersistedDraft;
@@ -308,10 +257,6 @@ export function InspectPage() {
   const [driverIdNumber, setDriverIdNumber] = useState<string>('');
   const [passengers, setPassengers] = useState<Person[]>([]);
 
-  const [documents, setDocuments] = useState<DocumentFormRow[]>(createInitialDocuments);
-  const [docErrors, setDocErrors] = useState<Partial<Record<DocumentType, string>>>({});
-  const [docUploading, setDocUploading] = useState<Partial<Record<DocumentType, boolean>>>({});
-
   const [cashAmount, setCashAmount] = useState<string>('0');
   const [cashPurpose, setCashPurpose] = useState<string>('');
   const [goods, setGoods] = useState<string>('');
@@ -325,9 +270,12 @@ export function InspectPage() {
   const [videoError, setVideoError] = useState<string>('');
   const [videoUploading, setVideoUploading] = useState<boolean>(false);
 
+  const [pdfFiles, setPdfFiles] = useState<MediaPreviewItem[]>([]);
+  const [pdfError, setPdfError] = useState<string>('');
+  const [pdfUploading, setPdfUploading] = useState<boolean>(false);
+
   const [decision, setDecision] = useState<FinalDecision>(null);
-  const [overrideReason, setOverrideReason] = useState<string>('');
-  const [selectedIssues, setSelectedIssues] = useState<InspectionIssueType[]>([]);
+  const [selectedIssues, setSelectedIssues] = useState<IncidentCategory[]>([]);
   const [issueDescription, setIssueDescription] = useState<string>('');
 
   // Journey Details & Discrepancy state
@@ -376,7 +324,7 @@ export function InspectPage() {
     inspection: Inspection;
     incident: Incident | null;
     journeyOutcome?: JourneyActionOutcome;
-    docFileCount: number;
+    pdfCount: number;
     photoCount: number;
     hasVideo: boolean;
   } | null>(null);
@@ -456,21 +404,6 @@ export function InspectPage() {
     void (async () => {
       let totalMissing = 0;
 
-      const hydratedDocs: DocumentFormRow[] = [];
-      for (const { type } of DOCUMENT_ORDER) {
-        const draftDoc = saved.documents.find((d) => d.type === type);
-        const media = await hydrateMedia(draftDoc?.attachmentIds ?? []);
-        totalMissing += media.missingCount;
-        hydratedDocs.push({
-          type,
-          number: draftDoc?.number ?? '',
-          expiryDate: draftDoc?.expiryDate ?? '',
-          status: draftDoc?.status ?? 'verified',
-          remarks: draftDoc?.remarks ?? '',
-          attachments: media.items,
-        });
-      }
-
       const photoMedia = await hydrateMedia(saved.photoIds ?? []);
       totalMissing += photoMedia.missingCount;
 
@@ -480,6 +413,9 @@ export function InspectPage() {
         totalMissing += vidMedia.missingCount;
         restoredVideo = vidMedia.items[0] ?? null;
       }
+
+      const pdfMedia = await hydrateMedia(saved.evidenceIds ?? []);
+      totalMissing += pdfMedia.missingCount;
 
       if (!active) return;
 
@@ -497,16 +433,15 @@ export function InspectPage() {
       setDriverIdType(saved.driverIdType ?? 'Simulated ID');
       setDriverIdNumber(saved.driverIdNumber ?? '');
       setPassengers(Array.isArray(saved.passengers) ? saved.passengers : []);
-      setDocuments(hydratedDocs);
       setCashAmount(saved.cashAmount ?? '0');
       setCashPurpose(saved.cashPurpose ?? '');
       setGoods(saved.goods ?? '');
       setRemarks(saved.remarks ?? '');
       setVehiclePhotos(photoMedia.items);
       setVideoItem(restoredVideo);
+      setPdfFiles(pdfMedia.items);
       setDecision(saved.decision ?? null);
-      setOverrideReason(saved.overrideReason ?? '');
-      setSelectedIssues(Array.isArray(saved.selectedIssues) ? saved.selectedIssues : []);
+      setSelectedIssues(violationIssues(Array.isArray(saved.selectedIssues) ? saved.selectedIssues : []));
       setIssueDescription(saved.issueDescription ?? '');
       if (saved.journey) {
         setRecordJourney(saved.journey.recordJourney ?? true);
@@ -538,14 +473,6 @@ export function InspectPage() {
   }, [storageKey]);
 
   const hasUnsavedContent = useMemo(() => {
-    const hasDocContent = documents.some(
-      (d) =>
-        d.number.trim() !== '' ||
-        d.expiryDate !== '' ||
-        d.status !== 'verified' ||
-        d.remarks.trim() !== '' ||
-        d.attachments.length > 0
-    );
     return (
       vehicleNo.trim() !== '' ||
       make.trim() !== '' ||
@@ -555,7 +482,7 @@ export function InspectPage() {
       driverPhone.trim() !== '' ||
       driverIdNumber.trim() !== '' ||
       passengers.length > 0 ||
-      hasDocContent ||
+      pdfFiles.length > 0 ||
       (cashAmount.trim() !== '' && cashAmount.trim() !== '0') ||
       cashPurpose.trim() !== '' ||
       goods.trim() !== '' ||
@@ -563,7 +490,6 @@ export function InspectPage() {
       vehiclePhotos.length > 0 ||
       Boolean(videoItem) ||
       decision !== null ||
-      overrideReason.trim() !== '' ||
       selectedIssues.length > 0 ||
       issueDescription.trim() !== '' ||
       journeyOrigin.trim() !== '' ||
@@ -582,7 +508,7 @@ export function InspectPage() {
     driverPhone,
     driverIdNumber,
     passengers,
-    documents,
+    pdfFiles,
     cashAmount,
     cashPurpose,
     goods,
@@ -590,7 +516,6 @@ export function InspectPage() {
     vehiclePhotos,
     videoItem,
     decision,
-    overrideReason,
     selectedIssues,
     issueDescription,
     journeyOrigin,
@@ -627,22 +552,14 @@ export function InspectPage() {
         driverIdType,
         driverIdNumber,
         passengers,
-        documents: documents.map((d) => ({
-          type: d.type,
-          number: d.number,
-          expiryDate: d.expiryDate,
-          status: d.status,
-          remarks: d.remarks,
-          attachmentIds: d.attachments.map((a) => a.id),
-        })),
         cashAmount,
         cashPurpose,
         goods,
         remarks,
         photoIds: vehiclePhotos.map((p) => p.id),
         videoId: videoItem?.id ?? null,
+        evidenceIds: pdfFiles.map((f) => f.id),
         decision,
-        overrideReason,
         selectedIssues,
         issueDescription,
         journey: {
@@ -680,7 +597,7 @@ export function InspectPage() {
     driverIdType,
     driverIdNumber,
     passengers,
-    documents,
+    pdfFiles,
     cashAmount,
     cashPurpose,
     goods,
@@ -688,7 +605,6 @@ export function InspectPage() {
     vehiclePhotos,
     videoItem,
     decision,
-    overrideReason,
     selectedIssues,
     issueDescription,
     recordJourney,
@@ -721,23 +637,10 @@ export function InspectPage() {
     );
   }, [normalizedVehicleNo, vehicleHistory.totalInspections]);
 
-  const flaggedDocuments = useMemo(
-    () => documents.filter((d) => d.status !== 'verified'),
-    [documents]
-  );
-
-  const nonDocIssues = useMemo(
-    () =>
-      selectedIssues.filter(
-        (issue): issue is IncidentCategory => issue !== 'document_issue'
-      ),
-    [selectedIssues]
-  );
-
   const activeUploadInProgress =
     photoUploading ||
     videoUploading ||
-    Object.values(docUploading).some(Boolean);
+    pdfUploading;
 
   const assignedCheckPost = checkPosts.find((cp) => cp.id === checkPostId);
 
@@ -760,40 +663,23 @@ export function InspectPage() {
     setPassengers((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // Handlers: Documents
-  const updateDocField = <K extends keyof DocumentFormRow>(
-    type: DocumentType,
-    field: K,
-    value: DocumentFormRow[K]
-  ) => {
-    setDocuments((prev) =>
-      prev.map((doc) => (doc.type === type ? { ...doc, [field]: value } : doc))
-    );
-    if (field === 'status' && value === 'verified') {
-      setFormErrors((prev) => {
-        if (!prev.overrideReason) return prev;
-        const { overrideReason: _cleared, ...rest } = prev;
-        return rest;
-      });
-    }
-  };
-
-  const handleDocumentFiles = async (
-    type: DocumentType,
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  // Handlers: PDF evidence
+  const handlePdfFiles = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
     event.target.value = '';
     if (files.length === 0) return;
 
-    setDocErrors((prev) => ({ ...prev, [type]: undefined }));
-    setDocUploading((prev) => ({ ...prev, [type]: true }));
+    setPdfError('');
+    setPdfUploading(true);
 
     const errors: string[] = [];
     const saved: MediaPreviewItem[] = [];
 
     for (const file of files) {
-      const validationError = validateDocumentFile(file);
+      const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+      const validationError = isPdf
+        ? validateDocumentFile(file)
+        : `"${file.name}" is not a PDF. Add photos under Vehicle photos.`;
       if (validationError) {
         errors.push(validationError);
         continue;
@@ -808,55 +694,29 @@ export function InspectPage() {
           url: createTrackedObjectUrl(record.blob),
         });
       } catch (err) {
-        errors.push(
-          err instanceof Error
-            ? err.message
-            : `Failed to save "${file.name}".`
-        );
+        errors.push(err instanceof Error ? err.message : `Failed to save "${file.name}".`);
       }
     }
 
     if (saved.length > 0) {
-      setDocuments((prev) =>
-        prev.map((doc) =>
-          doc.type === type
-            ? { ...doc, attachments: [...doc.attachments, ...saved] }
-            : doc
-        )
-      );
+      setPdfFiles((prev) => [...prev, ...saved]);
     }
     if (errors.length > 0) {
-      setDocErrors((prev) => ({ ...prev, [type]: errors.join(' ') }));
+      setPdfError(errors.join(' '));
     }
-    setDocUploading((prev) => ({ ...prev, [type]: false }));
+    setPdfUploading(false);
   };
 
-  const handleRemoveDocumentFile = async (
-    type: DocumentType,
-    item: MediaPreviewItem
-  ) => {
-    setDocErrors((prev) => ({ ...prev, [type]: undefined }));
+  const handleRemovePdf = async (item: MediaPreviewItem) => {
+    setPdfError('');
     try {
       await deleteMediaFile(item.id);
       revokeTrackedObjectUrl(item.url);
-      setDocuments((prev) =>
-        prev.map((doc) =>
-          doc.type === type
-            ? {
-                ...doc,
-                attachments: doc.attachments.filter((att) => att.id !== item.id),
-              }
-            : doc
-        )
-      );
+      setPdfFiles((prev) => prev.filter((f) => f.id !== item.id));
     } catch (err) {
-      setDocErrors((prev) => ({
-        ...prev,
-        [type]:
-          err instanceof Error
-            ? err.message
-            : `Could not remove "${item.name}" from storage.`,
-      }));
+      setPdfError(
+        err instanceof Error ? err.message : `Could not remove "${item.name}" from storage.`
+      );
     }
   };
 
@@ -985,7 +845,7 @@ export function InspectPage() {
   };
 
   // Handlers: Issue checkboxes
-  const handleToggleIssue = (issue: InspectionIssueType) => {
+  const handleToggleIssue = (issue: IncidentCategory) => {
     setSelectedIssues((prev) =>
       prev.includes(issue) ? prev.filter((item) => item !== issue) : [...prev, issue]
     );
@@ -1000,7 +860,7 @@ export function InspectPage() {
   const resetForm = async (cleanupMedia: boolean) => {
     if (cleanupMedia) {
       const idsToDelete: string[] = [
-        ...documents.flatMap((d) => d.attachments.map((a) => a.id)),
+        ...pdfFiles.map((f) => f.id),
         ...vehiclePhotos.map((p) => p.id),
         ...(videoItem ? [videoItem.id] : []),
       ];
@@ -1036,9 +896,6 @@ export function InspectPage() {
     setDriverIdType('Simulated ID');
     setDriverIdNumber('');
     setPassengers([]);
-    setDocuments(createInitialDocuments());
-    setDocErrors({});
-    setDocUploading({});
     setCashAmount('0');
     setCashPurpose('');
     setGoods('');
@@ -1049,8 +906,10 @@ export function InspectPage() {
     setVideoItem(null);
     setVideoError('');
     setVideoUploading(false);
+    setPdfFiles([]);
+    setPdfError('');
+    setPdfUploading(false);
     setDecision(null);
-    setOverrideReason('');
     setSelectedIssues([]);
     setIssueDescription('');
     setRecordJourney(true);
@@ -1330,20 +1189,8 @@ export function InspectPage() {
 
     try {
       const cleanedVehicleNo = vehicleNo.trim().toUpperCase();
-      const cleanedDocuments: DocumentCheck[] = documents.map((doc) => {
-        const attachmentIds = doc.attachments.map((att) => att.id);
-        return {
-          type: doc.type,
-          number: doc.number.trim() || `${doc.type.toUpperCase()}-UNRECORDED`,
-          expiryDate: doc.expiryDate || undefined,
-          status: doc.status,
-          remarks: doc.remarks.trim() || undefined,
-          ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
-        };
-      });
-
       const photoIds = vehiclePhotos.map((p) => p.id);
-      const docFileCount = documents.reduce((sum, d) => sum + d.attachments.length, 0);
+      const evidenceIds = pdfFiles.map((f) => f.id);
       const cleanedPassengers: Person[] = passengers
         .map((p) => ({
           name: p.name.trim(),
@@ -1356,9 +1203,8 @@ export function InspectPage() {
       const numericCash = Number(cashAmount) || 0;
 
       let result: Inspection['result'] = 'cleared';
-      let savedIssues: InspectionIssueType[] | undefined;
+      let savedIssues: IncidentCategory[] | undefined;
       let savedIssueDescription: string | undefined;
-      let savedOverrideReason: string | undefined;
       let incidentPayload:
         | {
             category: IncidentCategory;
@@ -1368,33 +1214,15 @@ export function InspectPage() {
           }
         | undefined;
 
-      if (decision === 'clear') {
-        result = 'cleared';
-        if (flaggedDocuments.length > 0) {
-          savedOverrideReason = overrideReason.trim();
-        }
-      } else if (decision === 'problem') {
+      if (decision === 'problem') {
         savedIssues = [...selectedIssues];
         savedIssueDescription = issueDescription.trim();
-
-        if (nonDocIssues.length === 0) {
-          // Document issue alone: save inspection, no incident.
-          result = 'document_issue';
-        } else {
-          // Any non-document issue: suspected + one linked incident.
-          result = 'suspected';
-          const primaryCategory = nonDocIssues[0];
-          const issueLabels = savedIssues.map(
-            (issue) => ISSUE_LABEL_MAP.get(issue) ?? issue
-          );
+        result = 'suspected';
+        const issueLabels = savedIssues.map(
+          (issue) => ISSUE_LABEL_MAP.get(issue) ?? issue
+        );
 
           const evidence: string[] = [];
-          for (const doc of documents) {
-            const docLabel = DOC_LABEL_MAP.get(doc.type) ?? doc.type;
-            for (const att of doc.attachments) {
-              evidence.push(`${docLabel} file ID: ${att.id} (${att.name})`);
-            }
-          }
           for (const photo of vehiclePhotos) {
             evidence.push(`Vehicle photo ID: ${photo.id} (${photo.name})`);
           }
@@ -1406,13 +1234,16 @@ export function InspectPage() {
             );
           }
 
+          for (const pdf of pdfFiles) {
+            evidence.push(`Evidence PDF file ID: ${pdf.id} (${pdf.name})`);
+          }
+
           incidentPayload = {
-            category: primaryCategory,
+            category: savedIssues[0],
             description: `Issues reported: ${issueLabels.join(', ')}. Vehicle ${cleanedVehicleNo}: ${savedIssueDescription}`,
             evidence,
             status: 'reported',
           };
-        }
       }
 
       let journeyAction: SubmitJourneyAction | undefined;
@@ -1546,17 +1377,17 @@ export function InspectPage() {
           passengers: cleanedPassengers,
           purpose: purpose.trim() || 'Routine travel',
           destination: destination.trim() || 'Not specified',
-          documents: cleanedDocuments,
+          documents: [],
           cashAmount: numericCash,
           cashPurpose: cashPurpose.trim() || undefined,
           goods: goods.trim() || 'None declared',
           photos: [],
           ...(photoIds.length > 0 ? { photoIds } : {}),
           ...(videoItem ? { videoId: videoItem.id } : {}),
+          ...(evidenceIds.length > 0 ? { evidenceIds } : {}),
           ...(savedIssues ? { issues: savedIssues } : {}),
           ...(savedIssueDescription ? { issueDescription: savedIssueDescription } : {}),
-          ...(savedOverrideReason ? { overrideReason: savedOverrideReason } : {}),
-          remarks: remarks.trim() || savedIssueDescription || savedOverrideReason || '',
+          remarks: remarks.trim() || savedIssueDescription || '',
           result,
         },
         incident: incidentPayload,
@@ -1574,7 +1405,7 @@ export function InspectPage() {
         inspection,
         incident,
         journeyOutcome,
-        docFileCount,
+        pdfCount: evidenceIds.length,
         photoCount: photoIds.length,
         hasVideo: Boolean(videoItem),
       });
@@ -1629,11 +1460,6 @@ export function InspectPage() {
     }
     if (!decision) {
       errors.decision = 'Choose either "All clear" or "Problem found".';
-    } else if (decision === 'clear' && flaggedDocuments.length > 0) {
-      if (!overrideReason.trim()) {
-        errors.overrideReason =
-          'A reason is required to mark this vehicle All clear while documents are missing, expired, or mismatched.';
-      }
     } else if (decision === 'problem') {
       if (selectedIssues.length === 0) {
         errors.issues = 'Select at least one issue.';
@@ -1790,14 +1616,12 @@ export function InspectPage() {
               <div
                 className={[
                   'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border',
-                  savedResult.inspection.result === 'cleared'
+                  inspectionOutcome(savedResult.inspection.result) === 'cleared'
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                    : savedResult.inspection.result === 'document_issue'
-                      ? 'bg-amber-50 border-amber-200 text-amber-700'
-                      : 'bg-red-50 border-red-200 text-red-700',
+                    : 'bg-red-50 border-red-200 text-red-700',
                 ].join(' ')}
               >
-                {savedResult.inspection.result === 'cleared' ? (
+                {inspectionOutcome(savedResult.inspection.result) === 'cleared' ? (
                   <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
                 ) : (
                   <AlertTriangle className="h-6 w-6" aria-hidden="true" />
@@ -1816,10 +1640,10 @@ export function InspectPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <p className="text-[11px] font-semibold text-slate-500">
-                  Document files
+                  Evidence PDFs
                 </p>
                 <p className="mt-1 text-lg font-bold text-navy-900">
-                  {savedResult.docFileCount}
+                  {savedResult.pdfCount}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -1846,22 +1670,12 @@ export function InspectPage() {
                   Selected issues
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {savedResult.inspection.issues.map((issue) => (
-                    <Badge
-                      key={issue}
-                      variant={issue === 'document_issue' ? 'amber' : 'red'}
-                    >
+                  {violationIssues(savedResult.inspection.issues).map((issue) => (
+                    <Badge key={issue} variant="red">
                       {ISSUE_LABEL_MAP.get(issue) ?? issue}
                     </Badge>
                   ))}
                 </div>
-              </div>
-            )}
-
-            {savedResult.inspection.overrideReason && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                <p className="font-semibold">All clear override reason</p>
-                <p className="mt-0.5">{savedResult.inspection.overrideReason}</p>
               </div>
             )}
 
@@ -1883,10 +1697,6 @@ export function InspectPage() {
                   Open incident details
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
-              </div>
-            ) : savedResult.inspection.result === 'document_issue' ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                Saved as <strong>Document issue</strong>. No incident alert was created.
               </div>
             ) : (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
@@ -2001,10 +1811,9 @@ export function InspectPage() {
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       <PageHeader
         title="New vehicle inspection"
-        subtitle="Work down the seven steps. Only the vehicle number, driver name and decision are required."
+        subtitle="Work down the six steps. Only the vehicle number, driver name and decision are required."
         badge={
           <div className="flex flex-wrap gap-2">
-            <Badge variant="amber">Simulated Document Checks</Badge>
             {draftSavedAt && (
               <Badge variant="pending" dot={false}>
                 Device-local draft
@@ -2351,10 +2160,7 @@ export function InspectPage() {
                       {vehicleHistory.pastIssues.length > 0 ? (
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           {vehicleHistory.pastIssues.map((issue) => (
-                            <Badge
-                              key={issue.key}
-                              variant={issue.key === 'document_issue' ? 'amber' : 'red'}
-                            >
+                            <Badge key={issue.key} variant="red">
                               {issue.label} ({issue.count})
                             </Badge>
                           ))}
@@ -2366,12 +2172,6 @@ export function InspectPage() {
                       )}
                     </div>
                   </div>
-
-                  {vehicleHistory.flaggedDocCount > 0 && (
-                    <p className="text-xs text-amber-900">
-                      Note: {vehicleHistory.flaggedDocCount} prior visit(s) also had a flagged document status (missing, expired, or mismatch).
-                    </p>
-                  )}
 
                   <div className="space-y-2">
                     <p className="text-[11px] font-semibold text-slate-600">
@@ -2892,194 +2692,10 @@ export function InspectPage() {
         </div>
       </Card>
 
-      {/* Section 3: Documents & Per-Document File Upload */}
-      <Card
-        id="step-documents"
-        title="4. Documents (simulated checks)"
-        subtitle="Verify RC, Driving Licence, Insurance, and Other Permit. Upload photos or PDFs (stored locally in IndexedDB; IDs only in shared store)."
-      >
-        <div className="space-y-4">
-          {documents.map((doc) => {
-            const meta = DOCUMENT_ORDER.find((d) => d.type === doc.type)!;
-            const docErr = docErrors[doc.type];
-            const isUploading = Boolean(docUploading[doc.type]);
-
-            return (
-              <div
-                key={doc.type}
-                className={[
-                  'rounded-xl border p-4 space-y-3',
-                  doc.status === 'verified'
-                    ? 'border-slate-200 bg-slate-50/50'
-                    : doc.status === 'missing'
-                      ? 'border-red-200 bg-red-50/40'
-                      : 'border-amber-200 bg-amber-50/40',
-                ].join(' ')}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-navy-800" aria-hidden="true" />
-                    <h3 className="text-sm font-semibold text-navy-900">
-                      {meta.label}
-                    </h3>
-                  </div>
-                  <Badge variant={doc.status}>
-                    {doc.status.charAt(0).toUpperCase() + doc.status.slice(1)}
-                  </Badge>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <Input
-                    label="Document Number"
-                    placeholder={meta.placeholder}
-                    value={doc.number}
-                    onChange={(e) =>
-                      updateDocField(doc.type, 'number', e.target.value)
-                    }
-                    className="min-h-[44px]"
-                  />
-                  <Input
-                    label="Expiry Date"
-                    type="date"
-                    value={doc.expiryDate}
-                    onChange={(e) =>
-                      updateDocField(doc.type, 'expiryDate', e.target.value)
-                    }
-                    className="min-h-[44px]"
-                  />
-                  <Select
-                    label="Status"
-                    value={doc.status}
-                    onChange={(e) =>
-                      updateDocField(
-                        doc.type,
-                        'status',
-                        e.target.value as DocumentStatus
-                      )
-                    }
-                    className="min-h-[44px]"
-                    options={DOC_STATUS_OPTIONS}
-                  />
-                  <Input
-                    label="Remarks"
-                    placeholder="Optional note"
-                    value={doc.remarks}
-                    onChange={(e) =>
-                      updateDocField(doc.type, 'remarks', e.target.value)
-                    }
-                    className="min-h-[44px]"
-                  />
-                </div>
-
-                {/* Upload control & previews */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 hover:border-slate-400 transition-colors cursor-pointer">
-                      <Upload className="h-3.5 w-3.5 text-navy-700" aria-hidden="true" />
-                      {isUploading ? 'Saving file...' : `Upload ${meta.label} photo / PDF`}
-                      <input
-                        type="file"
-                        accept="image/*,.pdf"
-                        multiple
-                        className="sr-only"
-                        disabled={isUploading}
-                        onChange={(e) => void handleDocumentFiles(doc.type, e)}
-                      />
-                    </label>
-                    <span className="text-[11px] text-slate-500">
-                      JPG, PNG, WebP, or PDF • Max 10 MB per file
-                    </span>
-                  </div>
-
-                  {docErr && (
-                    <p role="alert" className="text-xs font-medium text-red-700">
-                      {docErr}
-                    </p>
-                  )}
-
-                  {doc.attachments.length > 0 && (
-                    <div className="flex flex-wrap gap-2.5 pt-1">
-                      {doc.attachments.map((att) => {
-                        const isImage = att.mimeType.startsWith('image/');
-                        return (
-                          <div
-                            key={att.id}
-                            className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white p-2 max-w-full"
-                          >
-                            {isImage ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewModal({
-                                    title: `${meta.label} — ${att.name}`,
-                                    url: att.url,
-                                    mimeType: att.mimeType,
-                                    size: att.size,
-                                  })
-                                }
-                                className="h-12 w-12 shrink-0 overflow-hidden rounded border border-slate-200 cursor-pointer"
-                                title="Click to preview"
-                              >
-                                <img
-                                  src={att.url}
-                                  alt={att.name}
-                                  className="h-full w-full object-cover"
-                                />
-                              </button>
-                            ) : (
-                              <a
-                                href={att.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="flex h-12 w-12 shrink-0 items-center justify-center rounded border border-slate-200 bg-slate-50 text-navy-700 hover:bg-slate-100"
-                                title="Open file"
-                              >
-                                <FileText className="h-5 w-5" aria-hidden="true" />
-                              </a>
-                            )}
-                            <div className="min-w-0 max-w-[180px]">
-                              <p className="truncate text-xs font-medium text-slate-900">
-                                {att.name}
-                              </p>
-                              <p className="text-[11px] text-slate-500">
-                                {formatFileSize(att.size)}
-                              </p>
-                              {!isImage && (
-                                <a
-                                  href={att.url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-navy-700 hover:underline"
-                                >
-                                  Open PDF
-                                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                </a>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => void handleRemoveDocumentFile(doc.type, att)}
-                              aria-label={`Remove ${att.name}`}
-                              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-md p-1 text-slate-500 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
-
       {/* Section 4: Cash, Goods & Remarks */}
       <Card
         id="step-cargo"
-        title="5. Cash, goods and remarks"
+        title="4. Cash, goods and remarks"
         subtitle="Record declared cash, cargo/goods carried, and general inspection notes."
       >
         <div className="space-y-4">
@@ -3139,7 +2755,7 @@ export function InspectPage() {
       {/* Section 5: Vehicle Photos & Inspection Video */}
       <Card
         id="step-media"
-        title="6. Photos and video"
+        title="5. Photos, video and PDF evidence"
         subtitle="Media is stored locally in IndexedDB on this device; only file IDs are saved in the shared store."
       >
         <div className="space-y-6">
@@ -3295,13 +2911,80 @@ export function InspectPage() {
               </div>
             )}
           </div>
+
+          <div className="border-t border-slate-200" />
+
+          {/* PDF evidence */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FileText className="h-4 w-4 text-navy-800" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-navy-900">
+                  PDF Evidence ({pdfFiles.length})
+                </h3>
+              </div>
+              <label className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 hover:border-slate-400 transition-colors cursor-pointer">
+                <Upload className="h-3.5 w-3.5 text-navy-700" aria-hidden="true" />
+                {pdfUploading ? 'Saving PDFs...' : 'Add evidence PDF'}
+                <input
+                  id="evidence-pdf"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  multiple
+                  className="sr-only"
+                  disabled={pdfUploading}
+                  onChange={(e) => void handlePdfFiles(e)}
+                />
+              </label>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Attach only PDFs that are evidence for this inspection • Max 10 MB per file
+            </p>
+
+            {pdfError && (
+              <p role="alert" className="text-xs font-medium text-red-700">
+                {pdfError}
+              </p>
+            )}
+
+            {pdfFiles.length > 0 && (
+              <ul className="space-y-2">
+                {pdfFiles.map((pdf) => (
+                  <li
+                    key={pdf.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <a
+                        href={pdf.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block truncate text-xs font-medium text-navy-900 underline underline-offset-2"
+                      >
+                        {pdf.name}
+                      </a>
+                      <p className="text-[11px] text-slate-500">{formatFileSize(pdf.size)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRemovePdf(pdf)}
+                      aria-label={`Remove ${pdf.name}`}
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded p-1 text-slate-500 hover:bg-red-50 hover:text-red-700 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       </Card>
 
       {/* Section 6: Final Decision — Two Large Buttons */}
       <Card
         id="step-decision"
-        title="7. Decision"
+        title="6. Decision"
         subtitle="Select one outcome to complete this inspection. Flagged cases remain suspected violations until confirmed by an authorized officer."
       >
         <div className="space-y-5">
@@ -3333,7 +3016,7 @@ export function InspectPage() {
               onClick={() => {
                 setDecision('problem');
                 setFormErrors((prev) => {
-                  const { decision: _d, overrideReason: _r, ...rest } = prev;
+                  const { decision: _d, ...rest } = prev;
                   return rest;
                 });
               }}
@@ -3355,66 +3038,6 @@ export function InspectPage() {
             </p>
           )}
 
-          {/* Green branch: override reason required if a doc is flagged */}
-          {decision === 'clear' && flaggedDocuments.length > 0 && (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle
-                  className="h-5 w-5 shrink-0 text-amber-700 mt-0.5"
-                  aria-hidden="true"
-                />
-                <div className="text-sm text-amber-950">
-                  <p className="font-semibold">
-                    Warning: One or more documents are flagged
-                  </p>
-                  <p className="mt-0.5 text-xs text-amber-900">
-                    {flaggedDocuments
-                      .map(
-                        (d) =>
-                          `${DOC_LABEL_MAP.get(d.type) ?? d.type} (${d.status})`
-                      )
-                      .join(', ')}
-                    . Provide a reason before marking this inspection All clear.
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="override-reason"
-                  className="text-xs font-semibold text-amber-950"
-                >
-                  Reason for clearing <span className="text-red-700">*</span>
-                </label>
-                <textarea
-                  id="override-reason"
-                  rows={2}
-                  value={overrideReason}
-                  onChange={(e) => {
-                    setOverrideReason(e.target.value);
-                    if (formErrors.overrideReason) {
-                      setFormErrors((prev) => {
-                        const { overrideReason: _cleared, ...rest } = prev;
-                        return rest;
-                      });
-                    }
-                  }}
-                  placeholder="Explain why the vehicle is cleared despite flagged document(s)..."
-                  className={[
-                    'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
-                    formErrors.overrideReason
-                      ? 'border-red-600 focus:border-red-700'
-                      : 'border-amber-300 focus:border-amber-600',
-                  ].join(' ')}
-                />
-                {formErrors.overrideReason && (
-                  <p role="alert" className="text-xs font-medium text-red-700">
-                    {formErrors.overrideReason}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-
           {/* Red branch: checkboxes + short description */}
           {decision === 'problem' && (
             <div className="rounded-xl border border-red-200 bg-red-50/50 p-4 space-y-4">
@@ -3423,7 +3046,7 @@ export function InspectPage() {
                   Select issue(s) found <span className="text-red-700">*</span>
                 </legend>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {INSPECTION_ISSUE_TYPES.map((issue) => {
+                  {INCIDENT_CATEGORIES.map((issue) => {
                     const checked = selectedIssues.includes(issue.value);
                     return (
                       <label
@@ -3489,31 +3112,16 @@ export function InspectPage() {
               </div>
 
               {selectedIssues.length > 0 && (
-                <div
-                  className={[
-                    'rounded-lg border px-3 py-2 text-xs font-medium',
-                    nonDocIssues.length === 0
-                      ? 'border-amber-300 bg-amber-50 text-amber-900'
-                      : 'border-red-300 bg-white text-red-900',
-                  ].join(' ')}
-                >
-                  {nonDocIssues.length === 0 ? (
-                    <>
-                      Will save inspection result as <strong>Document issue</strong> — no incident will be created.
-                    </>
-                  ) : (
-                    <>
-                      Will save inspection result as <strong>Suspected violation</strong> and create{' '}
-                      <strong>1 linked incident</strong> under category{' '}
-                      <strong>{ISSUE_LABEL_MAP.get(nonDocIssues[0]) ?? nonDocIssues[0]}</strong>
-                      {selectedIssues.length > 1
-                        ? ` (all selected issues listed in description: ${selectedIssues
-                            .map((i) => ISSUE_LABEL_MAP.get(i) ?? i)
-                            .join(', ')})`
-                        : ''}
-                      .
-                    </>
-                  )}
+                <div className="rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-medium text-red-900">
+                  Will save inspection result as <strong>Suspected violation</strong> and create{' '}
+                  <strong>1 linked incident</strong> under category{' '}
+                  <strong>{ISSUE_LABEL_MAP.get(selectedIssues[0]) ?? selectedIssues[0]}</strong>
+                  {selectedIssues.length > 1
+                    ? ` (all selected issues listed in description: ${selectedIssues
+                        .map((i) => ISSUE_LABEL_MAP.get(i) ?? i)
+                        .join(', ')})`
+                    : ''}
+                  .
                 </div>
               )}
             </div>
@@ -3595,9 +3203,8 @@ export function InspectPage() {
                 ['step-vehicle', 'Vehicle', normalizeVehicleNo(vehicleNo) ? vehicleType : 'Required', Boolean(normalizeVehicleNo(vehicleNo))],
                 ['step-driver', 'Driver', driverName.trim() ? 'Named' : 'Required', Boolean(driverName.trim())],
                 ['step-journey', 'Journey', recordJourney ? (expectedNextCheckpostId ? 'Next post set' : 'No next post') : 'Not tracked', !recordJourney || Boolean(expectedNextCheckpostId)],
-                ['step-documents', 'Documents', flaggedDocuments.length ? `${flaggedDocuments.length} flagged` : 'None flagged', flaggedDocuments.length === 0],
                 ['step-cargo', 'Cash', `\u20b9${(Number(cashAmount) || 0).toLocaleString('en-IN')}`, true],
-                ['step-media', 'Media', `${vehiclePhotos.length} photo(s), ${videoItem ? 1 : 0} video`, vehiclePhotos.length > 0],
+                ['step-media', 'Media', `${vehiclePhotos.length} photo(s), ${videoItem ? 1 : 0} video, ${pdfFiles.length} PDF`, vehiclePhotos.length > 0],
                 ['step-decision', 'Decision', decision === 'clear' ? 'All clear' : decision === 'problem' ? 'Problem found' : 'Required', Boolean(decision)],
               ] as const
             ).map(([anchor, label, value, done]) => (
@@ -3678,7 +3285,7 @@ export function InspectPage() {
       >
         <p className="text-sm text-slate-700">
           This clears all unsaved entries in your device-local draft and deletes
-          any unsubmitted photos, document files, or video attached to this draft
+          any unsubmitted photos, PDFs, or video attached to this draft
           from local IndexedDB storage. Previously submitted inspections are not affected.
         </p>
       </Modal>

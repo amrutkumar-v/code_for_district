@@ -614,7 +614,7 @@ export function IncidentsPage() {
             </p>
             <p className="mt-1 text-xs text-slate-600 max-w-md mx-auto">
               {incidents.length === 0
-                ? 'When field officers report non-document suspected violations on /inspect, they will appear here automatically.'
+                ? 'When field officers report suspected violations on /inspect, they will appear here automatically.'
                 : 'Try broadening the date range, clearing the search text, or resetting filters.'}
             </p>
             {hasActiveFilters && (

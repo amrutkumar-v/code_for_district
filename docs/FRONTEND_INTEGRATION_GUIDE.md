@@ -6,6 +6,10 @@ See [BACKEND_HANDOVER.md](BACKEND_HANDOVER.md) for full relational schemas, Post
 
 ---
 
+## Inspection scope (revised)
+
+Vehicle document verification is outside the inspection scope. `POST /api/inspections` receives `documents: []`, `result` of `cleared` or `suspected`, no `overrideReason`, and a new optional `evidenceIds[]` for PDF evidence, which the backend must persist. Records saved earlier may still hold document data and `result: 'document_issue'`; keep returning them unchanged. The frontend shows those as not a violation. Full table: [BACKEND_HANDOVER.md](BACKEND_HANDOVER.md), "Contract changes to agree with the backend".
+
 ## 1. Environment Variables
 
 Copy [.env.example](../.env.example) to `.env.local`. **Never place API keys, storage secrets, or signing credentials in `VITE_*` variables.**
@@ -35,7 +39,7 @@ Copy [.env.example](../.env.example) to `.env.local`. **Never place API keys, st
 | Typed HTTP client | `src/lib/apiClient.ts` | `apiClient`, `ApiError`, `generateIdempotencyKey()`, `credentials: 'include'`, `AbortController` timeouts + caller cancellation, `onUnauthorized` (`401`) listener, GET-only safe retries (never retries mutations without explicit opt-in + `Idempotency-Key`) |
 | Backend data provider | `src/lib/dataProvider.ts` | `DataProvider`, `backendDataProvider` wired to every endpoint in `BACKEND_HANDOVER.md` (§4, §7, §8, §9) |
 | Real-time stream adapter | `src/lib/realtimeAdapter.ts` | `createRealtimeAdapter()` supporting SSE/WS, bounded exponential backoff (`1s → 30s`, max 10 retries), event-ID deduplication, stale-event rejection per journey, browser offline detection, and `onReconnect` reconciliation |
-| Evidence upload adapter | `src/lib/evidenceAdapter.ts` | `evidenceAdapter` wrapping presigned upload flow (`POST /api/media/upload-url` → `PUT` via `XMLHttpRequest` with progress & cancellation → `GET /api/media/:mediaId/url`), preserving 10 MB docs/photos and 20 MB / 15 s video limits, retaining files on failure |
+| Evidence upload adapter | `src/lib/evidenceAdapter.ts` | `evidenceAdapter` wrapping presigned upload flow (`POST /api/media/upload-url` → `PUT` via `XMLHttpRequest` with progress & cancellation → `GET /api/media/:mediaId/url`), preserving 10 MB PDF/photo and 20 MB / 15 s video limits, retaining files on failure |
 | App state & auth lifecycle | `src/store.ts` | `dataMode`, `sessionStatus`, `connectionStatus`, `lastSyncError`, `hydrateBackendSnapshot()`, `markSessionExpired()`, `setAuthenticatedUser()` |
 | Route guards | `src/components/layout/ProtectedRoute.tsx` | Handles `loading` spinner, `expired` redirect (`/login?expired=1`), and unauthorized role screens |
 | Shell status & errors | `src/components/layout/AppLayout.tsx` | Dynamic `DEMO Mode` vs `Backend Mode • <status>` badge + global synchronization error banner |

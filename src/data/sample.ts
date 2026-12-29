@@ -1,6 +1,5 @@
 import type {
   CheckPost,
-  DocumentCheck,
   Incident,
   Inspection,
   User,
@@ -16,12 +15,6 @@ function daysAgo(days: number, hour: number, minute: number): string {
   date.setDate(date.getDate() - days);
   date.setHours(hour, minute, 0, 0);
   return date.toISOString();
-}
-
-function dateOffset(daysFromToday: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + daysFromToday);
-  return date.toISOString().slice(0, 10);
 }
 
 /**
@@ -178,57 +171,6 @@ export const SAMPLE_CHECK_POSTS: CheckPost[] = [
   },
 ];
 
-// Helper to keep document check entries concise & consistent
-function makeDocs(
-  idx: number,
-  overrides?: {
-    licence?: DocumentCheck['status'];
-    rc?: DocumentCheck['status'];
-    insurance?: DocumentCheck['status'];
-    remarks?: string;
-  }
-): DocumentCheck[] {
-  const num = String(1000 + idx * 37).padStart(4, '0');
-  const licStatus = overrides?.licence ?? 'verified';
-  const rcStatus = overrides?.rc ?? 'verified';
-  const insStatus = overrides?.insurance ?? 'verified';
-
-  return [
-    {
-      type: 'licence',
-      number: `KA14-SIM-DL-${num}`,
-      expiryDate: licStatus === 'expired' ? dateOffset(-45) : dateOffset(480),
-      status: licStatus,
-      remarks:
-        licStatus === 'verified'
-          ? 'Simulated check matched sample registry.'
-          : overrides?.remarks ?? 'Flagged during simulated verification.',
-    },
-    {
-      type: 'rc',
-      number: `KA14-SIM-RC-${num}`,
-      expiryDate: rcStatus === 'expired' ? dateOffset(-90) : dateOffset(920),
-      status: rcStatus,
-      remarks:
-        rcStatus === 'verified'
-          ? 'Simulated RC record valid.'
-          : overrides?.remarks ?? 'Flagged during simulated verification.',
-    },
-    {
-      type: 'insurance',
-      number: `INS-SIM-${202600 + idx}`,
-      expiryDate: insStatus === 'expired' ? dateOffset(-18) : dateOffset(210),
-      status: insStatus,
-      remarks:
-        insStatus === 'verified'
-          ? 'Simulated policy active.'
-          : overrides?.remarks ?? 'Policy requires manual confirmation.',
-    },
-  ];
-}
-
-// ---------------------------------------------------------------------------
-// 40 Fictional Inspections (32 cleared, 8 suspected linked to incidents)
 // ---------------------------------------------------------------------------
 export const SAMPLE_INSPECTIONS: Inspection[] = [
   // --- 8 Suspected Inspections (linked 1-to-1 with SAMPLE_INCIDENTS) ---
@@ -248,7 +190,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     ],
     purpose: 'Business travel',
     destination: 'Chitradurga',
-    documents: makeDocs(1, { remarks: 'Documents checked; cash declaration incomplete.' }),
+    documents: [],
     cashAmount: 245000,
     cashPurpose: 'Verbal claim: agricultural procurement (no receipt produced)',
     goods: 'Two sealed cardboard cartons containing cash bundles',
@@ -269,12 +211,12 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Chethan R' }],
     purpose: 'Goods delivery',
     destination: 'Tarikere',
-    documents: makeDocs(2, { rc: 'mismatch', remarks: 'Simulated manifest did not match cargo.' }),
+    documents: [],
     cashAmount: 12000,
     cashPurpose: 'Fuel and unloading expenses',
     goods: '18 unmarked boxes resembling liquor cartons beneath tarpaulin',
     photos: [makePlaceholderPhoto('Covered Cargo Bed — SHV-2026-0002', '#dc2626')],
-    remarks: 'Suspected violation: unpermitted bulk liquor consignment suspected. Awaiting authorized confirmation.',
+    remarks: 'Suspected violation: unaccounted bulk liquor consignment suspected. Awaiting authorized confirmation.',
     result: 'suspected',
   },
   {
@@ -290,7 +232,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Arun P' }],
     purpose: 'Personal visit',
     destination: 'Bhatkal',
-    documents: makeDocs(3, { insurance: 'expired' }),
+    documents: [],
     cashAmount: 6500,
     goods: 'Small zipped pouch inside spare-wheel compartment',
     photos: [makePlaceholderPhoto('Boot Inspection Note — SHV-2026-0003', '#dc2626')],
@@ -310,7 +252,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Umesh S' }],
     purpose: 'Returning home',
     destination: 'Sirsi',
-    documents: makeDocs(4, { licence: 'missing', remarks: 'Rider did not carry licence copy.' }),
+    documents: [],
     cashAmount: 4200,
     goods: 'Canvas duffel bag carrying blunt iron rods and sharp knife',
     photos: [makePlaceholderPhoto('Flagged Bag Inventory — SHV-2026-0004', '#dc2626')],
@@ -330,7 +272,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Praveen V' }, { name: 'Raghav S' }],
     purpose: 'Campaign event logistics',
     destination: 'Hirekerur',
-    documents: makeDocs(5),
+    documents: [],
     cashAmount: 185000,
     cashPurpose: 'No written withdrawal slip available',
     goods: 'Printed flyers and unlabelled envelopes',
@@ -351,12 +293,12 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Raju C' }],
     purpose: 'Commercial freight',
     destination: 'Udupi',
-    documents: makeDocs(6, { rc: 'expired' }),
+    documents: [],
     cashAmount: 18000,
     cashPurpose: 'Highway toll and maintenance',
-    goods: 'Mixed grocery stock with hidden crates lacking permit',
+    goods: 'Mixed grocery stock with hidden unbilled crates',
     photos: [makePlaceholderPhoto('Truck Cargo Check — SHV-2026-0006', '#dc2626')],
-    remarks: 'Suspected violation: undocumented crates suspected to contain excise-controlled liquor.',
+    remarks: 'Suspected violation: unbilled crates suspected to contain excise-controlled liquor.',
     result: 'suspected',
   },
   {
@@ -372,7 +314,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Local delivery',
     destination: 'Vidyanagar',
-    documents: makeDocs(7, { insurance: 'mismatch' }),
+    documents: [],
     cashAmount: 1200,
     goods: 'Bundles of unbilled promotional gift packets and sarees',
     photos: [makePlaceholderPhoto('Unbilled Gift Stock — SHV-2026-0007', '#dc2626')],
@@ -392,7 +334,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Shiva K' }],
     purpose: 'Inter-city travel',
     destination: 'Honnavar',
-    documents: makeDocs(8),
+    documents: [],
     cashAmount: 92000,
     cashPurpose: 'Hotel payment receipt presented later during review',
     goods: 'Personal luggage',
@@ -415,7 +357,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Ananya R' }],
     purpose: 'Family visit',
     destination: 'Bhadravathi',
-    documents: makeDocs(9),
+    documents: [],
     cashAmount: 4500,
     cashPurpose: 'Personal expenses',
     goods: 'Personal luggage',
@@ -436,7 +378,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Office commute',
     destination: 'Shivamogga',
-    documents: makeDocs(10),
+    documents: [],
     cashAmount: 800,
     goods: 'Laptop bag',
     photos: [],
@@ -456,12 +398,12 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: '32 commuters (manifest checked)' }],
     purpose: 'Scheduled passenger route',
     destination: 'Jog Falls',
-    documents: makeDocs(11),
+    documents: [],
     cashAmount: 3200,
     cashPurpose: 'Conductor ticket float',
     goods: 'Passenger baggage only',
     photos: [],
-    remarks: 'Route permit and baggage spot-check cleared.',
+    remarks: 'Route and baggage spot-check cleared.',
     result: 'cleared',
   },
   {
@@ -477,7 +419,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Kiran P' }],
     purpose: 'Vegetable supply',
     destination: 'Shikaripura Market',
-    documents: makeDocs(12),
+    documents: [],
     cashAmount: 14500,
     cashPurpose: 'Produce purchase (bill verified)',
     goods: 'Fresh vegetables in crates',
@@ -498,7 +440,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Priya Shenoy' }, { name: 'Rohan Shenoy' }],
     purpose: 'Temple visit',
     destination: 'Banavasi',
-    documents: makeDocs(13),
+    documents: [],
     cashAmount: 7000,
     cashPurpose: 'Travel expenses',
     goods: 'Two suitcases',
@@ -519,12 +461,12 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Construction supply',
     destination: 'Thirthahalli',
-    documents: makeDocs(14),
+    documents: [],
     cashAmount: 9500,
     cashPurpose: 'Toll and diesel',
     goods: 'Cement bags with valid e-way bill',
     photos: [],
-    remarks: 'E-way bill and documents cleared.',
+    remarks: 'E-way bill matched cargo; cleared.',
     result: 'cleared',
   },
   {
@@ -540,7 +482,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Geetha N' }],
     purpose: 'Hospital trip',
     destination: 'Hosanagara',
-    documents: makeDocs(15),
+    documents: [],
     cashAmount: 2200,
     goods: 'Medical file and bag',
     photos: [],
@@ -560,7 +502,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'College commute',
     destination: 'Shivamogga',
-    documents: makeDocs(16),
+    documents: [],
     cashAmount: 500,
     goods: 'Backpack',
     photos: [],
@@ -580,7 +522,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Shobha Rao' }],
     purpose: 'Bank errand',
     destination: 'Bhadravathi',
-    documents: makeDocs(17),
+    documents: [],
     cashAmount: 38000,
     cashPurpose: 'Home renovation withdrawal (ATM slip verified)',
     goods: 'Personal items',
@@ -601,7 +543,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Harshith B' }],
     purpose: 'Arecanut transport',
     destination: 'Sagara APMC',
-    documents: makeDocs(18),
+    documents: [],
     cashAmount: 22000,
     cashPurpose: 'APMC gate fee and transport advance',
     goods: '14 sacks of dried arecanut with gate pass',
@@ -622,7 +564,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: '24 inter-city passengers' }],
     purpose: 'Regular inter-district bus',
     destination: 'Davangere',
-    documents: makeDocs(19),
+    documents: [],
     cashAmount: 5400,
     goods: 'Routine luggage',
     photos: [],
@@ -642,7 +584,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Personal travel',
     destination: 'Soraba',
-    documents: makeDocs(20),
+    documents: [],
     cashAmount: 1500,
     goods: 'None',
     photos: [],
@@ -662,7 +604,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Raghu Bhat' }],
     purpose: 'Return from Mangaluru',
     destination: 'Shivamogga',
-    documents: makeDocs(21),
+    documents: [],
     cashAmount: 6000,
     goods: 'Family luggage',
     photos: [],
@@ -682,7 +624,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Divya A' }],
     purpose: 'Estate inspection',
     destination: 'Nagara',
-    documents: makeDocs(22),
+    documents: [],
     cashAmount: 11000,
     goods: 'Tool box and rain gear',
     photos: [],
@@ -702,7 +644,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Mahesh T' }],
     purpose: 'Dairy supply',
     destination: 'Shivamogga Dairy',
-    documents: makeDocs(23),
+    documents: [],
     cashAmount: 4200,
     goods: 'Insulated milk crates',
     photos: [],
@@ -722,7 +664,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Raju N' }],
     purpose: 'Station drop',
     destination: 'Bhadravathi Railway Station',
-    documents: makeDocs(24),
+    documents: [],
     cashAmount: 950,
     goods: 'Small travel bag',
     photos: [],
@@ -742,7 +684,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Client meeting',
     destination: 'Sagara',
-    documents: makeDocs(25),
+    documents: [],
     cashAmount: 3500,
     goods: 'Presentation kit',
     photos: [],
@@ -762,7 +704,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Ravi G' }],
     purpose: 'Market shopping',
     destination: 'Shikaripura',
-    documents: makeDocs(26),
+    documents: [],
     cashAmount: 2800,
     goods: 'Groceries',
     photos: [],
@@ -782,7 +724,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Hardware delivery',
     destination: 'Anavatti',
-    documents: makeDocs(27),
+    documents: [],
     cashAmount: 16000,
     cashPurpose: 'Invoice-backed supplier collection',
     goods: 'PVC pipes and fittings',
@@ -803,7 +745,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Anitha H' }],
     purpose: 'Personal travel',
     destination: 'Sringeri',
-    documents: makeDocs(28),
+    documents: [],
     cashAmount: 19000,
     goods: 'Two duffels',
     photos: [],
@@ -823,7 +765,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Keshav N' }],
     purpose: 'Relative visit',
     destination: 'Ripponpet',
-    documents: makeDocs(29),
+    documents: [],
     cashAmount: 4000,
     goods: 'Personal bag',
     photos: [],
@@ -843,7 +785,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: '41 passengers' }],
     purpose: 'Regular service',
     destination: 'Tarikere',
-    documents: makeDocs(30),
+    documents: [],
     cashAmount: 6100,
     goods: 'Passenger luggage',
     photos: [],
@@ -863,7 +805,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Dinesh S' }],
     purpose: 'Steel coil delivery',
     destination: 'Bhadravathi Industrial Area',
-    documents: makeDocs(31),
+    documents: [],
     cashAmount: 11500,
     goods: 'Industrial rods with dispatch note',
     photos: [],
@@ -883,7 +825,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Courier run',
     destination: 'Sagara',
-    documents: makeDocs(32),
+    documents: [],
     cashAmount: 1400,
     goods: 'Small parcel box',
     photos: [],
@@ -903,7 +845,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Sumathi P' }],
     purpose: 'Local transit',
     destination: 'Shikaripura Bus Stand',
-    documents: makeDocs(33),
+    documents: [],
     cashAmount: 700,
     goods: 'Shopping bags',
     photos: [],
@@ -923,7 +865,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Arvind S' }],
     purpose: 'Wedding function',
     destination: 'Soraba',
-    documents: makeDocs(34),
+    documents: [],
     cashAmount: 24000,
     cashPurpose: 'Family gift cash with invitation card shown',
     goods: 'Gift boxes and garments',
@@ -944,7 +886,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Bakery supply',
     destination: 'Koppa',
-    documents: makeDocs(35),
+    documents: [],
     cashAmount: 5800,
     goods: 'Bread trays and biscuits',
     photos: [],
@@ -964,7 +906,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Nitin R' }],
     purpose: 'Site survey',
     destination: 'Channagiri',
-    documents: makeDocs(36),
+    documents: [],
     cashAmount: 9000,
     goods: 'Survey tripod and documents',
     photos: [],
@@ -984,7 +926,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'School pick-up',
     destination: 'Bhadravathi New Town',
-    documents: makeDocs(37),
+    documents: [],
     cashAmount: 1800,
     goods: 'School bags',
     photos: [],
@@ -1004,7 +946,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Satish B' }],
     purpose: 'Timber transport',
     destination: 'Sagara Sawmill',
-    documents: makeDocs(38),
+    documents: [],
     cashAmount: 13000,
     goods: 'Sawmill logs with valid transit pass',
     photos: [],
@@ -1024,7 +966,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Farm equipment move',
     destination: 'Shikaripura Rural',
-    documents: makeDocs(39),
+    documents: [],
     cashAmount: 2400,
     goods: 'Paddy sacks',
     photos: [],
@@ -1044,7 +986,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Routine travel',
     destination: 'Soraba Town',
-    documents: makeDocs(40),
+    documents: [],
     cashAmount: 600,
     goods: 'None',
     photos: [],
@@ -1065,7 +1007,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Suresh T' }],
     purpose: 'Business travel',
     destination: 'Bhadravathi',
-    documents: makeDocs(41),
+    documents: [],
     cashAmount: 18000,
     cashPurpose: 'Routine travel expenses',
     goods: 'Personal luggage',
@@ -1086,7 +1028,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Personal visit',
     destination: 'Sagara',
-    documents: makeDocs(42),
+    documents: [],
     cashAmount: 4200,
     goods: 'None',
     photos: [],
@@ -1106,17 +1048,12 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Naveen K' }],
     purpose: 'Business travel',
     destination: 'Shikaripura',
-    documents: makeDocs(43, {
-      insurance: 'expired',
-      remarks: 'Insurance policy expired; no incident escalated.',
-    }),
+    documents: [],
     cashAmount: 5000,
     goods: 'Sample brochures',
     photos: [],
-    issues: ['document_issue'],
-    issueDescription: 'Insurance policy expired during prior highway check; warned to renew.',
-    remarks: 'Document issue recorded; no incident created.',
-    result: 'document_issue',
+    remarks: 'Routine check cleared.',
+    result: 'cleared',
   },
   {
     id: 'ins-44',
@@ -1131,7 +1068,7 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [],
     purpose: 'Family visit',
     destination: 'Soraba',
-    documents: makeDocs(44),
+    documents: [],
     cashAmount: 2500,
     goods: 'Personal bags',
     photos: [],
@@ -1151,17 +1088,12 @@ export const SAMPLE_INSPECTIONS: Inspection[] = [
     passengers: [{ name: 'Ananya R' }],
     purpose: 'Family visit',
     destination: 'Thirthahalli',
-    documents: makeDocs(45, {
-      licence: 'missing',
-      remarks: 'Physical driving licence not carried during check.',
-    }),
+    documents: [],
     cashAmount: 1800,
     goods: 'Personal luggage',
     photos: [],
-    issues: ['document_issue'],
-    issueDescription: 'Driving licence copy unavailable; advised to carry original document.',
-    remarks: 'Document issue logged without escalating an incident.',
-    result: 'document_issue',
+    remarks: 'Routine check cleared.',
+    result: 'cleared',
   },
 ];
 
@@ -1261,7 +1193,7 @@ export const SAMPLE_INCIDENTS: Incident[] = [
         time: daysAgo(1, 16, 22),
         userId: 'usr-off-5',
         action: 'Incident reported',
-        note: 'Driver lacked driving licence copy during check.',
+        note: 'Logged for officer review.',
       },
       {
         time: daysAgo(1, 16, 55),
@@ -1318,10 +1250,9 @@ export const SAMPLE_INCIDENTS: Incident[] = [
     checkPostId: 'cp-6',
     category: 'liquor',
     description:
-      'Suspected violation: undocumented crates hidden behind grocery cargo in truck (KA-19-D-5541) near Agumbe Ghat approach.',
+      'Suspected violation: unbilled crates hidden behind grocery cargo in truck (KA-19-D-5541) near Agumbe Ghat approach.',
     evidence: [
       'Cargo rear bay inspection note #EV-06',
-      'Expired RC flag from simulated check',
     ],
     status: 'acknowledged',
     assignedTo: 'usr-sup-2',
@@ -1350,7 +1281,6 @@ export const SAMPLE_INCIDENTS: Incident[] = [
       'Suspected violation: bulk unbilled promotional gift packets and sarees found in auto-rickshaw (KA-14-T-6408) with no dispatch invoice.',
     evidence: [
       'Parcel count sheet #EV-07',
-      'Simulated insurance mismatch note',
     ],
     status: 'investigating',
     assignedTo: 'usr-sup-1',

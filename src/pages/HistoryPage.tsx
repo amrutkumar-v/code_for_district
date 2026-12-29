@@ -5,7 +5,6 @@ import {
   Calendar,
   ExternalLink,
   Eye,
-  FileText,
   History,
   RotateCcw,
   Search,
@@ -28,17 +27,16 @@ import {
   useAppStore,
 } from '../store';
 import {
-  DOCUMENT_TYPES,
+  inspectionOutcome,
+  violationIssues,
   INCIDENT_CATEGORIES,
-  INSPECTION_ISSUE_TYPES,
   VEHICLE_TYPES,
   type CheckPost,
-  type DocumentType,
   type Incident,
   type IncidentCategory,
   type Inspection,
-  type InspectionIssueType,
   type InspectionResult,
+  type InspectionOutcome,
 } from '../types';
 
 const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
@@ -46,14 +44,6 @@ const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
   currency: 'INR',
   maximumFractionDigits: 0,
 });
-
-const DOC_LABEL_MAP = new Map<DocumentType, string>(
-  DOCUMENT_TYPES.map((d) => [d.value, d.label])
-);
-
-const ISSUE_LABEL_MAP = new Map<InspectionIssueType, string>(
-  INSPECTION_ISSUE_TYPES.map((i) => [i.value, i.label])
-);
 
 const INCIDENT_CATEGORY_MAP = new Map<IncidentCategory, string>(
   INCIDENT_CATEGORIES.map((c) => [c.value, c.label])
@@ -65,9 +55,6 @@ function resultMeta(result: InspectionResult): {
 } {
   if (result === 'suspected') {
     return { label: 'Suspected violation', variant: 'suspected' };
-  }
-  if (result === 'document_issue') {
-    return { label: 'Document issue', variant: 'amber' };
   }
   return { label: 'Cleared', variant: 'cleared' };
 }
@@ -93,7 +80,7 @@ export function HistoryPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPostId, setSelectedPostId] = useState('all');
   const [selectedVehicleType, setSelectedVehicleType] = useState('all');
-  const [selectedResult, setSelectedResult] = useState<'all' | InspectionResult>('all');
+  const [selectedResult, setSelectedResult] = useState<'all' | InspectionOutcome>('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [selectedInspection, setSelectedInspection] = useState<Inspection | null>(null);
@@ -146,7 +133,7 @@ export function HistoryPage() {
       if (selectedVehicleType !== 'all' && ins.vehicleType !== selectedVehicleType) {
         return false;
       }
-      if (selectedResult !== 'all' && ins.result !== selectedResult) {
+      if (selectedResult !== 'all' && inspectionOutcome(ins.result) !== selectedResult) {
         return false;
       }
       const insMs = new Date(ins.createdAt).getTime();
@@ -176,16 +163,14 @@ export function HistoryPage() {
 
   const summary = useMemo(() => {
     let cleared = 0;
-    let documentIssue = 0;
     let suspected = 0;
     let totalCash = 0;
     for (const ins of filteredInspections) {
       totalCash += Number(ins.cashAmount) || 0;
-      if (ins.result === 'document_issue') documentIssue += 1;
-      else if (ins.result === 'suspected') suspected += 1;
+      if (ins.result === 'suspected') suspected += 1;
       else cleared += 1;
     }
-    return { total: filteredInspections.length, cleared, documentIssue, suspected, totalCash };
+    return { total: filteredInspections.length, cleared, suspected, totalCash };
   }, [filteredInspections]);
 
   const selectedVehicleHistory = useMemo(() => {
@@ -385,13 +370,6 @@ export function HistoryPage() {
             selected: selectedResult === 'cleared',
           },
           {
-            label: 'Document issue',
-            value: summary.documentIssue,
-            tone: 'amber',
-            onSelect: () => setSelectedResult('document_issue'),
-            selected: selectedResult === 'document_issue',
-          },
-          {
             label: 'Suspected violation',
             value: summary.suspected,
             tone: 'red',
@@ -466,13 +444,12 @@ export function HistoryPage() {
               label="Inspection Outcome"
               value={selectedResult}
               onChange={(e) =>
-                setSelectedResult(e.target.value as 'all' | InspectionResult)
+                setSelectedResult(e.target.value as 'all' | InspectionOutcome)
               }
               className="min-h-[44px]"
               options={[
                 { value: 'all', label: 'All outcomes' },
                 { value: 'cleared', label: 'Cleared' },
-                { value: 'document_issue', label: 'Document issue' },
                 { value: 'suspected', label: 'Suspected violation' },
               ]}
             />
@@ -551,11 +528,7 @@ export function HistoryPage() {
                   type="button"
                   onClick={() => setSelectedInspection(ins)}
                   className={`w-full cursor-pointer space-y-2 border-l-[3px] p-4 text-left hover:bg-navy-50/50 ${
-                    ins.result === 'suspected'
-                      ? 'border-l-red-600'
-                      : ins.result === 'document_issue'
-                        ? 'border-l-amber-500'
-                        : 'border-l-emerald-600'
+                    ins.result === 'suspected' ? 'border-l-red-600' : 'border-l-emerald-600'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -640,9 +613,6 @@ export function HistoryPage() {
                 </Badge>
                 <Badge variant="navy" dot={false}>
                   Centrally synced record
-                </Badge>
-                <Badge variant="neutral" dot={false}>
-                  Simulated document checks
                 </Badge>
               </div>
               {selectedVehicleHistory && selectedVehicleHistory.totalInspections > 1 && (
@@ -754,50 +724,38 @@ export function HistoryPage() {
               </div>
             </section>
 
-            {/* Recorded issues, override reason & remarks */}
-            {(selectedInspection.issues?.length ||
-              selectedInspection.issueDescription ||
-              selectedInspection.overrideReason ||
+            {selectedInspection.result === 'document_issue' && (
+              <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                Saved under an earlier inspection scope. No suspected violation was reported, so it is
+                counted as cleared. The stored record is unchanged.
+              </p>
+            )}
+
+            {/* Recorded issues & remarks */}
+            {(violationIssues(selectedInspection.issues).length > 0 ||
+              (selectedInspection.result === 'suspected' && selectedInspection.issueDescription) ||
               selectedInspection.remarks) && (
               <section className="space-y-2.5">
                 <h4 className="text-xs font-semibold text-slate-600">
-                  Recorded Issues, Override Reason & Remarks
+                  Recorded Issues & Remarks
                 </h4>
                 <div className="space-y-2.5">
-                  {selectedInspection.issues && selectedInspection.issues.length > 0 && (
+                  {violationIssues(selectedInspection.issues).length > 0 && (
                     <div className="flex flex-wrap gap-2">
-                      {selectedInspection.issues.map((issue) => (
-                        <Badge
-                          key={issue}
-                          variant={issue === 'document_issue' ? 'amber' : 'red'}
-                        >
-                          {ISSUE_LABEL_MAP.get(issue) ?? issue}
+                      {violationIssues(selectedInspection.issues).map((issue) => (
+                        <Badge key={issue} variant="red">
+                          {INCIDENT_CATEGORY_MAP.get(issue) ?? issue}
                         </Badge>
                       ))}
                     </div>
                   )}
 
-                  {selectedInspection.issueDescription && (
-                    <div
-                      className={`rounded-lg border p-3 text-sm ${
-                        selectedInspection.result === 'document_issue'
-                          ? 'border-amber-300 bg-amber-50 text-amber-950'
-                          : 'border-red-200 bg-red-50 text-red-950'
-                      }`}
-                    >
+                  {selectedInspection.result === 'suspected' && selectedInspection.issueDescription && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-950">
                       <p className="text-xs font-semibold">
                         Issue Description
                       </p>
                       <p className="mt-1">{selectedInspection.issueDescription}</p>
-                    </div>
-                  )}
-
-                  {selectedInspection.overrideReason && (
-                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-                      <p className="text-xs font-semibold">
-                        All Clear Override Reason
-                      </p>
-                      <p className="mt-1">{selectedInspection.overrideReason}</p>
                     </div>
                   )}
 
@@ -846,61 +804,12 @@ export function HistoryPage() {
               </div>
             </section>
 
-            {/* Documents + per-document IndexedDB attachment previews */}
-            <section className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h4 className="text-xs font-semibold text-slate-600">
-                  Document Checks
-                </h4>
-                <Badge variant="amber" dot={false}>
-                  Simulated
-                </Badge>
-              </div>
-              <div className="space-y-2.5">
-                {selectedInspection.documents.map((doc, idx) => (
-                  <div
-                    key={`${doc.type}-${idx}`}
-                    className={`rounded-lg border p-3 space-y-2 ${
-                      doc.status === 'verified'
-                        ? 'border-slate-200 bg-white'
-                        : doc.status === 'missing'
-                          ? 'border-red-200 bg-red-50/40'
-                          : 'border-amber-200 bg-amber-50/40'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex items-center gap-2">
-                        <FileText className="h-4 w-4 text-navy-700" aria-hidden="true" />
-                        <span className="text-sm font-semibold text-navy-900">
-                          {DOC_LABEL_MAP.get(doc.type) ?? doc.type}
-                        </span>
-                        <span className="font-mono text-xs text-slate-600">
-                          {doc.number}
-                        </span>
-                      </div>
-                      <Badge variant={doc.status}>
-                        {doc.status.charAt(0).toUpperCase() + doc.status.slice(1)}
-                      </Badge>
-                    </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                      <span>Expiry: {doc.expiryDate || 'Not recorded'}</span>
-                      {doc.remarks && <span>Note: {doc.remarks}</span>}
-                    </div>
-                    {doc.attachmentIds && doc.attachmentIds.length > 0 && (
-                      <MediaEvidenceList
-                        mediaIds={doc.attachmentIds}
-                        kindHint="document"
-                      />
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-
             {/* Vehicle photos & video evidence */}
             {(selectedInspection.photos.length > 0 ||
               (selectedInspection.photoIds?.length ?? 0) > 0 ||
-              selectedInspection.videoId) && (
+              selectedInspection.videoId ||
+              (selectedInspection.evidenceIds?.length ?? 0) > 0 ||
+              selectedInspection.documents?.some((d) => d.attachmentIds?.length)) && (
               <section className="space-y-4">
                 <MediaEvidenceList
                   title="Vehicle Photos"
@@ -913,6 +822,20 @@ export function HistoryPage() {
                     title="Inspection Video"
                     mediaIds={[selectedInspection.videoId]}
                     kindHint="video"
+                  />
+                )}
+                {(selectedInspection.evidenceIds?.length ?? 0) > 0 && (
+                  <MediaEvidenceList
+                    title="Evidence PDFs"
+                    mediaIds={selectedInspection.evidenceIds}
+                    kindHint="document"
+                  />
+                )}
+                {selectedInspection.documents?.some((d) => d.attachmentIds?.length) && (
+                  <MediaEvidenceList
+                    title="Attachments from an earlier record"
+                    mediaIds={selectedInspection.documents.flatMap((d) => d.attachmentIds ?? [])}
+                    kindHint="document"
                   />
                 )}
               </section>

@@ -31,7 +31,6 @@ import {
   CATEGORY_LABELS,
   INCIDENT_STATUS_META,
   INSPECTION_RESULT_META,
-  ISSUE_LABELS,
   downloadCsv,
   formatCompactINR,
   formatCurrency,
@@ -44,22 +43,23 @@ import {
 import { normalizeVehicleNo, useAppStore } from '../store';
 import { isBackendMode } from '../config/env';
 import {
-  INSPECTION_ISSUE_TYPES,
+  INCIDENT_CATEGORIES,
+  inspectionOutcome,
+  violationIssues,
   type CheckPost,
   type Incident,
+  type IncidentCategory,
   type Inspection,
-  type InspectionIssueType,
   type InspectionResult,
 } from '../types';
 
 type ReportTab = 'checkposts' | 'vehicles' | 'issues' | 'cash';
-type CategoryFilter = 'all' | InspectionIssueType;
+type CategoryFilter = 'all' | IncidentCategory;
 
 interface CheckPostReportRow {
   post: CheckPost;
   total: number;
   cleared: number;
-  documentIssue: number;
   suspected: number;
   openIncidents: number;
   totalCash: number;
@@ -72,7 +72,6 @@ interface VehicleReportRow {
   total: number;
   checkPostCount: number;
   cleared: number;
-  documentIssue: number;
   suspected: number;
   totalCash: number;
   lastVisit: string;
@@ -133,8 +132,7 @@ function ReportTooltip({
   );
 }
 
-const ISSUE_BAR_COLORS: Record<InspectionIssueType, string> = {
-  document_issue: '#d97706',
+const ISSUE_BAR_COLORS: Record<IncidentCategory, string> = {
   cash: '#dc2626',
   liquor: '#b91c1c',
   drugs: '#991b1b',
@@ -145,11 +143,9 @@ const ISSUE_BAR_COLORS: Record<InspectionIssueType, string> = {
 function getInspectionIssues(
   ins: Inspection,
   linkedIncidents: Incident[]
-): InspectionIssueType[] {
-  const set = new Set<InspectionIssueType>();
-  for (const issue of ins.issues ?? []) set.add(issue);
+): IncidentCategory[] {
+  const set = new Set<IncidentCategory>(violationIssues(ins.issues));
   for (const inc of linkedIncidents) set.add(inc.category);
-  if (ins.result === 'document_issue') set.add('document_issue');
   return Array.from(set);
 }
 
@@ -263,21 +259,16 @@ export function ReportsPage() {
   // Summary metrics across filtered inspections
   const summary = useMemo(() => {
     let cleared = 0;
-    let documentIssue = 0;
     let suspected = 0;
     let totalCash = 0;
     let suspectedCash = 0;
-    let docIssueCash = 0;
     const uniqueVehicles = new Set<string>();
 
     for (const ins of filteredInspections) {
       const cash = Number(ins.cashAmount) || 0;
       totalCash += cash;
       uniqueVehicles.add(normalizeVehicleNo(ins.vehicleNo));
-      if (ins.result === 'document_issue') {
-        documentIssue += 1;
-        docIssueCash += cash;
-      } else if (ins.result === 'suspected') {
+      if (ins.result === 'suspected') {
         suspected += 1;
         suspectedCash += cash;
       } else {
@@ -293,10 +284,8 @@ export function ReportsPage() {
     return {
       total: filteredInspections.length,
       cleared,
-      documentIssue,
       suspected,
       totalCash,
-      docIssueCash,
       suspectedCash,
       uniqueVehicles: uniqueVehicles.size,
       linkedIncidentsCount,
@@ -313,15 +302,13 @@ export function ReportsPage() {
     return relevantPosts.map((post) => {
       const postIns = filteredInspections.filter((i) => i.checkPostId === post.id);
       let cleared = 0;
-      let documentIssue = 0;
       let suspected = 0;
       let totalCash = 0;
       const insIds = new Set<string>();
       for (const ins of postIns) {
         insIds.add(ins.id);
         totalCash += Number(ins.cashAmount) || 0;
-        if (ins.result === 'document_issue') documentIssue += 1;
-        else if (ins.result === 'suspected') suspected += 1;
+        if (ins.result === 'suspected') suspected += 1;
         else cleared += 1;
       }
       const openIncidents = incidents.filter(
@@ -331,7 +318,6 @@ export function ReportsPage() {
         post,
         total: postIns.length,
         cleared,
-        documentIssue,
         suspected,
         openIncidents,
         totalCash,
@@ -349,7 +335,6 @@ export function ReportsPage() {
         checkPosts: Set<string>;
         total: number;
         cleared: number;
-        documentIssue: number;
         suspected: number;
         totalCash: number;
         lastVisit: string;
@@ -366,7 +351,6 @@ export function ReportsPage() {
         checkPosts: new Set<string>(),
         total: 0,
         cleared: 0,
-        documentIssue: 0,
         suspected: 0,
         totalCash: 0,
         lastVisit: ins.createdAt,
@@ -376,8 +360,7 @@ export function ReportsPage() {
       current.total += 1;
       current.checkPosts.add(ins.checkPostId);
       current.totalCash += Number(ins.cashAmount) || 0;
-      if (ins.result === 'document_issue') current.documentIssue += 1;
-      else if (ins.result === 'suspected') current.suspected += 1;
+      if (ins.result === 'suspected') current.suspected += 1;
       else current.cleared += 1;
 
       if (new Date(ins.createdAt).getTime() > new Date(current.lastVisit).getTime()) {
@@ -387,7 +370,7 @@ export function ReportsPage() {
       }
 
       for (const issue of getInspectionIssues(ins, linked)) {
-        current.issues.add(ISSUE_LABELS[issue] ?? issue);
+        current.issues.add(CATEGORY_LABELS[issue] ?? issue);
       }
 
       grouped.set(key, current);
@@ -401,7 +384,6 @@ export function ReportsPage() {
         total: entry.total,
         checkPostCount: entry.checkPosts.size,
         cleared: entry.cleared,
-        documentIssue: entry.documentIssue,
         suspected: entry.suspected,
         totalCash: entry.totalCash,
         lastVisit: entry.lastVisit,
@@ -410,10 +392,10 @@ export function ReportsPage() {
       .sort((a, b) => b.total - a.total || b.suspected - a.suspected);
   }, [filteredInspections, incidentsByInspection]);
 
-  // 3. Document issue & suspected violation report
+  // 3. Suspected violation report
   const issueRows = useMemo<IssueReportRow[]>(() => {
     return filteredInspections
-      .filter((ins) => ins.result === 'document_issue' || ins.result === 'suspected')
+      .filter((ins) => ins.result === 'suspected')
       .map((ins) => {
         const linked = incidentsByInspection.get(ins.id) ?? [];
         const issueKeys = getInspectionIssues(ins, linked);
@@ -423,7 +405,7 @@ export function ReportsPage() {
           incident: linked[0],
           checkPostName: checkPostMap.get(ins.checkPostId)?.name ?? ins.checkPostId,
           officerName: userNameMap.get(ins.officerId) ?? ins.officerId,
-          issueLabels: issueKeys.map((k) => ISSUE_LABELS[k] ?? k),
+          issueLabels: issueKeys.map((k) => CATEGORY_LABELS[k] ?? k),
           description:
             ins.issueDescription ??
             linked[0]?.description ??
@@ -459,15 +441,14 @@ export function ReportsPage() {
         label: shortPostLabel(row.post),
         fullName: row.post.name,
         Cleared: row.cleared,
-        'Document issue': row.documentIssue,
         'Suspected violation': row.suspected,
       })),
     [checkPostRows]
   );
 
   const issueCategoryChartData = useMemo(() => {
-    const counts = new Map<InspectionIssueType, number>();
-    for (const item of INSPECTION_ISSUE_TYPES) counts.set(item.value, 0);
+    const counts = new Map<IncidentCategory, number>();
+    for (const item of INCIDENT_CATEGORIES) counts.set(item.value, 0);
 
     for (const ins of filteredInspections) {
       const linked = incidentsByInspection.get(ins.id) ?? [];
@@ -476,7 +457,7 @@ export function ReportsPage() {
       }
     }
 
-    return INSPECTION_ISSUE_TYPES.map((item) => ({
+    return INCIDENT_CATEGORIES.map((item) => ({
       key: item.value,
       label: item.label,
       fullName: item.label,
@@ -495,7 +476,6 @@ export function ReportsPage() {
         'Status',
         'Total Inspections',
         'Cleared',
-        'Document Issue',
         'Suspected Violation',
         'Open Incidents',
         'Cash Recorded (INR)',
@@ -507,7 +487,6 @@ export function ReportsPage() {
         r.post.status,
         r.total,
         r.cleared,
-        r.documentIssue,
         r.suspected,
         r.openIncidents,
         r.totalCash,
@@ -525,7 +504,6 @@ export function ReportsPage() {
         'Inspections',
         'Check Posts Visited',
         'Cleared',
-        'Document Issue',
         'Suspected Violation',
         'Past Issues',
         'Cash Recorded (INR)',
@@ -538,7 +516,6 @@ export function ReportsPage() {
         r.total,
         r.checkPostCount,
         r.cleared,
-        r.documentIssue,
         r.suspected,
         r.issuesSummary.join('; '),
         r.totalCash,
@@ -569,7 +546,7 @@ export function ReportsPage() {
         r.inspection.vehicleNo,
         r.checkPostName,
         r.officerName,
-        r.inspection.result,
+        inspectionOutcome(r.inspection.result),
         r.issueLabels.join('; '),
         r.incident?.id ?? '',
         r.incident ? CATEGORY_LABELS[r.incident.category] : '',
@@ -601,7 +578,7 @@ export function ReportsPage() {
         r.inspection.driver.name,
         r.checkPostName,
         r.officerName,
-        r.inspection.result,
+        inspectionOutcome(r.inspection.result),
         r.inspection.cashAmount,
         r.inspection.cashPurpose ?? '',
         r.inspection.goods,
@@ -617,7 +594,7 @@ export function ReportsPage() {
   };
 
   const resultBadge = (result: InspectionResult) => {
-    const meta = INSPECTION_RESULT_META[result];
+    const meta = INSPECTION_RESULT_META[inspectionOutcome(result)];
     return <Badge variant={meta.variant}>{meta.label}</Badge>;
   };
 
@@ -654,17 +631,6 @@ export function ReportsPage() {
       header: 'Cleared',
       align: 'right',
       render: (r) => <Badge variant="cleared">{r.cleared}</Badge>,
-    },
-    {
-      key: 'documentIssue',
-      header: 'Doc Issue',
-      align: 'right',
-      render: (r) =>
-        r.documentIssue > 0 ? (
-          <Badge variant="amber">{r.documentIssue}</Badge>
-        ) : (
-          <span className="text-xs text-slate-400 tabular-nums">0</span>
-        ),
     },
     {
       key: 'suspected',
@@ -720,11 +686,10 @@ export function ReportsPage() {
     },
     {
       key: 'outcomes',
-      header: 'Outcomes (Cleared / Doc / Susp.)',
+      header: 'Outcomes (Cleared / Susp.)',
       render: (r) => (
         <div className="flex flex-wrap gap-1">
           <Badge variant="cleared">{r.cleared} cleared</Badge>
-          {r.documentIssue > 0 && <Badge variant="amber">{r.documentIssue} doc</Badge>}
           {r.suspected > 0 && <Badge variant="suspected">{r.suspected} susp.</Badge>}
         </div>
       ),
@@ -787,7 +752,7 @@ export function ReportsPage() {
             r.issueLabels.map((lbl) => (
               <Badge
                 key={lbl}
-                variant={lbl === 'Document issue' ? 'amber' : 'red'}
+                variant="red"
                 dot={false}
               >
                 {lbl}
@@ -922,7 +887,7 @@ export function ReportsPage() {
   const tabs: { id: ReportTab; label: string; count: number }[] = [
     { id: 'checkposts', label: 'Checkpost-wise', count: checkPostRows.length },
     { id: 'vehicles', label: 'Vehicle-wise', count: vehicleRows.length },
-    { id: 'issues', label: 'Document & Suspected', count: issueRows.length },
+    { id: 'issues', label: 'Suspected violations', count: issueRows.length },
     { id: 'cash', label: 'Cash & Goods', count: cashGoodsRows.length },
   ];
 
@@ -961,7 +926,7 @@ export function ReportsPage() {
         </p>
         <p className="text-xs text-slate-600 mt-0.5">
           Date range: {fromDate || 'Any'} to {toDate || 'Any'} • Category:{' '}
-          {categoryFilter === 'all' ? 'All' : ISSUE_LABELS[categoryFilter]} • Check post:{' '}
+          {categoryFilter === 'all' ? 'All' : CATEGORY_LABELS[categoryFilter]} • Check post:{' '}
           {checkPostFilter === 'all'
             ? 'All check posts'
             : checkPostMap.get(checkPostFilter)?.name ?? checkPostFilter}
@@ -1025,7 +990,7 @@ export function ReportsPage() {
               onChange={(e) => setCategoryFilter(e.target.value as CategoryFilter)}
               options={[
                 { value: 'all', label: 'All records (incl. cleared)' },
-                ...INSPECTION_ISSUE_TYPES.map((i) => ({
+                ...INCIDENT_CATEGORIES.map((i) => ({
                   value: i.value,
                   label: i.label,
                 })),
@@ -1146,7 +1111,6 @@ export function ReportsPage() {
         items={[
           { label: 'Inspections', value: summary.total, detail: `${summary.uniqueVehicles} unique vehicles` },
           { label: 'Cleared', value: summary.cleared, tone: 'green' },
-          { label: 'Document issue', value: summary.documentIssue, tone: 'amber', detail: 'No incident created' },
           { label: 'Suspected violation', value: summary.suspected, tone: 'red', detail: `${summary.linkedIncidentsCount} linked incident(s)` },
           { label: 'Cash recorded', value: formatCompactINR(summary.totalCash), detail: `${formatCompactINR(summary.suspectedCash)} suspected` },
         ]}
@@ -1157,7 +1121,7 @@ export function ReportsPage() {
         <Card
           className="min-w-0"
           title="Outcomes by check post"
-          subtitle="Cleared (green), Document issue (amber), and Suspected violation (red)"
+          subtitle="Cleared (green) and Suspected violation (red)"
         >
           {summary.total === 0 ? (
             <p className="py-12 text-center text-sm text-slate-500">
@@ -1184,7 +1148,6 @@ export function ReportsPage() {
                     <Tooltip content={<ReportTooltip />} />
                     <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                     <Bar dataKey="Cleared" stackId="r" fill="#059669" isAnimationActive={false} />
-                    <Bar dataKey="Document issue" stackId="r" fill="#d97706" isAnimationActive={false} />
                     <Bar dataKey="Suspected violation" stackId="r" fill="#dc2626" isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -1196,11 +1159,11 @@ export function ReportsPage() {
         <Card
           className="min-w-0"
           title="Issues by category"
-          subtitle="Recorded across document issues, selected inspection issues, and linked incidents"
+          subtitle="Recorded across selected inspection issues and linked incidents"
         >
           {issueCategoryChartData.every((d) => d.Count === 0) ? (
             <p className="py-12 text-center text-sm text-slate-500">
-              No document issues or suspected violations match the selected filters.
+              No suspected violations match the selected filters.
             </p>
           ) : (
             <div className="report-chart h-64 w-full min-w-0 overflow-x-auto">
@@ -1277,7 +1240,7 @@ export function ReportsPage() {
       {activeTab === 'checkposts' && (
         <Card
           title="By check post"
-          subtitle="Separated cleared, document issue, and suspected violation counts per check post"
+          subtitle="Cleared and suspected violation counts per check post"
           padding="none"
           action={
             <Button
@@ -1328,8 +1291,8 @@ export function ReportsPage() {
 
       {activeTab === 'issues' && (
         <Card
-          title="Document issues and suspected violations"
-          subtitle="Document-only issues do not create incidents; suspected violations link to authorized-review incidents"
+          title="Suspected violations"
+          subtitle="Each suspected violation links to an incident for authorized review"
           padding="none"
           action={
             <Button
@@ -1347,7 +1310,7 @@ export function ReportsPage() {
             columns={issueColumns}
             data={issueRows}
             keyExtractor={(r) => r.key}
-            emptyMessage="No document issues or suspected violations match your filters."
+            emptyMessage="No suspected violations match your filters."
           />
         </Card>
       )}
@@ -1355,7 +1318,7 @@ export function ReportsPage() {
       {activeTab === 'cash' && (
         <Card
           title="Cash and goods"
-          subtitle={`Total cash in filtered set: ${formatCurrency(summary.totalCash)} (${formatCurrency(summary.docIssueCash)} doc issue • ${formatCurrency(summary.suspectedCash)} suspected)`}
+          subtitle={`Total cash in filtered set: ${formatCurrency(summary.totalCash)} (${formatCurrency(summary.suspectedCash)} suspected)`}
           padding="none"
           action={
             <Button
@@ -1379,7 +1342,7 @@ export function ReportsPage() {
       )}
 
       <p className="text-xs text-slate-500">
-        In DEMO mode, all records are fictional. Document issues and suspected violations remain distinct from confirmed legal violations unless confirmed by an authorized officer.
+        In DEMO mode, all records are fictional. Suspected violations remain distinct from confirmed legal violations unless confirmed by an authorized officer.
       </p>
     </div>
   );

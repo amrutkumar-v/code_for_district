@@ -2,7 +2,29 @@
 
 This document defines the frontend data contracts, store integration points, authentication/RBAC expectations, evidence storage contracts, module-level API requirements, OCR notes, and prototype limitations for the **integrated application** (`field-operations` fast-forwarded to `senior-side` at `467722b`).
 
-> **Scope note:** No backend services, Supabase SDKs, or real government vehicle/ID API integrations are implemented in this repository. All persistence currently runs in the browser using `localStorage`, `sessionStorage`, and `IndexedDB`. All sample locations, vehicles, document checks, and incidents are **fictional prototype data**.
+> **Scope note:** No backend services, Supabase SDKs, or real government vehicle/ID API integrations are implemented in this repository. All persistence currently runs in the browser using `localStorage`, `sessionStorage`, and `IndexedDB`. All sample locations, vehicles, and incidents are **fictional prototype data**.
+
+---
+
+## Inspection scope (revised)
+
+Routine vehicle document verification (RC Book, Driving Licence, Insurance, other permits) is **not** part of the election check post inspection, following direct police officer feedback. The frontend collects no document numbers, expiry dates, statuses, remarks or routine document uploads.
+
+The inspection has six sections: vehicle (with OCR); driver and passengers; journey; cash, goods and remarks; photos, video and PDF evidence; decision.
+
+### Contract changes to agree with the backend
+
+No existing field or enum value was removed from the data model, so stored records stay readable. The behaviour changes are:
+
+| Contract item | Frontend now | Backend action needed |
+| --- | --- | --- |
+| `Inspection.documents` | Always sends `[]` | Accept an empty array; do not require document entries |
+| `Inspection.result` | Writes only `cleared` or `suspected` | Keep accepting `document_issue` on stored records; treat it as not a violation (counted with `cleared`, including in `result=cleared` filters) |
+| `Inspection.issues` | Never includes `document_issue` | Keep accepting it on stored records |
+| `Inspection.overrideReason` | Never sent | Remove the rule that required it for flagged documents |
+| `Inspection.evidenceIds?` | **New, optional.** Media IDs of PDF evidence | **Persist this field.** Without it, PDFs on cleared inspections are lost (suspected ones are also listed in `Incident.evidence`) |
+| Vehicle history `flaggedDocCount` | Not read or shown | May be dropped |
+| Report `category=document_issue` | Not offered | May be dropped |
 
 ---
 
@@ -12,9 +34,9 @@ This document defines the frontend data contracts, store integration points, aut
 | --- | --- | --- |
 | `User` | `id`, `name`, `role` (`officer \| supervisor \| admin`), `checkPostId?` | Kept bi-directionally synced with `CheckPost.officerIds` in `src/store.ts`. |
 | `CheckPost` | `id`, `name`, `lat`, `lng`, `policeStation`, `category`, `status` (`active \| inactive`), `officerIds[]` | Coordinates are fictional Shivamogga sample positions. |
-| `DocumentCheck` | `type` (`licence \| rc \| insurance \| other`), `number`, `expiryDate?`, `status` (`verified \| missing \| expired \| mismatch`), `remarks?`, `attachmentIds?` | Document checks are labeled **Simulated**. |
-| `Inspection` | `id`, `refNo`, `checkPostId`, `officerId`, `createdAt`, `vehicleNo`, `vehicleType`, `make`, `driver`, `passengers[]`, `purpose`, `destination`, `documents[]`, `cashAmount`, `cashPurpose?`, `goods`, `photos[]`, `photoIds?`, `videoId?`, `issues?`, `issueDescription?`, `overrideReason?`, `remarks`, `result` (`cleared \| document_issue \| suspected`) | `photos[]` retains legacy inline SVG placeholders from sample data; new uploads store IndexedDB IDs in `photoIds[]`, `videoId`, and `documents[].attachmentIds[]`. |
-| `Incident` | `id`, `inspectionId`, `checkPostId`, `category` (`cash \| liquor \| drugs \| weapons \| other`), `description`, `evidence[]`, `status` (`reported \| acknowledged \| investigating \| closed`), `assignedTo?`, `createdAt`, `timeline[]` | Created atomically with an inspection when any non-document issue is selected. Currently has **no** dedicated `lat`/`lng`, `closureReason`, `findingDisposition`, or structured `evidenceItems[]`. |
+| `DocumentCheck` | `type`, `number`, `expiryDate?`, `status`, `remarks?`, `attachmentIds?` | **Deprecated, read-only.** Kept so earlier records parse; new inspections send `documents: []`. |
+| `Inspection` | `id`, `refNo`, `checkPostId`, `officerId`, `createdAt`, `vehicleNo`, `vehicleType`, `make`, `driver`, `passengers[]`, `purpose`, `destination`, `documents[]` (always `[]` now), `cashAmount`, `cashPurpose?`, `goods`, `photos[]`, `photoIds?`, `videoId?`, `evidenceIds?`, `issues?`, `issueDescription?`, `remarks`, `result` (`cleared \| suspected`; `document_issue` on earlier records only) | `photos[]` retains legacy inline SVG placeholders from sample data; new uploads store IndexedDB IDs in `photoIds[]`, `videoId`, and `evidenceIds[]`. |
+| `Incident` | `id`, `inspectionId`, `checkPostId`, `category` (`cash \| liquor \| drugs \| weapons \| other`), `description`, `evidence[]`, `status` (`reported \| acknowledged \| investigating \| closed`), `assignedTo?`, `createdAt`, `timeline[]` | Created atomically with an inspection when a problem is reported. Currently has **no** dedicated `lat`/`lng`, `closureReason`, `findingDisposition`, or structured `evidenceItems[]`. |
 
 ---
 
@@ -25,11 +47,11 @@ This document defines the frontend data contracts, store integration points, aut
 | **Login** (`/login`) | Role-filtered demo account picker; per-tab session in `sessionStorage`; role-based redirect (`officer` → `/inspect`, `supervisor` → `/dashboard`, `admin` → `/admin`); demo data reset. | Credential/SSO authentication, password hashing/MFA, HttpOnly session cookie or JWT, refresh/revocation, login audit log, rate limiting. |
 | **Vehicle Inspection** (`/inspect`) | Manual form, client-side Tesseract.js OCR assist (confirm/edit/cancel), normalized repeat-vehicle history (`normalizeVehicleNo`), per-doc/photo/video upload to IndexedDB (10 MB docs/photos, 1 video ≤ 15 s & ≤ 20 MB), device-local auto-saved draft + discard modal, green `All clear` (override warning/reason for flagged docs) vs red `Problem found` (multi-issue rules), duplicate check (5-min window), atomic `submitInspection`. | Server-generated sequential `refNo` & timestamps, `Idempotency-Key` deduplication, signed object-storage upload URLs, server-side file type/size/duration verification, optional Vahan/government lookup via authorized proxy, cross-device vehicle history query, cross-device draft sync (optional). |
 | **Inspection History** (`/history`) | Officer scoped to assigned `checkPostId`; supervisor/admin district-wide; normalized plate/ref/driver search; date/post/vehicle-type/outcome filters; detail modal with `MediaEvidenceList` and repeat-vehicle summary. | Server-enforced RBAC scoping on `GET /api/inspections`, server-side pagination/sorting, signed download URLs for cross-device evidence. |
-| **Command Dashboard** (`/dashboard`) | Real-time KPI cards (`cleared`, `document_issue`, `suspected`, cash), Recharts stacked breakdowns by check post and vehicle type, unacknowledged reported alert queue with inline Acknowledge, live cross-tab arrival banners (`storage` event), full-width Check Post Summary table linking to `/map?post=...`, Live Activity Feed. | WebSocket/SSE push stream across devices, server-aggregated KPI/chart endpoints for large datasets, server-verified incident acknowledgement timestamps. |
+| **Command Dashboard** (`/dashboard`) | Real-time KPI cards (`cleared`, `suspected`, cash), Recharts stacked breakdowns by check post and vehicle type, unacknowledged reported alert queue with inline Acknowledge, live cross-tab arrival banners (`storage` event), full-width Check Post Summary table linking to `/map?post=...`, Live Activity Feed. | WebSocket/SSE push stream across devices, server-aggregated KPI/chart endpoints for large datasets, server-verified incident acknowledgement timestamps. |
 | **GIS Command Map** (`/map`) | Interactive Leaflet + OpenStreetMap map with `Active`/`Inactive` text-labeled check post pins, linked incident pins staggered below parent check post with dashed connectors and disclaimer, filters (status, police station, incident status, search), custom zoom/fit/reset controls, offline tile-error notice, `?post=` deep-link. | Exact optional `incidentLat`/`incidentLng` coordinates (if GPS capture is required), live WebSocket updates, optional self-hosted/cached map tiles for offline command rooms. |
 | **Incidents Queue** (`/incidents`) | Clickable status summary cards (`reported`, `acknowledged`, `investigating`, `closed`), search, multi-filter (category, status, check post, officer, date range), sortable columns, responsive mobile cards, finding badge sync (`Confirmed violation` / `Not confirmed` / `Suspected violation`) parsed from timeline. | Server-side search/filter/sort/pagination, first-class `findingDisposition` column so UI does not parse timeline text. |
-| **Incident Detail** (`/incidents/:id`) | Linked inspection summary & simulated document checks, `EvidenceGallery` (IndexedDB images/PDFs/videos + legacy inline SVGs + text log refs + missing-device fallback), supervisor/admin assignment & status transitions (read-only for `officer`), supervisory review notes, chronological timeline with sort toggle, **Closure Confirmation Modal** requiring finding disposition + closure reason. | Server-enforced RBAC, immutable append-only audit log table, first-class `findingDisposition` / `closureReason` / `supervisoryNotes[]`, signed evidence URLs, legal escalation/workflow notifications. |
-| **Reports & Export** (`/reports`) | Four views (`Checkpost-wise`, `Vehicle-wise` normalized, `Document & Suspected`, `Cash & Goods`) separating `cleared`, `document_issue`, and `suspected`; date/category/post/search/cash filters; Recharts summaries; RFC-4180 CSV export with formula-injection neutralization; print-friendly landscape PDF via `window.print()`. | Server-side aggregation endpoints for historical scale, streaming CSV export, server-generated signed/archived PDF reports, audit trail of report exports. |
+| **Incident Detail** (`/incidents/:id`) | Linked inspection summary, `EvidenceGallery` (IndexedDB images/PDFs/videos + legacy inline SVGs + text log refs + missing-device fallback), supervisor/admin assignment & status transitions (read-only for `officer`), supervisory review notes, chronological timeline with sort toggle, **Closure Confirmation Modal** requiring finding disposition + closure reason. | Server-enforced RBAC, immutable append-only audit log table, first-class `findingDisposition` / `closureReason` / `supervisoryNotes[]`, signed evidence URLs, legal escalation/workflow notifications. |
+| **Reports & Export** (`/reports`) | Four views (`Checkpost-wise`, `Vehicle-wise` normalized, `Suspected violations`, `Cash & Goods`) separating `cleared` and `suspected`; date/category/post/search/cash filters; Recharts summaries; RFC-4180 CSV export with formula-injection neutralization; print-friendly landscape PDF via `window.print()`. | Server-side aggregation endpoints for historical scale, streaming CSV export, server-generated signed/archived PDF reports, audit trail of report exports. |
 | **Check Posts** (`/checkposts`) | Admin CRUD + Activate/Deactivate + interactive Leaflet coordinate picker + officer assignment (bi-directionally synced with `users`), supervisor read-only view, filters & overview map, responsive mobile cards. | Admin-only transactional API (`POST`/`PATCH`), historical deactivation (soft delete so old inspections remain linked), district geofence validation. |
 | **Administration** (`/admin`) | User directory with search/role/assignment filters, role & check post reassignment with confirmation modal, client-side **self-demotion & last-admin protection**, demo data reset button, responsive mobile cards. | User creation/invitation/deactivation, password reset, server-enforced self-demotion & last-admin transaction guards, immutable admin audit logs; remove `resetDemoData` in production. |
 
@@ -67,9 +89,9 @@ Replace the `localStorage` / `sessionStorage` helpers in `src/store.ts` while pr
 - `POST /api/inspections` — Replaces `addInspection` & `submitInspection`.
   - Support `Idempotency-Key` header to prevent duplicate submissions on retry.
   - Execute in **one DB transaction**: insert `inspections` row (server assigns `id`, sequential `refNo`, `createdAt`, `officerId` from session) and, if `incident` payload is included, insert the single linked `incidents` row + initial `timeline` event + publish real-time event.
-  - Validate business rules server-side: `result === 'document_issue'` must not create an incident; `result === 'suspected'` requires at least one non-document issue and one linked incident whose `category` is the first non-document issue; `overrideReason` required when `result === 'cleared'` and any document is `missing | expired | mismatch`.
-- `GET /api/inspections` — Query params: `checkPostId`, `vehicleNo` (normalized), `result` (`cleared | document_issue | suspected`), `vehicleType`, `from`, `to`, `q`, `page`, `pageSize`. Server restricts `officer` role to their assigned `checkPostId`.
-- `GET /api/vehicles/:normalizedPlate/history` — Returns `{ totalInspections, checkPostCount, pastIssues[], flaggedDocCount, lastThreeVisits[] }` matching `getVehicleHistory()` ignoring spaces, hyphens, and case.
+  - Validate business rules server-side: `result === 'suspected'` requires at least one issue and one linked incident whose `category` is the first issue; `result === 'cleared'` creates no incident. New writes of `document_issue` should be rejected; stored ones stay readable.
+- `GET /api/inspections` — Query params: `checkPostId`, `vehicleNo` (normalized), `result` (`cleared | suspected`; `cleared` includes earlier `document_issue` records), `vehicleType`, `from`, `to`, `q`, `page`, `pageSize`. Server restricts `officer` role to their assigned `checkPostId`.
+- `GET /api/vehicles/:normalizedPlate/history` — Returns `{ totalInspections, checkPostCount, pastIssues[], lastThreeVisits[] }` matching `getVehicleHistory()` ignoring spaces, hyphens, and case.
 
 ### 4.3 Incidents, Supervisory Review & Closure
 - `GET /api/incidents` — Query params: `status`, `category`, `checkPostId`, `assignedTo` (supports `unassigned`), `from`, `to`, `q`, `sortBy`, `sortDir`, `page`, `pageSize`. Returns paginated rows + status summary counts (`reported`, `acknowledged`, `investigating`, `closed`).
@@ -83,12 +105,12 @@ Replace the `localStorage` / `sessionStorage` helpers in `src/store.ts` while pr
 ### 4.4 Evidence & Media Storage (`src/lib/mediaDb.ts`)
 1. `POST /api/media/upload-url` — Body: `{ kind: 'document' | 'vehicle_photo' | 'video', fileName, mimeType, sizeBytes, durationSec?, checksumSha256? }`. Server validates MIME allowlist, size caps (10 MB images/PDFs, 20 MB video), video duration (≤ 15 s), and auth. Returns `{ mediaId, uploadUrl, expiresAt }`.
 2. Direct `PUT uploadUrl` from client to object storage (S3/GCS/R2/Supabase Storage).
-3. Submit `mediaId` values in `documents[].attachmentIds`, `photoIds`, and `videoId` on `POST /api/inspections`.
+3. Submit `mediaId` values in `photoIds`, `videoId`, and `evidenceIds` (PDF evidence uses `kind: 'document'`) on `POST /api/inspections`.
 4. `GET /api/media/:mediaId/url` — Enforces RBAC + check post scope; returns short-lived signed `{ downloadUrl, name, mimeType, sizeBytes, durationSec?, expiresAt }`.
 5. Periodic cleanup job deleting orphaned media objects not linked to any submitted inspection after 24 hours.
 
 ### 4.5 Reports & Exports
-- `GET /api/reports/summary` — Query params: `from`, `to`, `category` (`all | document_issue | cash | liquor | drugs | weapons | other`), `checkPostId`, `q`. Returns totals separated across `cleared`, `document_issue`, `suspected`, cash totals, and issue-category counts.
+- `GET /api/reports/summary` — Query params: `from`, `to`, `category` (`all | cash | liquor | drugs | weapons | other`), `checkPostId`, `q`. Returns totals separated across `cleared` and `suspected`, cash totals, and issue-category counts.
 - `GET /api/reports/checkposts`, `GET /api/reports/vehicles`, `GET /api/reports/issues`, `GET /api/reports/cash-goods` — Paginated JSON backing each tab on `/reports`.
 - `GET /api/reports/:reportType/export.csv` — Streaming RFC-4180 CSV with formula-injection neutralization (matching `escapeCsvCell`).
 - `GET /api/reports/:reportType/export.pdf` *(optional)* — Server-rendered PDF for official archival/signing; prototype currently uses `window.print()` with scoped `@media print` CSS.
@@ -130,7 +152,7 @@ Replace the `localStorage` / `sessionStorage` helpers in `src/store.ts` while pr
 2. **Incident GPS coordinates**: Add optional `incidentLat?: number`, `incidentLng?: number` if exact incident coordinates are required independently of check post coordinates.
 3. **Structured media metadata**: Replace `Incident.evidence: string[]` ID-parsing with `evidenceItems?: MediaDescriptor[]` and return signed URLs directly from the API.
 4. **User fields**: Add `badgeNo?`, `phone?`, `isActive` (soft deactivation), and server-side `passwordHash`.
-5. **Audit & timestamps**: Add `updatedAt`, `updatedBy`, and a dedicated server-side `auditLogs` table covering logins, role changes, check post edits, `All clear` document overrides, and report exports.
+5. **Audit & timestamps**: Add `updatedAt`, `updatedBy`, and a dedicated server-side `auditLogs` table covering logins, role changes, check post edits, and report exports.
 
 ### Known Frontend / Prototype Limitations
 1. **Device-local media (`IndexedDB`)**: Files uploaded in `/inspect` stay in the uploader's browser IndexedDB (`ecpms_media_db_v1`). Other browsers/devices see `"Unavailable on this device"` / `"File not available on this device"` with the opaque media ID.
@@ -247,7 +269,7 @@ Upgraded `/map`, `/checkposts`, and local geographical assets on branch `feat/ve
 | **Verified real geography** | Shivamogga district boundary (`osm/relation/2020649`, LGD `547`, Wikidata `Q2981389`), 7 taluk boundaries (`Shivamogga`, `Bhadravati`, `Sagar`, `Shikaripura`, `Soraba`, `Thirthahalli`, `Hosanagara`), 5 neighbouring districts (`Uttara Kannada`, `Haveri`, `Davanagere`, `Chikkamagaluru`, `Udupi`), 26 major cities/towns/villages, 1,853 road segments (`NH`, `SH`, `MDR`), 58 rivers & reservoirs | OpenStreetMap via Overpass API, **ODbL 1.0** (`© OpenStreetMap contributors`), fetched `2026-12-29T10:25:16Z`, CRS `EPSG:4326 (WGS84)` — see `public/geo/manifest.json` | **Real public GIS data** (modestly simplified `0.0006°–0.004°` for offline speed; not survey/cadastral legal boundaries) |
 | **Cached road estimates** | 16 checkpoint-pair road distances, durations, and simplified route polylines (`src/data/cachedRoadRoutes.ts`) | OSRM Public Demo Server (`router.project-osrm.org`), coordinates only (zero PII), fetched `2026-12-29T10:28:00Z` | **Real road-network baseline** (free-flow demo server; replace with self-hosted OSRM/Valhalla or authorized proxy in production) |
 | **Demo checkpost installations** | `cp-1` .. `cp-7` snapped onto verified real OSM roads inside each matching taluk | Snapped to verified OSM ways (`way/231726963`, `way/1022328783`, `way/122442447`, `way/384785262`, `way/156780881`, `way/902667872`, `way/167174351`) | **Demonstration placeholder (`verificationStatus: 'demo_placeholder'`) — NOT official police installations** |
-| **Fictional operational data** | Users, inspections, documents, incidents, vehicle journeys, route discrepancies, travel time anomalies | Synthetic hackathon seed (`src/data/sample.ts`, `sampleJourneys.ts`, `sampleRouteEstimates.ts`) | **Fictional demo data only** |
+| **Fictional operational data** | Users, inspections, incidents, vehicle journeys, route discrepancies, travel time anomalies | Synthetic hackathon seed (`src/data/sample.ts`, `sampleJourneys.ts`, `sampleRouteEstimates.ts`) | **Fictional demo data only** |
 
 ### 8.2 Extended Geographical Data Contracts & PostGIS-Compatible Schema
 

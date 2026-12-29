@@ -58,6 +58,10 @@ export interface Person {
   idNumber?: string;
 }
 
+// Vehicle document checks are outside the election check post scope. These types
+// remain only so that records saved earlier (and the existing API contract) still
+// parse. New inspections send `documents: []` and no screen shows these fields.
+/** @deprecated */
 export type DocumentType = 'licence' | 'rc' | 'insurance' | 'other';
 
 export type DocumentStatus = 'verified' | 'missing' | 'expired' | 'mismatch';
@@ -81,7 +85,10 @@ export type VehicleType =
   | 'Bus'
   | 'Other';
 
+/** `document_issue` is read-only: found on earlier records, never written now. */
 export type InspectionResult = 'cleared' | 'document_issue' | 'suspected';
+
+export type InspectionOutcome = Exclude<InspectionResult, 'document_issue'>;
 
 export type InspectionIssueType = 'document_issue' | IncidentCategory;
 
@@ -98,6 +105,7 @@ export interface Inspection {
   passengers: Person[];
   purpose: string;
   destination: string;
+  /** @deprecated Always `[]` on new records. */
   documents: DocumentCheck[];
   cashAmount: number;
   cashPurpose?: string;
@@ -105,8 +113,11 @@ export interface Inspection {
   photos: string[];
   photoIds?: string[];
   videoId?: string;
+  /** PDF evidence attached to the inspection (media file IDs). */
+  evidenceIds?: string[];
   issues?: InspectionIssueType[];
   issueDescription?: string;
+  /** @deprecated Earlier "all clear despite flagged documents" reason. */
   overrideReason?: string;
   remarks: string;
   result: InspectionResult;
@@ -165,20 +176,6 @@ export const VEHICLE_TYPES: VehicleType[] = [
   'Other',
 ];
 
-export const DOCUMENT_TYPES: { value: DocumentType; label: string }[] = [
-  { value: 'licence', label: 'Driving Licence' },
-  { value: 'rc', label: 'RC Book' },
-  { value: 'insurance', label: 'Insurance' },
-  { value: 'other', label: 'Other Permit' },
-];
-
-export const DOCUMENT_STATUSES: DocumentStatus[] = [
-  'verified',
-  'missing',
-  'expired',
-  'mismatch',
-];
-
 export const INCIDENT_CATEGORIES: { value: IncidentCategory; label: string }[] = [
   { value: 'cash', label: 'Cash' },
   { value: 'liquor', label: 'Liquor' },
@@ -187,17 +184,19 @@ export const INCIDENT_CATEGORIES: { value: IncidentCategory; label: string }[] =
   { value: 'other', label: 'Other' },
 ];
 
-export const INSPECTION_ISSUE_TYPES: {
-  value: InspectionIssueType;
-  label: string;
-}[] = [
-  { value: 'document_issue', label: 'Document issue' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'liquor', label: 'Liquor' },
-  { value: 'drugs', label: 'Drugs' },
-  { value: 'weapons', label: 'Weapons' },
-  { value: 'other', label: 'Other' },
-];
+/** Election outcome of a record. An earlier document-only result is not a violation. */
+export function inspectionOutcome(result: InspectionResult): InspectionOutcome {
+  return result === 'suspected' ? 'suspected' : 'cleared';
+}
+
+/** Issues that are election violations; drops `document_issue` from earlier records. */
+export function violationIssues(
+  issues: InspectionIssueType[] | undefined
+): IncidentCategory[] {
+  return (issues ?? []).filter(
+    (issue): issue is IncidentCategory => issue !== 'document_issue'
+  );
+}
 
 export const INCIDENT_STATUSES: { value: IncidentStatus; label: string }[] = [
   { value: 'reported', label: 'Reported' },

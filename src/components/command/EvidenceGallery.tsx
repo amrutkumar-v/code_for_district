@@ -13,7 +13,6 @@ import { Badge, Modal } from '../ui';
 import { formatFileSize, getMediaFile, type StoredMediaRecord } from '../../lib/mediaDb';
 import type { Incident, Inspection } from '../../types';
 import {
-  DOC_TYPE_LABELS,
   extractMediaIdsFromText,
   isRenderableImageUrl,
 } from './commandUtils';
@@ -61,10 +60,13 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
     };
 
     if (inspection) {
-      for (const doc of inspection.documents) {
-        const docLabel = DOC_TYPE_LABELS[doc.type] ?? doc.type;
+      for (const [idx, fileId] of (inspection.evidenceIds ?? []).entries()) {
+        register(fileId, `Evidence PDF ${idx + 1}`, 'document');
+      }
+      // Files attached to earlier records stay viewable.
+      for (const doc of inspection.documents ?? []) {
         for (const attId of doc.attachmentIds ?? []) {
-          register(attId, `${docLabel} attachment`, 'document');
+          register(attId, 'Attachment from an earlier record', 'document');
         }
       }
       for (const [idx, photoId] of (inspection.photoIds ?? []).entries()) {
@@ -198,7 +200,7 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
           No evidence items attached
         </p>
         <p className="mt-0.5 text-xs text-slate-500">
-          No photos, documents, videos, or log references were recorded for this incident.
+          No photos, PDFs, videos, or log references were recorded for this incident.
         </p>
       </div>
     );

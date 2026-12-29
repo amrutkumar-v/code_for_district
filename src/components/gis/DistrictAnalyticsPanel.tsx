@@ -116,7 +116,6 @@ export function DistrictAnalyticsPanel({
   const talukChartData = analytics.byTaluk.map((t) => ({
     name: t.taluk,
     Cleared: t.inspectionsCleared,
-    'Doc issue': t.inspectionsDocIssue,
     Suspected: t.inspectionsSuspected,
   }));
 
@@ -299,7 +298,6 @@ export function DistrictAnalyticsPanel({
                   <Tooltip />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <Bar dataKey="Cleared" stackId="a" fill="#059669" />
-                  <Bar dataKey="Doc issue" stackId="a" fill="#d97706" />
                   <Bar dataKey="Suspected" stackId="a" fill="#dc2626" radius={[3, 3, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>

@@ -128,7 +128,6 @@ interface EnrichedCheckPost {
   totalInspections: number;
   todayInspections: number;
   clearedCount: number;
-  documentIssueCount: number;
   suspectedCount: number;
   allIncidents: Incident[];
   openIncidents: Incident[];
@@ -540,11 +539,9 @@ export function MapPage() {
       const talukName = getEffectiveTaluk(post, geoBundle);
       const postInspections = inspections.filter((i) => i.checkPostId === post.id);
       let clearedCount = 0;
-      let documentIssueCount = 0;
       let suspectedCount = 0;
       for (const ins of postInspections) {
-        if (ins.result === 'document_issue') documentIssueCount += 1;
-        else if (ins.result === 'suspected') suspectedCount += 1;
+        if (ins.result === 'suspected') suspectedCount += 1;
         else clearedCount += 1;
       }
       const allIncidents = incidents
@@ -569,7 +566,6 @@ export function MapPage() {
         totalInspections: postInspections.length,
         todayInspections: stat?.inspectionsToday ?? 0,
         clearedCount,
-        documentIssueCount,
         suspectedCount,
         allIncidents,
         openIncidents,
