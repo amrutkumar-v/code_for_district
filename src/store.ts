@@ -57,6 +57,21 @@ import {
   type VehicleJourney,
   type VehicleType,
 } from './types';
+import {
+  ENV_CONFIG,
+  assertDemoModeOnly,
+  isBackendMode,
+  type DataMode,
+} from './config/env';
+import type { HydratedWorkspaceSnapshot } from './lib/dataProvider';
+import type { RealtimeConnectionStatus } from './lib/realtimeAdapter';
+
+export type SessionStatus =
+  | 'idle'
+  | 'loading'
+  | 'authenticated'
+  | 'unauthenticated'
+  | 'expired';
 
 // ---------------------------------------------------------------------------
 // Vehicle history helpers (shared across pages)
@@ -431,8 +446,26 @@ function prependRealtimeEvents(
   return [...added, ...existing].slice(0, 30);
 }
 
+function buildEmptyBackendData(): StoredSharedData {
+  return {
+    users: [],
+    checkPosts: [],
+    inspections: [],
+    incidents: [],
+    journeys: [],
+    journeyEvents: [],
+    journeyAlerts: [],
+    journeyGraceMinutes: DEFAULT_OVERDUE_GRACE_MINUTES,
+    recentJourneyRealtimeEvents: [],
+    routeEstimates: [],
+    routeEstimateAudit: [],
+    journeyLegs: [],
+    travelTimeAnomalies: [],
+  };
+}
+
 function writeSharedData(data: StoredSharedData): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || isBackendMode()) return;
   try {
     window.localStorage.setItem(SHARED_STORAGE_KEY, JSON.stringify(data));
   } catch (err) {
@@ -441,6 +474,8 @@ function writeSharedData(data: StoredSharedData): void {
 }
 
 function readSharedData(): StoredSharedData {
+  // Never silently seed fictional data when running in BACKEND mode!
+  if (isBackendMode()) return buildEmptyBackendData();
   if (typeof window === 'undefined') return buildSeedData();
   try {
     const raw = window.localStorage.getItem(SHARED_STORAGE_KEY);
@@ -731,6 +766,12 @@ export interface TimelineEntryInput {
 }
 
 export interface AppStoreState {
+  // Phase 5 integration readiness state
+  dataMode: DataMode;
+  sessionStatus: SessionStatus;
+  connectionStatus: RealtimeConnectionStatus;
+  lastSyncError: string | null;
+
   currentUser: User | null;
   users: User[];
   checkPosts: CheckPost[];
@@ -746,7 +787,15 @@ export interface AppStoreState {
   journeyLegs: JourneyLeg[];
   travelTimeAnomalies: TravelTimeAnomaly[];
 
-  // Auth actions (sessionStorage — isolated per browser tab)
+  // Integration & Auth lifecycle actions
+  setSessionStatus: (status: SessionStatus) => void;
+  setConnectionStatus: (status: RealtimeConnectionStatus) => void;
+  setLastSyncError: (message: string | null) => void;
+  setAuthenticatedUser: (user: User | null, status?: SessionStatus) => void;
+  markSessionExpired: () => void;
+  hydrateBackendSnapshot: (snapshot: HydratedWorkspaceSnapshot) => void;
+
+  // Auth actions (sessionStorage — isolated per browser tab in DEMO mode)
   login: (userId: string) => User | null;
   logout: () => void;
 
@@ -1643,6 +1692,15 @@ export const useAppStore = create<AppStoreState>((set, get) => {
   };
 
   return {
+    dataMode: ENV_CONFIG.dataMode,
+    sessionStatus: isBackendMode()
+      ? 'idle'
+      : initialSessionUser
+        ? 'authenticated'
+        : 'unauthenticated',
+    connectionStatus: isBackendMode() ? 'disconnected' : 'connected',
+    lastSyncError: null,
+
     currentUser: initialSessionUser,
     users: initialShared.users,
     checkPosts: initialShared.checkPosts,
@@ -1658,17 +1716,58 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     journeyLegs: initialShared.journeyLegs,
     travelTimeAnomalies: initialShared.travelTimeAnomalies,
 
+    setSessionStatus: (sessionStatus) => set({ sessionStatus }),
+    setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
+    setLastSyncError: (lastSyncError) => set({ lastSyncError }),
+    setAuthenticatedUser: (user, status) => {
+      if (!isBackendMode()) {
+        writeSessionUser(user);
+      }
+      set({
+        currentUser: user,
+        sessionStatus: status ?? (user ? 'authenticated' : 'unauthenticated'),
+      });
+    },
+    markSessionExpired: () => {
+      if (!isBackendMode()) writeSessionUser(null);
+      set({
+        currentUser: null,
+        sessionStatus: 'expired',
+        lastSyncError: 'Your session has expired. Please sign in again.',
+      });
+    },
+    hydrateBackendSnapshot: (snapshot) => {
+      set({
+        users: snapshot.users,
+        checkPosts: snapshot.checkPosts,
+        inspections: snapshot.inspections,
+        incidents: snapshot.incidents,
+        journeys: snapshot.journeys,
+        journeyEvents: snapshot.journeyEvents,
+        journeyAlerts: snapshot.journeyAlerts,
+        journeyLegs: snapshot.journeyLegs,
+        travelTimeAnomalies: snapshot.travelTimeAnomalies,
+        routeEstimates: snapshot.routeEstimates,
+        lastSyncError: null,
+      });
+    },
+
     login: (userId) => {
+      assertDemoModeOnly('demo account picker login');
       const user = get().users.find((u) => u.id === userId) ?? null;
       if (!user) return null;
       writeSessionUser(user);
-      set({ currentUser: user });
+      set({ currentUser: user, sessionStatus: 'authenticated', lastSyncError: null });
       return user;
     },
 
     logout: () => {
       writeSessionUser(null);
-      set({ currentUser: null });
+      set({
+        currentUser: null,
+        sessionStatus: 'unauthenticated',
+        lastSyncError: null,
+      });
     },
 
     updateUser: (id, patch) => {
@@ -2646,6 +2745,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     },
 
     resetDemoData: () => {
+      assertDemoModeOnly('resetDemoData');
       const seed = buildSeedData();
       commitSharedData(seed);
     },

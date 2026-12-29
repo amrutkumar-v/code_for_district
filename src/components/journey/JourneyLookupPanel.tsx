@@ -75,17 +75,11 @@ export interface JourneyLookupPanelProps {
   anomalyError?: string;
 }
 
+import { formatDateTime as formatSharedDateTime } from '../command/commandUtils';
+
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return 'Not specified';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatSharedDateTime(iso);
 }
 
 export function JourneyLookupPanel({

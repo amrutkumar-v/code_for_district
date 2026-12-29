@@ -41,6 +41,10 @@ export function AppLayout() {
 
   const currentUser = useAppStore((s) => s.currentUser);
   const checkPosts = useAppStore((s) => s.checkPosts);
+  const dataMode = useAppStore((s) => s.dataMode);
+  const connectionStatus = useAppStore((s) => s.connectionStatus);
+  const lastSyncError = useAppStore((s) => s.lastSyncError);
+  const setLastSyncError = useAppStore((s) => s.setLastSyncError);
   const logout = useAppStore((s) => s.logout);
 
   if (!currentUser) {
@@ -199,13 +203,15 @@ export function AppLayout() {
                 Election Check Post Management System
               </span>
               <div className="hidden md:flex xl:hidden shrink-0">
-                <Badge variant="amber" dot={false}>
-                  Prototype
+                <Badge variant={dataMode === 'backend' ? 'active' : 'amber'} dot={false}>
+                  {dataMode === 'backend' ? 'Backend API' : 'DEMO Mode'}
                 </Badge>
               </div>
               <div className="hidden xl:flex shrink-0">
-                <Badge variant="amber" dot={false}>
-                  Prototype • Fictional Data
+                <Badge variant={dataMode === 'backend' ? 'active' : 'amber'} dot={false}>
+                  {dataMode === 'backend'
+                    ? `Backend Mode • ${connectionStatus}`
+                    : 'DEMO Mode • Fictional Data'}
                 </Badge>
               </div>
             </div>
@@ -222,6 +228,24 @@ export function AppLayout() {
             </Badge>
           </div>
         </header>
+
+        {lastSyncError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-900 print:hidden"
+          >
+            <span>
+              <strong>Synchronization issue:</strong> {lastSyncError}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLastSyncError(null)}
+              className="font-semibold underline hover:text-red-700 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 print:p-0 min-w-0">
           <div className="mx-auto max-w-7xl print:max-w-none">

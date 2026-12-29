@@ -212,17 +212,7 @@ function createInitialDocuments(): DocumentFormRow[] {
   }));
 }
 
-function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+import { formatDateTime } from '../components/command/commandUtils';
 
 function resultBadgeMeta(result: Inspection['result']): {
   label: string;
@@ -2041,37 +2031,24 @@ export function InspectPage() {
         }
       />
 
-      {/* Device-local draft banner (distinct from centrally synced records) */}
+      {/* Device-local draft banner (single Discard Draft action lives in PageHeader) */}
       {(draftSavedAt || draftRestoredNotice || draftWarning) && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-start gap-2.5 text-xs text-amber-950">
-              <HardDrive className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
-              <div>
-                <p className="font-semibold">
-                  Device-local draft — not yet submitted or centrally synchronized
-                </p>
-                <p className="mt-0.5 text-amber-900">
-                  {draftRestoredNotice
-                    ? `${draftRestoredNotice} `
-                    : ''}
-                  {draftSavedAt
-                    ? `Auto-saved locally at ${formatDateTime(draftSavedAt)}.`
-                    : ''}
-                </p>
-              </div>
+          <div className="flex items-start gap-2.5 text-xs text-amber-950">
+            <HardDrive className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">
+                Device-local draft — not yet submitted or centrally synchronized
+              </p>
+              <p className="mt-0.5 text-amber-900">
+                {draftRestoredNotice
+                  ? `${draftRestoredNotice} `
+                  : ''}
+                {draftSavedAt
+                  ? `Auto-saved locally at ${formatDateTime(draftSavedAt)}.`
+                  : ''}
+              </p>
             </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="min-h-[44px] sm:min-h-[36px] shrink-0"
-              leftIcon={<Trash2 className="h-3.5 w-3.5 text-red-700" />}
-              onClick={() => setDiscardModalOpen(true)}
-              disabled={activeUploadInProgress || isSubmitting}
-            >
-              Discard draft
-            </Button>
           </div>
           {draftWarning && (
             <p className="text-xs font-medium text-red-800" role="alert">

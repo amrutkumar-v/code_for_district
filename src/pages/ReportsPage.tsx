@@ -936,7 +936,7 @@ export function ReportsPage() {
         </h1>
         <p className="text-xs text-slate-600 mt-0.5">
           Command Centre Report ({tabs.find((t) => t.id === activeTab)?.label}) • Simulated Prototype Data • Printed{' '}
-          {new Date().toLocaleString('en-IN')}
+          {formatDateTime(new Date().toISOString())}
         </p>
         <p className="text-xs text-slate-600 mt-0.5">
           Date range: {fromDate || 'Any'} to {toDate || 'Any'} • Category:{' '}

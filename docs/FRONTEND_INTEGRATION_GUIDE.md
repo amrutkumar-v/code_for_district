@@ -1,0 +1,74 @@
+# Frontend Integration Guide — ECP Shivamogga
+
+This guide documents how to connect the **feature-frozen** ECP Shivamogga frontend (Phases 1–4 complete on `feat/vehicle-journeys`) to the centralized backend without major architectural changes.
+
+See [BACKEND_HANDOVER.md](BACKEND_HANDOVER.md) for full relational schemas, PostGIS columns, RBAC rules, and endpoint contracts.
+
+---
+
+## 1. Environment Variables
+
+Copy [.env.example](../.env.example) to `.env.local`. **Never place API keys, storage secrets, or signing credentials in `VITE_*` variables.**
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `VITE_DATA_MODE` | `demo` | `demo` (fictional `localStorage` + `IndexedDB`) or `backend` (REST + SSE/WS). |
+| `VITE_API_BASE_URL` | `""` | Base URL for backend API calls (empty uses same-origin proxy). |
+| `VITE_REALTIME_URL` | `/api/events/stream` | Full URL for SSE (`EventSource`) or WebSocket (`ws://` / `wss://`). |
+| `VITE_REALTIME_PROTOCOL` | `sse` | `sse` or `ws`. |
+| `VITE_API_TIMEOUT_MS` | `12000` | Per-request timeout in ms (`1000`–`120000`). |
+
+---
+
+## 2. Data-Provider Mode Selection (`demo` vs `backend`)
+
+- **`demo` mode (default):** Hydrates fictional seed data from `src/data/`, persists mutations in `localStorage`, stores evidence binaries in `IndexedDB` (`src/lib/mediaDb.ts`), and enables same-browser `storage` cross-tab sync (`attachCrossTabSync()`).
+- **`backend` mode:** Initializes empty arrays until verified backend responses succeed. **Never silently falls back to fictional records on API failure.** Disables the demo account picker, `resetDemoData()`, and cross-tab `localStorage` sync to prevent accidental contamination of production data.
+
+---
+
+## 3. Integration Adapter Locations
+
+| Concern | File | Key Exports / Behavior |
+| --- | --- | --- |
+| Runtime env config | `src/config/env.ts` | `ENV_CONFIG`, `isBackendMode()`, `isDemoMode()`, `assertDemoModeOnly()` |
+| Typed HTTP client | `src/lib/apiClient.ts` | `apiClient`, `ApiError`, `generateIdempotencyKey()`, `credentials: 'include'`, `AbortController` timeouts + caller cancellation, `onUnauthorized` (`401`) listener, GET-only safe retries (never retries mutations without explicit opt-in + `Idempotency-Key`) |
+| Backend data provider | `src/lib/dataProvider.ts` | `DataProvider`, `backendDataProvider` wired to every endpoint in `BACKEND_HANDOVER.md` (§4, §7, §8, §9) |
+| Real-time stream adapter | `src/lib/realtimeAdapter.ts` | `createRealtimeAdapter()` supporting SSE/WS, bounded exponential backoff (`1s → 30s`, max 10 retries), event-ID deduplication, stale-event rejection per journey, browser offline detection, and `onReconnect` reconciliation |
+| Evidence upload adapter | `src/lib/evidenceAdapter.ts` | `evidenceAdapter` wrapping presigned upload flow (`POST /api/media/upload-url` → `PUT` via `XMLHttpRequest` with progress & cancellation → `GET /api/media/:mediaId/url`), preserving 10 MB docs/photos and 20 MB / 15 s video limits, retaining files on failure |
+| App state & auth lifecycle | `src/store.ts` | `dataMode`, `sessionStatus`, `connectionStatus`, `lastSyncError`, `hydrateBackendSnapshot()`, `markSessionExpired()`, `setAuthenticatedUser()` |
+| Route guards | `src/components/layout/ProtectedRoute.tsx` | Handles `loading` spinner, `expired` redirect (`/login?expired=1`), and unauthorized role screens |
+| Shell status & errors | `src/components/layout/AppLayout.tsx` | Dynamic `DEMO Mode` vs `Backend Mode • <status>` badge + global synchronization error banner |
+
+---
+
+## 4. Integration Points & Remaining Backend Dependencies
+
+1. **Authentication (`src/pages/LoginPage.tsx`, `src/main.tsx`):** `POST /api/auth/login` (HttpOnly cookie default; optional bearer hook via `apiClient.setAccessTokenGetter`), `POST /api/auth/logout`, `GET /api/auth/me`. `401` triggers `markSessionExpired()` globally.
+2. **Real-time events:** Instantiate `createRealtimeAdapter` after authenticated hydration in `backend` mode; invoke `hydrateBackendSnapshot()` in `onReconnect` to reconcile missed events.
+3. **Unresolved contract items to confirm with backend developer:**
+   - First-class `findingDisposition` and `closureReason` fields on `Incident` responses (currently parsed from `timeline[].note`).
+   - Unified pagination envelope (`{ items, total, page, pageSize }` vs bare array) across `/api/inspections`, `/api/incidents`, and `/api/journeys`.
+   - Exact credential field names on `POST /api/auth/login` (`identifier` + `password` vs SSO token).
+   - Authenticated backend routing proxy replacing public `router.project-osrm.org` demo server calls in `src/lib/routingService.ts`.
+
+---
+
+## 5. Local Startup & Production Build Commands
+
+```bash
+# Install dependencies
+npm install
+
+# Run frontend in DEMO mode (default)
+npm run dev
+
+# Typecheck and build production bundle
+npm run typecheck
+npm run build
+
+# Preview production build locally
+npx vite preview --port 4173 --strictPort
+```
+
+For `backend` mode testing, set `VITE_DATA_MODE=backend` and `VITE_API_BASE_URL=http://localhost:<port>` in `.env.local` and run `npm run dev`.

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Lock } from 'lucide-react';
+import { Loader2, Lock } from 'lucide-react';
 import { ROLE_HOME, ROLE_LABELS } from '../../config/routes';
 import { useAppStore } from '../../store';
 import type { UserRole } from '../../types';
@@ -13,8 +13,32 @@ export interface ProtectedRouteProps {
 
 export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) {
   const currentUser = useAppStore((s) => s.currentUser);
+  const sessionStatus = useAppStore((s) => s.sessionStatus);
   const location = useLocation();
   const navigate = useNavigate();
+
+  if (sessionStatus === 'loading') {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="min-h-[40vh] flex flex-col items-center justify-center gap-3 text-navy-900"
+      >
+        <Loader2 className="h-6 w-6 animate-spin text-navy-700" aria-hidden="true" />
+        <p className="text-sm font-medium text-slate-600">Verifying session…</p>
+      </div>
+    );
+  }
+
+  if (sessionStatus === 'expired') {
+    return (
+      <Navigate
+        to="/login?expired=1"
+        state={{ from: location.pathname }}
+        replace
+      />
+    );
+  }
 
   if (!currentUser) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;

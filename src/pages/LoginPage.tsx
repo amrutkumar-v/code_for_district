@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
@@ -13,21 +14,12 @@ import {
   RotateCcw,
   Settings,
 } from 'lucide-react';
-import { ROLE_LABELS } from '../config/routes';
+import { isBackendMode } from '../config/env';
+import { ROLE_HOME, ROLE_LABELS } from '../config/routes';
+import { backendDataProvider } from '../lib/dataProvider';
 import { useAppStore } from '../store';
 import type { User, UserRole } from '../types';
-import { Badge, Button, Card, Select } from '../components/ui';
-
-/**
- * Officer-side login destinations.
- * Note: src/config/routes.ts currently sets ROLE_HOME.admin to '/dashboard'.
- * We map admin to '/admin' here on /login without modifying the shared file.
- */
-const LOGIN_DESTINATION: Record<UserRole, string> = {
-  officer: '/inspect',
-  supervisor: '/dashboard',
-  admin: '/admin',
-};
+import { Badge, Button, Card, Input, Select } from '../components/ui';
 
 const ROLE_ORDER: UserRole[] = ['officer', 'supervisor', 'admin'];
 
@@ -58,17 +50,28 @@ const ROLE_META: Record<
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isExpired = searchParams.get('expired') === '1';
+  const backendMode = isBackendMode();
+
   const currentUser = useAppStore((s) => s.currentUser);
   const users = useAppStore((s) => s.users);
   const checkPosts = useAppStore((s) => s.checkPosts);
   const login = useAppStore((s) => s.login);
   const logout = useAppStore((s) => s.logout);
+  const setAuthenticatedUser = useAppStore((s) => s.setAuthenticatedUser);
+  const setSessionStatus = useAppStore((s) => s.setSessionStatus);
+  const hydrateBackendSnapshot = useAppStore((s) => s.hydrateBackendSnapshot);
+  const setLastSyncError = useAppStore((s) => s.setLastSyncError);
   const resetDemoData = useAppStore((s) => s.resetDemoData);
 
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
   const [selectedUserId, setSelectedUserId] = useState<string>(
     () => users.find((u) => u.role === 'officer')?.id ?? users[0]?.id ?? ''
   );
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [submittingBackend, setSubmittingBackend] = useState(false);
   const [error, setError] = useState<string>('');
   const [showAllAccounts, setShowAllAccounts] = useState<boolean>(false);
   const [resetMessage, setResetMessage] = useState<string>('');
@@ -102,7 +105,38 @@ export function LoginPage() {
       return;
     }
     setError('');
-    navigate(LOGIN_DESTINATION[loggedIn.role], { replace: true });
+    navigate(ROLE_HOME[loggedIn.role], { replace: true });
+  };
+
+  const handleBackendSignIn = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!identifier.trim() || !password) {
+      setError('Enter your official user ID / email and password.');
+      return;
+    }
+    setSubmittingBackend(true);
+    setError('');
+    setSessionStatus('loading');
+    try {
+      const user = await backendDataProvider.login({
+        identifier: identifier.trim(),
+        password,
+      });
+      setAuthenticatedUser(user, 'authenticated');
+      const snapshot = await backendDataProvider.fetchWorkspaceSnapshot();
+      hydrateBackendSnapshot(snapshot);
+      navigate(ROLE_HOME[user.role], { replace: true });
+    } catch (err) {
+      setSessionStatus('unauthenticated');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to authenticate with the centralized backend server.';
+      setError(msg);
+      setLastSyncError(msg);
+    } finally {
+      setSubmittingBackend(false);
+    }
   };
 
   const handleRoleFilterChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -162,12 +196,27 @@ export function LoginPage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="amber">Demo login</Badge>
+            <Badge variant={backendMode ? 'active' : 'amber'}>
+              {backendMode ? 'Backend API Mode' : 'DEMO Mode'}
+            </Badge>
             <Badge variant="neutral" dot={false}>
-              Fictional Data
+              {backendMode ? 'No fictional fallback' : 'Fictional Data'}
             </Badge>
           </div>
         </header>
+
+        {/* Session expiration alert */}
+        {isExpired && !currentUser && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+          >
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
+            <p>
+              <strong>Session expired:</strong> Please sign in again to continue. Unsubmitted local drafts remain preserved on this device.
+            </p>
+          </div>
+        )}
 
         {/* Existing active-session banner */}
         {currentUser && (
@@ -192,10 +241,10 @@ export function LoginPage() {
                 className="min-h-[44px]"
                 rightIcon={<ArrowRight className="h-4 w-4" />}
                 onClick={() =>
-                  navigate(LOGIN_DESTINATION[currentUser.role], { replace: true })
+                  navigate(ROLE_HOME[currentUser.role], { replace: true })
                 }
               >
-                Go to {LOGIN_DESTINATION[currentUser.role]}
+                Go to {ROLE_HOME[currentUser.role]}
               </Button>
               <Button
                 variant="secondary"
@@ -211,7 +260,52 @@ export function LoginPage() {
 
         {/* Main 1-column (mobile) / 2-column (desktop) layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left: Demo Login Form */}
+          {/* Left: Backend Credential Sign-in OR Demo Account Picker */}
+          {backendMode ? (
+            <Card
+              title="Authorized Sign-in"
+              subtitle="Sign in with your centralized backend credentials. Demo accounts are disabled in BACKEND mode."
+              action={<Badge variant="active" dot={false}>POST /api/auth/login</Badge>}
+              className="lg:col-span-5"
+            >
+              <form onSubmit={(e) => void handleBackendSignIn(e)} noValidate className="space-y-4">
+                <Input
+                  label="Badge / User ID or Email"
+                  required
+                  autoComplete="username"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  className="min-h-[44px]"
+                />
+                <Input
+                  label="Password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="min-h-[44px]"
+                />
+                {error && (
+                  <p role="alert" className="text-xs font-medium text-red-700">
+                    {error}
+                  </p>
+                )}
+                <Button
+                  type="submit"
+                  fullWidth
+                  className="min-h-[44px]"
+                  disabled={submittingBackend}
+                  leftIcon={<LogIn className="h-4 w-4" />}
+                >
+                  {submittingBackend ? 'Signing in…' : 'Sign in'}
+                </Button>
+                <p className="text-[11px] text-slate-500">
+                  Credentials are sent solely to the configured backend API. Fictional demo records are never substituted on failure.
+                </p>
+              </form>
+            </Card>
+          ) : (
           <Card
             title="Demo login"
             subtitle="Pick a role and account to enter the prototype without a password."
@@ -266,7 +360,7 @@ export function LoginPage() {
                   <p className="text-sm font-medium text-navy-900">
                     Redirects to{' '}
                     <code className="font-mono text-xs rounded bg-white border border-slate-200 px-1.5 py-0.5 text-navy-800">
-                      {LOGIN_DESTINATION[selectedUser.role]}
+                      {ROLE_HOME[selectedUser.role]}
                     </code>
                   </p>
                   {selectedUser.checkPostId && (
@@ -320,8 +414,26 @@ export function LoginPage() {
               </div>
             </form>
           </Card>
+          )}
 
-          {/* Right: Quick One-Tap Demo Users per Role */}
+          {/* Right: Quick One-Tap Demo Users per Role (DEMO mode only) OR Backend Integration Notice */}
+          {backendMode ? (
+            <Card
+              title="Backend Integration Active"
+              subtitle="Connected to centralized authentication and REST API contracts."
+              className="lg:col-span-7"
+            >
+              <div className="space-y-3 text-xs text-slate-700">
+                <p>
+                  This frontend is configured with <code className="font-mono font-semibold">VITE_DATA_MODE=backend</code>.
+                  Quick demo account buttons and fictional sample data resets are strictly disabled to prevent accidental contamination of real records.
+                </p>
+                <p className="rounded-lg border border-navy-100 bg-navy-50 px-3 py-2 text-navy-900">
+                  <strong>Security notice:</strong> Sessions are managed server-side (HttpOnly cookie or configured token adapter). Frontend route guards are for usability only; authorization is enforced by the backend on every request.
+                </p>
+              </div>
+            </Card>
+          ) : (
           <Card
             title="Quick access by role"
             subtitle="One-tap Demo login for each role. Document checks are labeled Simulated."
@@ -362,7 +474,7 @@ export function LoginPage() {
                             <span>
                               Opens{' '}
                               <code className="font-mono font-medium text-navy-800">
-                                {LOGIN_DESTINATION[user.role]}
+                                {ROLE_HOME[user.role]}
                               </code>
                             </span>
                             {post && (
@@ -424,7 +536,7 @@ export function LoginPage() {
                               {ROLE_LABELS[role]}
                             </p>
                             <span className="text-xs font-mono text-slate-500">
-                              {LOGIN_DESTINATION[role]}
+                              {ROLE_HOME[role]}
                             </span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -474,14 +586,21 @@ export function LoginPage() {
               </div>
             </div>
           </Card>
+          )}
         </div>
 
         {/* Footer */}
         <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1 text-xs text-slate-600">
           <div className="space-y-0.5">
             <p>
-              Hackathon prototype using fictional names, vehicles, and records.
-              All document checks are <strong>Simulated</strong>.
+              {backendMode
+                ? 'Centralized backend mode enabled — no fictional fallback records loaded.'
+                : (
+                  <>
+                    Hackathon prototype using fictional names, vehicles, and records.
+                    All document checks are <strong>Simulated</strong>.
+                  </>
+                )}
             </p>
             {resetMessage && (
               <p className="font-medium text-emerald-800" role="status">
@@ -489,6 +608,7 @@ export function LoginPage() {
               </p>
             )}
           </div>
+          {!backendMode && (
             <Button
               variant="secondary"
               size="sm"
@@ -498,6 +618,7 @@ export function LoginPage() {
             >
               Reset sample data
             </Button>
+          )}
         </footer>
       </div>
     </div>

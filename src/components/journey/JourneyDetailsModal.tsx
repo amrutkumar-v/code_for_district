@@ -36,17 +36,11 @@ export interface JourneyDetailsModalProps {
   onClose: () => void;
 }
 
+import { formatDateTime as formatSharedDateTime } from '../command/commandUtils';
+
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return 'Not specified';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatSharedDateTime(iso);
 }
 
 export function JourneyDetailsModal({
