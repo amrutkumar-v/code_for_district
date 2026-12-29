@@ -1861,16 +1861,42 @@ export function MapPage() {
                       Last seen: {formatDateTime(selectedJourney.lastSeenAt)}
                     </p>
                     {selectedJourneyLegs.length > 0 && (
-                      <div className="border-t border-slate-200 pt-2 space-y-1">
-                        <p className="font-semibold text-slate-700">Travel time status:</p>
+                      <div className="border-t border-slate-200 pt-2 space-y-2">
+                        <p className="font-semibold text-slate-700">
+                          Travel time &amp; road estimate ({selectedJourneyLegs.length} leg{selectedJourneyLegs.length === 1 ? '' : 's'}):
+                        </p>
                         {selectedJourneyLegs.map((leg) => (
-                          <div key={leg.id} className="flex flex-wrap items-center justify-between gap-1">
-                            <Badge variant={ARRIVAL_CLASSIFICATION_META[leg.arrivalClassification].variant}>
-                              {ARRIVAL_CLASSIFICATION_META[leg.arrivalClassification].label}
-                            </Badge>
-                            <span className="text-[11px] text-slate-600">
-                              {formatDeviationText(leg.timeDeviationMinutes)}
-                            </span>
+                          <div
+                            key={leg.id}
+                            className="rounded border border-slate-200 bg-white p-2 space-y-1 text-[11px]"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <Badge variant={ARRIVAL_CLASSIFICATION_META[leg.arrivalClassification].variant}>
+                                {ARRIVAL_CLASSIFICATION_META[leg.arrivalClassification].label}
+                              </Badge>
+                              <Badge variant={ROUTE_SOURCE_META[leg.estimateSource].variant} dot={false}>
+                                {ROUTE_SOURCE_META[leg.estimateSource].label}
+                              </Badge>
+                            </div>
+                            <p className="text-slate-700">
+                              Distance:{' '}
+                              <strong>
+                                {leg.estimatedDistanceKm !== null
+                                  ? `${leg.estimatedDistanceKm.toFixed(1)} km`
+                                  : 'Unavailable'}
+                              </strong>{' '}
+                              • Est.:{' '}
+                              <strong>
+                                {leg.estimatedDurationMinutes !== null
+                                  ? `${leg.estimatedDurationMinutes} min`
+                                  : 'Unavailable'}
+                              </strong>
+                            </p>
+                            <p className="text-slate-600">
+                              {leg.actualDurationMinutes !== null
+                                ? `Actual: ${leg.actualDurationMinutes} min (${formatDeviationText(leg.timeDeviationMinutes)})`
+                                : `Pending arrival (${formatDeviationText(leg.timeDeviationMinutes)})`}
+                            </p>
                           </div>
                         ))}
                       </div>

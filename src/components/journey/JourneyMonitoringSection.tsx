@@ -28,6 +28,11 @@ import {
   getEffectiveJourneyStatus,
   isActiveJourneyStatus,
 } from '../../lib/journeyEngine';
+import {
+  EXPLANATION_CATEGORY_LABELS,
+  ROUTE_SOURCE_META,
+  formatDeviationText,
+} from '../../lib/travelTimeEngine';
 import { normalizeVehicleNo, useAppStore } from '../../store';
 import {
   JOURNEY_STATUSES,
@@ -52,6 +57,7 @@ export function JourneyMonitoringSection() {
   const journeys = useAppStore((s) => s.journeys);
   const journeyEvents = useAppStore((s) => s.journeyEvents);
   const journeyAlerts = useAppStore((s) => s.journeyAlerts);
+  const travelTimeAnomalies = useAppStore((s) => s.travelTimeAnomalies);
   const graceMinutes = useAppStore((s) => s.journeyGraceMinutes);
   const recentRealtimeEvents = useAppStore((s) => s.recentJourneyRealtimeEvents);
   const setJourneyGraceMinutes = useAppStore((s) => s.setJourneyGraceMinutes);
@@ -108,6 +114,15 @@ export function JourneyMonitoringSection() {
       if (item.effectiveStatus === 'DISCREPANCY') discrepancies += 1;
     }
     const openAlerts = journeyAlerts.filter((a) => a.status !== 'RESOLVED').length;
+    const earlyArrivals = travelTimeAnomalies.filter(
+      (a) => a.anomalyType === 'EARLY_ARRIVAL'
+    ).length;
+    const lateArrivals = travelTimeAnomalies.filter(
+      (a) => a.anomalyType === 'LATE_ARRIVAL'
+    ).length;
+    const unresolvedTtad = travelTimeAnomalies.filter(
+      (a) => a.reviewStatus !== 'RESOLVED'
+    ).length;
     const recentArrivals = journeyEvents.filter(
       (ev) => ev.eventType === 'CHECKPOINT_ARRIVED' || ev.eventType === 'ROUTE_DISCREPANCY'
     ).length;
@@ -118,9 +133,12 @@ export function JourneyMonitoringSection() {
       overdue,
       discrepancies,
       openAlerts,
+      earlyArrivals,
+      lateArrivals,
+      unresolvedTtad,
       recentArrivals,
     };
-  }, [enrichedJourneys, journeyAlerts, journeyEvents]);
+  }, [enrichedJourneys, journeyAlerts, journeyEvents, travelTimeAnomalies]);
 
   const unresolvedAlerts = useMemo(() => {
     return journeyAlerts
@@ -360,34 +378,34 @@ export function JourneyMonitoringSection() {
         </div>
       )}
 
-      {/* Journey KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+      {/* Journey & Travel Time Intelligence KPI Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5">
         <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Active Journeys
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+            Active
           </p>
           <p className="mt-1 text-2xl font-bold text-navy-900 tabular-nums">
             {kpis.active}
           </p>
         </Card>
         <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Expected Arrivals
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+            Expected Arr.
           </p>
           <p className="mt-1 text-2xl font-bold text-navy-800 tabular-nums">
             {kpis.expectedArrivals}
           </p>
         </Card>
         <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
-            Discrepancies
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+            Route Disc.
           </p>
           <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
             {kpis.discrepancies}
           </p>
         </Card>
         <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">
             Overdue
           </p>
           <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
@@ -395,19 +413,35 @@ export function JourneyMonitoringSection() {
           </p>
         </Card>
         <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+            Early Arr.
+          </p>
+          <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
+            {kpis.earlyArrivals}
+          </p>
+        </Card>
+        <Card padding="sm">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+            Late Arr.
+          </p>
+          <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
+            {kpis.lateArrivals}
+          </p>
+        </Card>
+        <Card padding="sm">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+            Open TTAD
+          </p>
+          <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
+            {kpis.unresolvedTtad}
+          </p>
+        </Card>
+        <Card padding="sm">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
             Completed
           </p>
           <p className="mt-1 text-2xl font-bold text-emerald-800 tabular-nums">
             {kpis.completed}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Open Alerts
-          </p>
-          <p className="mt-1 text-2xl font-bold text-navy-900 tabular-nums">
-            {kpis.openAlerts}
           </p>
         </Card>
       </div>
@@ -422,6 +456,14 @@ export function JourneyMonitoringSection() {
           <ul className="divide-y divide-slate-200">
             {unresolvedAlerts.map((alert) => {
               const j = journeys.find((item) => item.id === alert.journeyId);
+              const linkedAnomaly =
+                alert.alertType === 'EARLY_ARRIVAL' || alert.alertType === 'LATE_ARRIVAL'
+                  ? travelTimeAnomalies.find(
+                      (a) =>
+                        a.journeyId === alert.journeyId &&
+                        a.anomalyType === alert.alertType
+                    )
+                  : undefined;
               const aMeta = JOURNEY_ALERT_STATUS_META[alert.status];
               return (
                 <li
@@ -441,14 +483,33 @@ export function JourneyMonitoringSection() {
                         {JOURNEY_ALERT_TYPE_LABELS[alert.alertType]}
                       </Badge>
                       <Badge variant={aMeta.variant}>{aMeta.label}</Badge>
+                      {linkedAnomaly && (
+                        <>
+                          <Badge variant="neutral" dot={false}>
+                            {formatDeviationText(linkedAnomaly.deviationMinutes)}
+                          </Badge>
+                          <Badge
+                            variant={ROUTE_SOURCE_META[linkedAnomaly.estimateSource].variant}
+                            dot={false}
+                          >
+                            {ROUTE_SOURCE_META[linkedAnomaly.estimateSource].label}
+                          </Badge>
+                        </>
+                      )}
                     </div>
                     <p className="text-slate-700">
                       Expected: <strong>{cpShort(alert.expectedCheckpostId)}</strong>
                       {alert.actualCheckpostId
                         ? ` • Observed at: ${cpShort(alert.actualCheckpostId)}`
                         : ` • Overdue past ${graceMinutes}m grace (no arrival recorded)`}
+                      {linkedAnomaly
+                        ? ` • ${linkedAnomaly.actualDurationMinutes}m actual vs ${linkedAnomaly.expectedDurationMinutes}m expected`
+                        : ''}
+                      {linkedAnomaly?.explanationCategory
+                        ? ` • Category: ${EXPLANATION_CATEGORY_LABELS.get(linkedAnomaly.explanationCategory) ?? linkedAnomaly.explanationCategory}`
+                        : ''}
                       {alert.driverExplanation
-                        ? ` • Driver note: "${alert.driverExplanation}"`
+                        ? ` • Note: "${alert.driverExplanation}"`
                         : ''}
                     </p>
                   </div>

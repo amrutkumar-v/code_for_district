@@ -1216,12 +1216,16 @@ function applyJourneyMutation(
         updatedAt: now,
       };
 
-      // Deduplicate anomaly for the same (inspectionId, journeyLegId)
-      const duplicateAnomaly =
-        inspectionId !== null &&
-        travelTimeAnomalies.some(
-          (a) => a.journeyLegId === legObj.id && a.inspectionId === inspectionId
-        );
+      // Deduplicate anomaly for the same (inspectionId, journeyLegId) OR identical (journeyLegId, anomalyType, actualCheckpostId)
+      const duplicateAnomaly = travelTimeAnomalies.some(
+        (a) =>
+          (inspectionId !== null &&
+            a.journeyLegId === legObj.id &&
+            a.inspectionId === inspectionId) ||
+          (a.journeyLegId === legObj.id &&
+            a.anomalyType === timingCtx.timing.classification &&
+            a.actualCheckpostId === checkpostId)
+      );
 
       if (
         timingCtx.timing.isAnomaly &&

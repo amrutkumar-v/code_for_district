@@ -285,3 +285,52 @@ Recommended PostGIS-compatible columns in the existing relational database (**do
 2. **Audit logging:** Log actor ID, role, IP, timestamp, before/after coordinates, `verificationStatus`, and reason for every checkpost relocation, routing override, and analytics export.
 3. **Dataset update procedure:** Re-run the OSM Overpass extraction script quarterly (or after official Karnataka government boundary notifications), verify `osmRelationId` (`2020649`) and LGD code (`547`), inspect diff polygon areas/taluk counts (must remain 7 taluks unless officially reorganized), update `public/geo/manifest.json` (`fetchedAt`, `sizeBytes`, `featureCount`), regenerate cached OSRM baseline estimates only after official checkpoint coordinates are approved, and verify offline vector rendering in a clean production build.
 4. **Offline tile compliance:** Local `public/geo/*.geojson` assets are bundled for offline vector fallback without bulk-downloading public `tile.openstreetmap.org` raster tiles (which violates OSM tile usage policies). For air-gapped deployments, host licensed vector tiles (PMTiles / OpenMapTiles) internally.
+
+---
+
+## 9. Phase 3 — Travel Time Anomaly Detection (TTAD) Backend Contract & Feature Freeze
+
+All frontend capabilities for Phases 1–4 are complete and **feature-frozen** on branch `feat/vehicle-journeys`. Phase 3 extends Section 7 (Journey Monitoring) and Section 8 (Real GIS & Routing) additively without introducing a competing store, alert queue, or database.
+
+### 9.1 Canonical Relational Contracts (`src/types.ts`)
+
+| Table / Entity | Key Columns & Constraints | Immutability / Semantics |
+| --- | --- | --- |
+| `checkpost_route_estimates` | `id`, `origin_checkpost_id`, `destination_checkpost_id`, `road_distance_km` (nullable), `estimated_duration_minutes`, `source` (`osrm \| valhalla \| authorized_provider \| admin_configured \| cached_road \| fictional_demo \| manual_duration \| unavailable`), `calculated_at`, `expires_at` (nullable), `estimate_quality`, `route_geom GEOMETRY(LineString, 4326)`, `early_tolerance_minutes`, `late_tolerance_minutes`, `vehicle_category_tolerances JSONB`, `configured_by`, `override_reason`, `UNIQUE(origin_checkpost_id, destination_checkpost_id)` | Cache updated on refresh or admin override; every change appends to `route_estimate_audit`. |
+| `route_estimate_audit` | `id`, `route_estimate_id`, `origin_checkpost_id`, `destination_checkpost_id`, `action` (`CREATED \| OVERRIDDEN \| REFRESHED \| TOLERANCES_UPDATED`), `previous_distance_km`, `previous_duration_minutes`, `new_distance_km`, `new_duration_minutes`, `source`, `reason`, `actor_id`, `created_at` | **Append-only.** Never update or delete. |
+| `journey_legs` | `id`, `journey_id`, `origin_checkpost_id`, `expected_destination_checkpost_id`, `actual_destination_checkpost_id`, `departure_at`, `departure_time_source` (`inspection_completion \| recorded_departure \| manual`), `estimated_distance_km`, `estimated_duration_minutes`, `system_expected_arrival_at`, `driver_declared_arrival_at`, `effective_expected_arrival_at`, `duration_override_reason`, `actual_arrival_at`, `actual_duration_minutes`, `time_deviation_minutes`, `early_tolerance_minutes`, `late_tolerance_minutes`, `estimate_source`, `route_estimate_snapshot JSONB`, `arrival_classification` (`ON_TIME \| EARLY_ARRIVAL \| LATE_ARRIVAL \| OVERDUE_NOT_ARRIVED \| INSUFFICIENT_DATA`), `explanation_category`, `officer_explanation`, `reviewed_by`, `reviewed_at`, `created_at`, `updated_at` | Preserves original `route_estimate_snapshot` and separate `driver_declared_arrival_at` vs `system_expected_arrival_at`. Legitimate route changes insert a **new** leg row without modifying earlier legs. |
+| `travel_time_anomalies` | `id`, `journey_id`, `journey_leg_id`, `inspection_id`, `vehicle_number`, `anomaly_type` (`EARLY_ARRIVAL \| LATE_ARRIVAL`), `expected_duration_minutes`, `actual_duration_minutes`, `deviation_minutes` (negative = early, positive = late), `expected_arrival_at`, `actual_arrival_at`, `origin_checkpost_id`, `expected_checkpost_id`, `actual_checkpost_id`, `estimate_source`, `early_tolerance_minutes`, `late_tolerance_minutes`, `explanation_category` (`traffic_congestion \| road_closure_diversion \| vehicle_breakdown \| intermediate_stop \| passenger_requirement \| business_personal_stop \| alternative_route \| incorrect_initial_estimate \| incorrect_departure_time \| explanation_unavailable \| other`), `explanation_notes`, `officer_id`, `review_status` (`OPEN \| EXPLANATION_RECORDED \| REFERRED_FOR_REVIEW \| ACKNOWLEDGED \| RESOLVED`), `reviewed_by`, `resolution_notes`, `created_at`, `resolved_at` | **Permanent audit record.** Resolution updates `review_status`/`resolution_notes` only — never deletes or rewrites original deviations. **UNIQUE(`journey_leg_id`, `anomaly_type`, `actual_checkpost_id`)** and **UNIQUE(`journey_leg_id`, `inspection_id`)** enforce duplicate prevention. |
+
+> **Prototype threshold disclaimer:** Default tolerances (`late = 30 min`, `early = max(5 min, 25% of expected duration)`) are configurable demonstration defaults, **not** validated police standards. An early or late arrival is an operational observation requiring verification — **not** proof of speeding or criminal activity.
+
+### 9.2 Server-Authoritative Calculation & Classification Rules
+
+The backend **must** recompute all timings and classifications server-side (ignoring client-computed deviations):
+1. **Departure timestamp:** Use server-recorded `inspection_completion` or `recorded_departure` timestamp in UTC (ISO-8601). All arithmetic runs in epoch milliseconds (timezone- and midnight-safe).
+2. **Expected pair matching:** Never compare an arrival at an unexpected checkpoint against the duration estimate for a different declared checkpoint. If `actualCheckpostId !== expectedCheckpostId`, resolve the estimate strictly for `(originCheckpostId, actualCheckpostId)`.
+3. **Missing / invalid data (`INSUFFICIENT_DATA`):** Emit when departure or arrival timestamp is missing/invalid, duration is `< 0` or `> 10080 min` (7 days), estimate source is `unavailable`, or no estimate exists for the actual checkpoint pair. **Never substitute straight-line distance.**
+4. **Overdue without arrival (`OVERDUE_NOT_ARRIVED`):** When `actualArrivalAt IS NULL` and `now > expectedArrivalAt + lateToleranceMinutes`.
+5. **Deviation:** `deviationMinutes = round(actualDurationMinutes - expectedDurationMinutes)`.
+   - `deviationMinutes < -earlyToleranceMinutes` → `EARLY_ARRIVAL`
+   - `deviationMinutes > lateToleranceMinutes` → `LATE_ARRIVAL`
+   - Otherwise → `ON_TIME` (no anomaly row created).
+6. **Mandatory officer enquiry:** API rejects arrival submissions where classification is `EARLY_ARRIVAL` or `LATE_ARRIVAL` unless `explanationCategory` is supplied (explicit `explanation_unavailable` is accepted when the driver declines or cannot explain; `other` requires non-empty `explanationNotes`).
+
+### 9.3 TTAD API Extensions & Real-Time Events
+
+- `GET /api/route-estimates?originId=...&destId=...` — Returns stored estimate, source, freshness (`expiresAt`), tolerances, and optional simplified geometry (authenticated roles only).
+- `PUT /api/route-estimates/:originId/:destId` — Admin-only override/tolerance update with mandatory `reason` → writes `route_estimate_audit` row and publishes `journey.estimate.updated`.
+- `POST /api/journeys/:id/arrivals` *(extended from §7.2)* — Single DB transaction accepting `Idempotency-Key`, optional `explanationCategory`, `explanationNotes`, `referForReview`, `vehicleType`. Creates/updates `journey_legs`, inserts immutable `travel_time_anomalies` + linked `journey_alerts` row (unified queue, no duplicate alert system) + `EARLY_ARRIVAL`/`LATE_ARRIVAL` + `ANOMALY_EXPLAINED` events.
+- `PATCH /api/travel-time-anomalies/:id` *(supervisor/admin only)* — Transitions `reviewStatus` to `ACKNOWLEDGED` or `RESOLVED` (requires non-empty `resolutionNotes` to resolve). Synchronizes the corresponding `journey_alerts` row and stamps `journey_legs.reviewed_by`/`reviewed_at` in the same transaction; appends `ALERT_REVIEWED`.
+- **Scheduled worker:** Runs every 1–5 minutes, detects `ACTIVE` journeys past `expected_arrival_at + late_tolerance_minutes`, transitions status to `OVERDUE`, deduplicates open `OVERDUE_ARRIVAL` alerts, appends `JOURNEY_OVERDUE`, and emits `journey.overdue`.
+- **Real-time event types (`WS /api/events` / SSE):**
+  - `journey.estimate.updated`
+  - `journey.early_arrival`
+  - `journey.late_arrival`
+  - `journey.explanation.recorded`
+  - `journey.alert.reviewed` (shared with route/overdue alerts)
+
+### 9.4 Browser-Local Demo vs Centralized Backend Boundary
+
+- **Implemented in this frontend prototype (verified):** Automatic cached OSRM road lookup + manual fallback on `/inspect`, separate system ETA vs driver-declared arrival, live TTAD classification & mandatory enquiry UI, immutable `journey_legs` snapshots, unified alert/anomaly review sync in `JourneyMonitoringSection` & `JourneyDetailsModal`, real Shivamogga GIS display with offline vector fallback, and same-browser `localStorage` cross-tab event sync.
+- **Requires Phase 5 centralized backend:** Cross-device persistence, server-authoritative UTC clocks & deviation calculations, authenticated routing proxy (self-hosted OSRM/Valhalla), PostGIS spatial validation, `Idempotency-Key` & DB unique-constraint enforcement, scheduled background overdue worker, WebSocket/SSE push broker, and server-side RBAC/audit logs.

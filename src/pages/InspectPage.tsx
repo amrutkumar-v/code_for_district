@@ -11,9 +11,12 @@ import {
   HardDrive,
   History,
   Image as ImageIcon,
+  Loader2,
   Plus,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
+  Timer,
   Trash2,
   Upload,
   Video,
@@ -21,6 +24,7 @@ import {
 import {
   JourneyLookupPanel,
   type InspectJourneyMode,
+  type TravelTimePreview,
 } from '../components/journey/JourneyLookupPanel';
 import { PlateOcrPanel } from '../components/field/PlateOcrPanel';
 import {
@@ -36,8 +40,22 @@ import {
 import {
   JOURNEY_STATUS_META,
   evaluateArrivalOutcome,
+  formatDurationMinutes,
   getVehicleJourneyIntelligence,
 } from '../lib/journeyEngine';
+import {
+  findLocalRouteEstimate,
+  resolveRouteEstimate,
+} from '../lib/routingService';
+import {
+  ROUTE_SOURCE_META,
+  calculateExpectedArrivalIso,
+  classifyArrivalTiming,
+  computeEarlyToleranceMinutes,
+  computeLateToleranceMinutes,
+  formatDeviationText,
+  isEstimateStale,
+} from '../lib/travelTimeEngine';
 import {
   deleteMediaFile,
   deleteMediaFiles,
@@ -62,11 +80,13 @@ import {
   type DocumentCheck,
   type DocumentStatus,
   type DocumentType,
+  type CheckpostRouteEstimate,
   type Incident,
   type IncidentCategory,
   type Inspection,
   type InspectionIssueType,
   type Person,
+  type TravelTimeExplanationCategory,
   type VehicleType,
 } from '../types';
 
@@ -263,7 +283,10 @@ export function InspectPage() {
   const journeys = useAppStore((s) => s.journeys);
   const journeyEvents = useAppStore((s) => s.journeyEvents);
   const journeyAlerts = useAppStore((s) => s.journeyAlerts);
+  const journeyLegs = useAppStore((s) => s.journeyLegs);
+  const routeEstimates = useAppStore((s) => s.routeEstimates);
   const journeyGraceMinutes = useAppStore((s) => s.journeyGraceMinutes);
+  const upsertRouteEstimate = useAppStore((s) => s.upsertRouteEstimate);
   const submitInspection = useAppStore((s) => s.submitInspection);
 
   const storageKey = draftStorageKey(currentUser?.id);
@@ -332,6 +355,19 @@ export function InspectPage() {
   const [discrepancyAcknowledged, setDiscrepancyAcknowledged] = useState<boolean>(false);
   const [driverExplanation, setDriverExplanation] = useState<string>('');
   const [flagForSupervisoryReview, setFlagForSupervisoryReview] = useState<boolean>(false);
+
+  // TTAD (Phase 3) state: route estimate lookup, duration override & mandatory officer enquiry
+  const [resolvedRouteEstimate, setResolvedRouteEstimate] =
+    useState<CheckpostRouteEstimate | null>(null);
+  const [routeLookupStatus, setRouteLookupStatus] = useState<string>('');
+  const [routeLookupLoading, setRouteLookupLoading] = useState<boolean>(false);
+  const [durationOverrideReason, setDurationOverrideReason] = useState<string>('');
+  const [anomalyAcknowledged, setAnomalyAcknowledged] = useState<boolean>(false);
+  const [anomalyExplanationCategory, setAnomalyExplanationCategory] = useState<
+    TravelTimeExplanationCategory | ''
+  >('');
+  const [anomalyExplanationNotes, setAnomalyExplanationNotes] = useState<string>('');
+  const [anomalyReferForReview, setAnomalyReferForReview] = useState<boolean>(false);
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string>('');
@@ -1038,6 +1074,13 @@ export function InspectPage() {
     setJourneyOfficerRemarks('');
     setRouteUpdateReason('');
     setJourneyClosureReason('');
+    setResolvedRouteEstimate(null);
+    setRouteLookupStatus('');
+    setDurationOverrideReason('');
+    setAnomalyAcknowledged(false);
+    setAnomalyExplanationCategory('');
+    setAnomalyExplanationNotes('');
+    setAnomalyReferForReview(false);
     setDiscrepancyAcknowledged(false);
     setDriverExplanation('');
     setFlagForSupervisoryReview(false);
@@ -1098,11 +1141,73 @@ export function InspectPage() {
         setDiscrepancyAcknowledged(false);
         setDriverExplanation('');
         setFlagForSupervisoryReview(false);
+        setAnomalyAcknowledged(false);
+        setAnomalyExplanationCategory('');
+        setAnomalyExplanationNotes('');
+        setAnomalyReferForReview(false);
       } else {
         setJourneyMode('new');
       }
     }
   }, [activeJourney?.id]);
+
+  // Applicable route estimate for the selected next checkpost (sync local lookup; never fabricates distance!)
+  const applicableRouteEstimate = useMemo(() => {
+    if (!checkPostId || !expectedNextCheckpostId || checkPostId === expectedNextCheckpostId) {
+      return null;
+    }
+    if (
+      resolvedRouteEstimate &&
+      resolvedRouteEstimate.originCheckpostId === checkPostId &&
+      resolvedRouteEstimate.destinationCheckpostId === expectedNextCheckpostId
+    ) {
+      return resolvedRouteEstimate;
+    }
+    return findLocalRouteEstimate(checkPostId, expectedNextCheckpostId, routeEstimates);
+  }, [checkPostId, expectedNextCheckpostId, resolvedRouteEstimate, routeEstimates]);
+
+  // Auto-calculate system expected arrival from applicable estimate or officer manual duration
+  const effectivePlannedDuration = useMemo(() => {
+    const manual = estimatedDurationMinutes.trim();
+    if (manual !== '' && Number.isFinite(Number(manual)) && Number(manual) > 0) {
+      return Math.round(Number(manual));
+    }
+    return applicableRouteEstimate?.estimatedDurationMinutes ?? null;
+  }, [estimatedDurationMinutes, applicableRouteEstimate]);
+
+  const systemCalculatedEtaIso = useMemo(() => {
+    if (!expectedNextCheckpostId || !effectivePlannedDuration) return null;
+    return calculateExpectedArrivalIso(new Date().toISOString(), effectivePlannedDuration);
+  }, [expectedNextCheckpostId, effectivePlannedDuration]);
+
+  const handleRefreshRouteEstimate = async () => {
+    const originPost = checkPosts.find((p) => p.id === checkPostId);
+    const destPost = checkPosts.find((p) => p.id === expectedNextCheckpostId);
+    if (!originPost || !destPost || originPost.id === destPost.id) return;
+    setRouteLookupLoading(true);
+    setRouteLookupStatus('');
+    try {
+      const res = await resolveRouteEstimate({
+        originPost,
+        destPost,
+        estimates: routeEstimates,
+        forceRefresh: true,
+      });
+      if (res.estimate) {
+        const saved = res.shouldPersistToCache
+          ? upsertRouteEstimate(
+              res.estimate,
+              applicableRouteEstimate ? 'REFRESHED' : 'CREATED',
+              res.message
+            )
+          : res.estimate;
+        setResolvedRouteEstimate(saved);
+      }
+      setRouteLookupStatus(res.message);
+    } finally {
+      setRouteLookupLoading(false);
+    }
+  };
 
   const currentArrivalEval = useMemo(() => {
     if (!activeJourney || !checkPostId) return null;
@@ -1113,6 +1218,109 @@ export function InspectPage() {
       journeyGraceMinutes
     );
   }, [activeJourney, checkPostId, journeyGraceMinutes]);
+
+  // Real-time TTAD preview for an active journey arriving at the current checkpost.
+  // Never compares an unexpected checkpoint against a different checkpoint pair's duration.
+  const travelTimePreview = useMemo<TravelTimePreview | null>(() => {
+    if (!activeJourney || !checkPostId || journeyMode === 'complete') return null;
+    if (
+      !currentArrivalEval ||
+      (currentArrivalEval.kind !== 'expected_arrival' &&
+        currentArrivalEval.kind !== 'discrepancy')
+    ) {
+      return null;
+    }
+
+    const isUnexpectedPair = currentArrivalEval.kind === 'discrepancy';
+    const openLeg =
+      journeyLegs.find(
+        (l) => l.journeyId === activeJourney.id && l.actualArrivalAt === null
+      ) ?? null;
+
+    const originCp = openLeg?.originCheckpostId ?? activeJourney.lastSeenCheckpostId;
+    const departureAt = openLeg?.departureAt ?? activeJourney.lastSeenAt;
+    const departureTimeSource =
+      openLeg?.departureTimeSource ?? 'recorded_departure';
+    const actualArrivalAt = new Date().toISOString();
+
+    const pairEstimate = isUnexpectedPair
+      ? findLocalRouteEstimate(originCp, checkPostId, routeEstimates)
+      : openLeg?.routeEstimateSnapshot ??
+        findLocalRouteEstimate(originCp, checkPostId, routeEstimates);
+
+    const estDuration = isUnexpectedPair
+      ? pairEstimate?.estimatedDurationMinutes ?? null
+      : openLeg?.estimatedDurationMinutes ??
+        activeJourney.estimatedDurationMinutes ??
+        pairEstimate?.estimatedDurationMinutes ??
+        null;
+    const estSource = isUnexpectedPair
+      ? pairEstimate?.source ?? 'unavailable'
+      : openLeg?.estimateSource ?? pairEstimate?.source ?? 'unavailable';
+    const hasReliableEstimate =
+      estDuration !== null && estDuration > 0 && estSource !== 'unavailable';
+
+    const earlyTol = isUnexpectedPair
+      ? computeEarlyToleranceMinutes(estDuration, {
+          vehicleType,
+          estimate: pairEstimate,
+        })
+      : openLeg?.earlyToleranceMinutes ??
+        computeEarlyToleranceMinutes(estDuration, {
+          vehicleType,
+          estimate: pairEstimate,
+        });
+    const lateTol = isUnexpectedPair
+      ? computeLateToleranceMinutes({
+          vehicleType,
+          estimate: pairEstimate,
+          globalDefault: journeyGraceMinutes,
+        })
+      : openLeg?.lateToleranceMinutes ??
+        computeLateToleranceMinutes({
+          vehicleType,
+          estimate: pairEstimate,
+          globalDefault: journeyGraceMinutes,
+        });
+
+    const timing = classifyArrivalTiming({
+      departureAt,
+      actualArrivalAt,
+      estimatedDurationMinutes: estDuration,
+      earlyToleranceMinutes: earlyTol,
+      lateToleranceMinutes: lateTol,
+      expectedCheckpostId: isUnexpectedPair
+        ? checkPostId
+        : activeJourney.expectedNextCheckpostId,
+      actualCheckpostId: checkPostId,
+      hasReliableEstimate,
+      isStaleEstimate: isEstimateStale(pairEstimate),
+    });
+
+    return {
+      timing,
+      estimate: pairEstimate,
+      departureAt,
+      departureTimeSource,
+      originCheckpostId: originCp,
+      actualCheckpostId: checkPostId,
+      actualArrivalAt,
+      isUnexpectedPair,
+      earlyToleranceMinutes: earlyTol,
+      lateToleranceMinutes: lateTol,
+      effectiveDurationMinutes: estDuration,
+      estimateSource: estSource,
+    };
+  }, [
+    activeJourney,
+    checkPostId,
+    journeyMode,
+    currentArrivalEval,
+    journeyLegs,
+    routeEstimates,
+    vehicleType,
+    journeyGraceMinutes,
+  ]);
 
   const applyEstimatedDurationToEta = (minsRaw: string) => {
     setEstimatedDurationMinutes(minsRaw);
@@ -1228,6 +1436,14 @@ export function InspectPage() {
             ? Number(estimatedDurationMinutes)
             : undefined;
 
+        const ttadFields = travelTimePreview?.timing.isAnomaly
+          ? {
+              anomalyExplanationCategory: anomalyExplanationCategory || undefined,
+              anomalyExplanationNotes: anomalyExplanationNotes.trim() || undefined,
+              anomalyReferForReview,
+            }
+          : {};
+
         if (journeyMode === 'complete') {
           journeyAction = {
             kind: 'complete',
@@ -1243,6 +1459,8 @@ export function InspectPage() {
               currentArrivalEval?.kind === 'discrepancy'
                 ? flagForSupervisoryReview
                 : undefined,
+            vehicleType,
+            ...ttadFields,
           };
         } else if (journeyMode === 'update_route') {
           journeyAction = {
@@ -1257,11 +1475,15 @@ export function InspectPage() {
               currentArrivalEval?.kind === 'discrepancy'
                 ? flagForSupervisoryReview
                 : undefined,
+            vehicleType,
+            ...ttadFields,
             updateNextLeg: true,
             nextDestination: destination.trim() || activeJourney.declaredDestination,
             nextExpectedCheckpostId: expectedNextCheckpostId || null,
             nextExpectedArrivalAt: expectedNextCheckpostId ? parsedEtaIso : null,
             nextEstimatedDurationMinutes: parsedDuration,
+            nextRouteEstimateSnapshot: applicableRouteEstimate,
+            nextDurationOverrideReason: durationOverrideReason.trim() || undefined,
             nextRouteNotes: routeNotes.trim() || undefined,
             routeUpdateReason: routeUpdateReason.trim(),
             officerRemarks: journeyOfficerRemarks.trim() || undefined,
@@ -1279,6 +1501,8 @@ export function InspectPage() {
               currentArrivalEval?.kind === 'discrepancy'
                 ? flagForSupervisoryReview
                 : undefined,
+            vehicleType,
+            ...ttadFields,
             officerRemarks: journeyOfficerRemarks.trim() || undefined,
           };
         }
@@ -1304,7 +1528,12 @@ export function InspectPage() {
             purposeOfTravel: purpose.trim() || 'Routine travel',
             expectedNextCheckpostId: expectedNextCheckpostId || null,
             expectedArrivalAt: parsedEtaIso,
+            driverDeclaredArrivalAt: parsedEtaIso,
             estimatedDurationMinutes: parsedDuration,
+            routeEstimateSnapshot: applicableRouteEstimate,
+            durationOverrideReason: durationOverrideReason.trim() || undefined,
+            departureTimeSource: 'inspection_completion',
+            vehicleType,
             routeNotes: routeNotes.trim() || undefined,
             passengerCount: passengerTotal,
             officerRemarks: journeyOfficerRemarks.trim() || undefined,
@@ -1433,6 +1662,22 @@ export function InspectPage() {
       } else if (!flagForSupervisoryReview && !driverExplanation.trim()) {
         errors.discrepancy =
           'Record the driver explanation or mark the discrepancy for supervisory review.';
+      }
+    }
+    // Mandatory TTAD officer enquiry validation (explanation-unavailable is an explicit option)
+    if (activeJourney && travelTimePreview?.timing.isAnomaly) {
+      if (!anomalyAcknowledged) {
+        errors.anomaly =
+          'Acknowledge the travel time discrepancy and enquiry before submitting.';
+      } else if (!anomalyExplanationCategory) {
+        errors.anomaly =
+          'Select an explanation category (or choose "Driver unable to provide an explanation").';
+      } else if (
+        anomalyExplanationCategory === 'other' &&
+        !anomalyExplanationNotes.trim()
+      ) {
+        errors.anomaly =
+          'Add officer remarks describing the reason when "Other" is selected.';
       }
     }
     if (activeJourney && journeyMode === 'update_route' && !routeUpdateReason.trim()) {
@@ -1698,6 +1943,28 @@ export function InspectPage() {
                     ? ` • Alert created: ${savedResult.journeyOutcome.alert.id}`
                     : ''}
                 </p>
+                {savedResult.journeyOutcome.travelTimeAnomaly && (
+                  <p className="flex items-center gap-1.5 rounded bg-amber-100/80 border border-amber-300 px-2.5 py-1.5 text-amber-950 font-medium mt-1">
+                    <Timer className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                    <span>
+                      Travel time anomaly recorded (
+                      {savedResult.journeyOutcome.travelTimeAnomaly.anomalyType === 'EARLY_ARRIVAL'
+                        ? 'Early arrival'
+                        : 'Late arrival'}
+                      :{' '}
+                      {formatDeviationText(
+                        savedResult.journeyOutcome.travelTimeAnomaly.deviationMinutes
+                      )}
+                      , source:{' '}
+                      {
+                        ROUTE_SOURCE_META[
+                          savedResult.journeyOutcome.travelTimeAnomaly.estimateSource
+                        ].label
+                      }
+                      ). Observation requiring verification, not proof of wrongdoing.
+                    </span>
+                  </p>
+                )}
               </div>
             )}
 
@@ -1996,6 +2263,40 @@ export function InspectPage() {
               }
             }}
             discrepancyError={formErrors.discrepancy}
+            travelTimePreview={travelTimePreview}
+            anomalyAcknowledged={anomalyAcknowledged}
+            onAnomalyAcknowledgedChange={(val) => {
+              setAnomalyAcknowledged(val);
+              if (formErrors.anomaly) {
+                setFormErrors((prev) => {
+                  const { anomaly: _cleared, ...rest } = prev;
+                  return rest;
+                });
+              }
+            }}
+            anomalyExplanationCategory={anomalyExplanationCategory}
+            onAnomalyExplanationCategoryChange={(val) => {
+              setAnomalyExplanationCategory(val);
+              if (formErrors.anomaly) {
+                setFormErrors((prev) => {
+                  const { anomaly: _cleared, ...rest } = prev;
+                  return rest;
+                });
+              }
+            }}
+            anomalyExplanationNotes={anomalyExplanationNotes}
+            onAnomalyExplanationNotesChange={(val) => {
+              setAnomalyExplanationNotes(val);
+              if (formErrors.anomaly) {
+                setFormErrors((prev) => {
+                  const { anomaly: _cleared, ...rest } = prev;
+                  return rest;
+                });
+              }
+            }}
+            anomalyReferForReview={anomalyReferForReview}
+            onAnomalyReferForReviewChange={setAnomalyReferForReview}
+            anomalyError={formErrors.anomaly}
           />
 
           {/* Instant Vehicle History Card */}
@@ -2444,8 +2745,27 @@ export function InspectPage() {
                   label="Expected Next Checkpost"
                   value={expectedNextCheckpostId}
                   onChange={(e) => {
-                    setExpectedNextCheckpostId(e.target.value);
-                    if (!e.target.value) setExpectedArrivalAt('');
+                    const nextCp = e.target.value;
+                    setExpectedNextCheckpostId(nextCp);
+                    setRouteLookupStatus('');
+                    setDurationOverrideReason('');
+                    if (!nextCp) {
+                      setExpectedArrivalAt('');
+                      setEstimatedDurationMinutes('');
+                    } else {
+                      const localEst = findLocalRouteEstimate(
+                        checkPostId,
+                        nextCp,
+                        routeEstimates
+                      );
+                      if (localEst) {
+                        setEstimatedDurationMinutes(
+                          String(localEst.estimatedDurationMinutes)
+                        );
+                      } else {
+                        setEstimatedDurationMinutes('');
+                      }
+                    }
                   }}
                   className="min-h-[44px]"
                   options={[
@@ -2460,18 +2780,22 @@ export function InspectPage() {
                   hint="Populated from the configured checkpost registry."
                 />
                 <Input
-                  label="Estimated Duration (Minutes)"
+                  label="Est. Drive Duration (Min)"
                   type="number"
-                  min="0"
-                  placeholder="e.g. 90 (optional)"
+                  min="1"
+                  placeholder={
+                    applicableRouteEstimate
+                      ? String(applicableRouteEstimate.estimatedDurationMinutes)
+                      : 'No estimate — optional'
+                  }
                   value={estimatedDurationMinutes}
                   onChange={(e) => applyEstimatedDurationToEta(e.target.value)}
                   error={formErrors.estimatedDurationMinutes}
-                  hint="Optional — auto-fills expected arrival time below."
+                  hint="Auto-filled from cached road route; edit to override."
                   className="min-h-[44px]"
                 />
                 <Input
-                  label="Expected Arrival Date & Time"
+                  label="Driver-Declared Arrival (Optional)"
                   type="datetime-local"
                   value={expectedArrivalAt}
                   disabled={!expectedNextCheckpostId}
@@ -2487,14 +2811,14 @@ export function InspectPage() {
                   error={formErrors.expectedArrivalAt}
                   hint={
                     expectedNextCheckpostId
-                      ? 'Leave blank if arrival time is unknown.'
+                      ? 'Preserved separately from system-calculated ETA.'
                       : 'Disabled when journey ends before another checkpost.'
                   }
                   className="min-h-[44px]"
                 />
                 <Input
                   label="Driver-Provided Route Notes"
-                  placeholder="e.g. Direct via NH-206 Sagara road"
+                  placeholder="e.g. Direct via NH69 Sagara road"
                   value={routeNotes}
                   onChange={(e) => setRouteNotes(e.target.value)}
                   className="min-h-[44px]"
@@ -2507,6 +2831,101 @@ export function InspectPage() {
                   className="min-h-[44px]"
                 />
               </div>
+
+              {/* Automatic Road Distance, Duration & System Expected Arrival Summary */}
+              {expectedNextCheckpostId && (
+                <div className="rounded-xl border border-navy-100 bg-navy-50/70 p-3.5 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Timer className="h-4 w-4 text-navy-700 shrink-0" aria-hidden="true" />
+                      <span className="font-semibold text-navy-900">
+                        Road Network Estimate ({checkPostId} → {expectedNextCheckpostId})
+                      </span>
+                      <Badge
+                        variant={
+                          applicableRouteEstimate
+                            ? ROUTE_SOURCE_META[applicableRouteEstimate.source].variant
+                            : 'neutral'
+                        }
+                        dot={false}
+                      >
+                        {applicableRouteEstimate
+                          ? ROUTE_SOURCE_META[applicableRouteEstimate.source].label
+                          : 'Estimate unavailable'}
+                      </Badge>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={routeLookupLoading}
+                      leftIcon={
+                        routeLookupLoading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )
+                      }
+                      onClick={() => void handleRefreshRouteEstimate()}
+                    >
+                      {routeLookupLoading ? 'Routing…' : 'Refresh live OSRM'}
+                    </Button>
+                  </div>
+
+                  {applicableRouteEstimate || effectivePlannedDuration ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-slate-500 block">Road Distance</span>
+                        <span className="font-semibold text-navy-900">
+                          {applicableRouteEstimate?.roadDistanceKm !== null &&
+                          applicableRouteEstimate?.roadDistanceKm !== undefined
+                            ? `${applicableRouteEstimate.roadDistanceKm.toFixed(1)} km`
+                            : 'Not available (no straight-line fallback)'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Est. Driving Duration</span>
+                        <span className="font-semibold text-navy-900">
+                          {effectivePlannedDuration
+                            ? formatDurationMinutes(effectivePlannedDuration)
+                            : 'Unavailable'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">System Expected Arrival</span>
+                        <span className="font-semibold text-navy-900">
+                          {systemCalculatedEtaIso
+                            ? formatDateTime(systemCalculatedEtaIso)
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-600">
+                      No cached or configured road estimate exists for this checkpoint pair. Straight-line distance is never substituted. Click{' '}
+                      <strong>Refresh live OSRM</strong> (coordinates only; no PII) or enter a manual duration above.
+                    </p>
+                  )}
+
+                  {applicableRouteEstimate &&
+                    estimatedDurationMinutes.trim() !== '' &&
+                    Number(estimatedDurationMinutes) !==
+                      applicableRouteEstimate.estimatedDurationMinutes && (
+                      <Input
+                        label="Reason for Duration Override (Optional)"
+                        placeholder="e.g. Heavy monsoon traffic or road maintenance"
+                        value={durationOverrideReason}
+                        onChange={(e) => setDurationOverrideReason(e.target.value)}
+                      />
+                    )}
+
+                  {routeLookupStatus && (
+                    <p className="text-[11px] text-slate-700 bg-white/80 rounded border border-slate-200 px-2 py-1">
+                      {routeLookupStatus}
+                    </p>
+                  )}
+                </div>
+              )}
               <p className="text-[11px] text-slate-500">
                 Declared destination and purpose of travel are taken from Section 1 (currently:{' '}
                 <strong>{destination.trim() || 'Not specified'}</strong> •{' '}
