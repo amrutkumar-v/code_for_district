@@ -18,6 +18,10 @@ import {
   Upload,
   Video,
 } from 'lucide-react';
+import {
+  JourneyLookupPanel,
+  type InspectJourneyMode,
+} from '../components/journey/JourneyLookupPanel';
 import { PlateOcrPanel } from '../components/field/PlateOcrPanel';
 import {
   Badge,
@@ -29,6 +33,11 @@ import {
   Select,
   type BadgeVariant,
 } from '../components/ui';
+import {
+  JOURNEY_STATUS_META,
+  evaluateArrivalOutcome,
+  getVehicleJourneyIntelligence,
+} from '../lib/journeyEngine';
 import {
   deleteMediaFile,
   deleteMediaFiles,
@@ -43,6 +52,8 @@ import {
   getVehicleHistory,
   normalizeVehicleNo,
   useAppStore,
+  type JourneyActionOutcome,
+  type SubmitJourneyAction,
 } from '../store';
 import {
   DOCUMENT_STATUSES,
@@ -156,6 +167,18 @@ interface PersistedDraft {
   overrideReason: string;
   selectedIssues: InspectionIssueType[];
   issueDescription: string;
+  // Optional additive journey draft fields (backward-compatible with older drafts)
+  journey?: {
+    recordJourney: boolean;
+    journeyOrigin: string;
+    expectedNextCheckpostId: string;
+    expectedArrivalAt: string;
+    estimatedDurationMinutes: string;
+    routeNotes: string;
+    journeyOfficerRemarks: string;
+    routeUpdateReason: string;
+    journeyClosureReason: string;
+  };
 }
 
 function createInitialDocuments(): DocumentFormRow[] {
@@ -237,6 +260,10 @@ export function InspectPage() {
   const checkPosts = useAppStore((s) => s.checkPosts);
   const inspections = useAppStore((s) => s.inspections);
   const incidents = useAppStore((s) => s.incidents);
+  const journeys = useAppStore((s) => s.journeys);
+  const journeyEvents = useAppStore((s) => s.journeyEvents);
+  const journeyAlerts = useAppStore((s) => s.journeyAlerts);
+  const journeyGraceMinutes = useAppStore((s) => s.journeyGraceMinutes);
   const submitInspection = useAppStore((s) => s.submitInspection);
 
   const storageKey = draftStorageKey(currentUser?.id);
@@ -291,6 +318,21 @@ export function InspectPage() {
   const [selectedIssues, setSelectedIssues] = useState<InspectionIssueType[]>([]);
   const [issueDescription, setIssueDescription] = useState<string>('');
 
+  // Journey Details & Discrepancy state
+  const [recordJourney, setRecordJourney] = useState<boolean>(true);
+  const [journeyMode, setJourneyMode] = useState<InspectJourneyMode>('new');
+  const [journeyOrigin, setJourneyOrigin] = useState<string>('');
+  const [expectedNextCheckpostId, setExpectedNextCheckpostId] = useState<string>('');
+  const [expectedArrivalAt, setExpectedArrivalAt] = useState<string>('');
+  const [estimatedDurationMinutes, setEstimatedDurationMinutes] = useState<string>('');
+  const [routeNotes, setRouteNotes] = useState<string>('');
+  const [journeyOfficerRemarks, setJourneyOfficerRemarks] = useState<string>('');
+  const [routeUpdateReason, setRouteUpdateReason] = useState<string>('');
+  const [journeyClosureReason, setJourneyClosureReason] = useState<string>('');
+  const [discrepancyAcknowledged, setDiscrepancyAcknowledged] = useState<boolean>(false);
+  const [driverExplanation, setDriverExplanation] = useState<string>('');
+  const [flagForSupervisoryReview, setFlagForSupervisoryReview] = useState<boolean>(false);
+
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -308,6 +350,7 @@ export function InspectPage() {
   const [savedResult, setSavedResult] = useState<{
     inspection: Inspection;
     incident: Incident | null;
+    journeyOutcome?: JourneyActionOutcome;
     docFileCount: number;
     photoCount: number;
     hasVideo: boolean;
@@ -440,6 +483,17 @@ export function InspectPage() {
       setOverrideReason(saved.overrideReason ?? '');
       setSelectedIssues(Array.isArray(saved.selectedIssues) ? saved.selectedIssues : []);
       setIssueDescription(saved.issueDescription ?? '');
+      if (saved.journey) {
+        setRecordJourney(saved.journey.recordJourney ?? true);
+        setJourneyOrigin(saved.journey.journeyOrigin ?? '');
+        setExpectedNextCheckpostId(saved.journey.expectedNextCheckpostId ?? '');
+        setExpectedArrivalAt(saved.journey.expectedArrivalAt ?? '');
+        setEstimatedDurationMinutes(saved.journey.estimatedDurationMinutes ?? '');
+        setRouteNotes(saved.journey.routeNotes ?? '');
+        setJourneyOfficerRemarks(saved.journey.journeyOfficerRemarks ?? '');
+        setRouteUpdateReason(saved.journey.routeUpdateReason ?? '');
+        setJourneyClosureReason(saved.journey.journeyClosureReason ?? '');
+      }
       setDraftSavedAt(saved.savedAt ?? new Date().toISOString());
       setDraftRestoredNotice(
         `Recovered device-local draft saved ${formatDateTime(saved.savedAt)}.`
@@ -486,7 +540,13 @@ export function InspectPage() {
       decision !== null ||
       overrideReason.trim() !== '' ||
       selectedIssues.length > 0 ||
-      issueDescription.trim() !== ''
+      issueDescription.trim() !== '' ||
+      journeyOrigin.trim() !== '' ||
+      expectedNextCheckpostId !== '' ||
+      expectedArrivalAt !== '' ||
+      estimatedDurationMinutes.trim() !== '' ||
+      routeNotes.trim() !== '' ||
+      journeyOfficerRemarks.trim() !== ''
     );
   }, [
     vehicleNo,
@@ -508,6 +568,12 @@ export function InspectPage() {
     overrideReason,
     selectedIssues,
     issueDescription,
+    journeyOrigin,
+    expectedNextCheckpostId,
+    expectedArrivalAt,
+    estimatedDurationMinutes,
+    routeNotes,
+    journeyOfficerRemarks,
   ]);
 
   // Debounced auto-save draft to device-local localStorage
@@ -554,6 +620,17 @@ export function InspectPage() {
         overrideReason,
         selectedIssues,
         issueDescription,
+        journey: {
+          recordJourney,
+          journeyOrigin,
+          expectedNextCheckpostId,
+          expectedArrivalAt,
+          estimatedDurationMinutes,
+          routeNotes,
+          journeyOfficerRemarks,
+          routeUpdateReason,
+          journeyClosureReason,
+        },
       };
       if (writeDraft(storageKey, draft)) {
         setDraftSavedAt(savedAt);
@@ -589,6 +666,15 @@ export function InspectPage() {
     overrideReason,
     selectedIssues,
     issueDescription,
+    recordJourney,
+    journeyOrigin,
+    expectedNextCheckpostId,
+    expectedArrivalAt,
+    estimatedDurationMinutes,
+    routeNotes,
+    journeyOfficerRemarks,
+    routeUpdateReason,
+    journeyClosureReason,
   ]);
 
   // Live vehicle history lookup (ignores spaces, hyphens, letter case)
@@ -942,9 +1028,102 @@ export function InspectPage() {
     setOverrideReason('');
     setSelectedIssues([]);
     setIssueDescription('');
+    setRecordJourney(true);
+    setJourneyMode('new');
+    setJourneyOrigin('');
+    setExpectedNextCheckpostId('');
+    setExpectedArrivalAt('');
+    setEstimatedDurationMinutes('');
+    setRouteNotes('');
+    setJourneyOfficerRemarks('');
+    setRouteUpdateReason('');
+    setJourneyClosureReason('');
+    setDiscrepancyAcknowledged(false);
+    setDriverExplanation('');
+    setFlagForSupervisoryReview(false);
     setFormErrors({});
     setSubmitError('');
     setPreviewModal(null);
+  };
+
+  // Intelligent vehicle lookup: active journey + unresolved incidents + movement history
+  const journeyIntel = useMemo(() => {
+    const clean = normalizeVehicleNo(vehicleNo);
+    const shouldLookup =
+      allowNonStandardPlate ? clean.length >= 4 : FULL_PLATE_RE.test(clean) || clean.length >= 6;
+    if (!shouldLookup) {
+      return getVehicleJourneyIntelligence(
+        '',
+        inspections,
+        incidents,
+        journeys,
+        journeyEvents,
+        journeyAlerts,
+        checkPosts,
+        journeyGraceMinutes
+      );
+    }
+    return getVehicleJourneyIntelligence(
+      vehicleNo,
+      inspections,
+      incidents,
+      journeys,
+      journeyEvents,
+      journeyAlerts,
+      checkPosts,
+      journeyGraceMinutes
+    );
+  }, [
+    vehicleNo,
+    allowNonStandardPlate,
+    inspections,
+    incidents,
+    journeys,
+    journeyEvents,
+    journeyAlerts,
+    checkPosts,
+    journeyGraceMinutes,
+  ]);
+
+  const activeJourney = journeyIntel.activeJourney;
+  const activeJourneyIdRef = useRef<string | null>(null);
+
+  // When an active journey appears/disappears as plate changes, default mode cleanly
+  useEffect(() => {
+    const nextId = activeJourney?.id ?? null;
+    if (nextId !== activeJourneyIdRef.current) {
+      activeJourneyIdRef.current = nextId;
+      if (nextId) {
+        setJourneyMode('continue');
+        setDiscrepancyAcknowledged(false);
+        setDriverExplanation('');
+        setFlagForSupervisoryReview(false);
+      } else {
+        setJourneyMode('new');
+      }
+    }
+  }, [activeJourney?.id]);
+
+  const currentArrivalEval = useMemo(() => {
+    if (!activeJourney || !checkPostId) return null;
+    return evaluateArrivalOutcome(
+      activeJourney,
+      checkPostId,
+      new Date().toISOString(),
+      journeyGraceMinutes
+    );
+  }, [activeJourney, checkPostId, journeyGraceMinutes]);
+
+  const applyEstimatedDurationToEta = (minsRaw: string) => {
+    setEstimatedDurationMinutes(minsRaw);
+    const mins = Number(minsRaw);
+    if (!Number.isFinite(mins) || mins <= 0 || mins > 1440 * 7) return;
+    const target = new Date(Date.now() + mins * 60_000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const localIso = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(
+      target.getDate()
+    )}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
+    setExpectedArrivalAt(localIso);
   };
 
   const commitSubmission = () => {
@@ -1039,7 +1218,101 @@ export function InspectPage() {
         }
       }
 
-      const { inspection, incident } = submitInspection({
+      let journeyAction: SubmitJourneyAction | undefined;
+      if (activeJourney) {
+        const parsedEtaIso = expectedArrivalAt
+          ? new Date(expectedArrivalAt).toISOString()
+          : null;
+        const parsedDuration =
+          estimatedDurationMinutes.trim() && Number.isFinite(Number(estimatedDurationMinutes))
+            ? Number(estimatedDurationMinutes)
+            : undefined;
+
+        if (journeyMode === 'complete') {
+          journeyAction = {
+            kind: 'complete',
+            journeyId: activeJourney.id,
+            closureReason:
+              journeyClosureReason.trim() || 'Journey completed at checkpost.',
+            acknowledgeDiscrepancy:
+              currentArrivalEval?.kind === 'discrepancy'
+                ? discrepancyAcknowledged
+                : undefined,
+            driverExplanation: driverExplanation.trim() || undefined,
+            flagForSupervisoryReview:
+              currentArrivalEval?.kind === 'discrepancy'
+                ? flagForSupervisoryReview
+                : undefined,
+          };
+        } else if (journeyMode === 'update_route') {
+          journeyAction = {
+            kind: 'continue',
+            journeyId: activeJourney.id,
+            acknowledgeDiscrepancy:
+              currentArrivalEval?.kind === 'discrepancy'
+                ? discrepancyAcknowledged
+                : undefined,
+            driverExplanation: driverExplanation.trim() || undefined,
+            flagForSupervisoryReview:
+              currentArrivalEval?.kind === 'discrepancy'
+                ? flagForSupervisoryReview
+                : undefined,
+            updateNextLeg: true,
+            nextDestination: destination.trim() || activeJourney.declaredDestination,
+            nextExpectedCheckpostId: expectedNextCheckpostId || null,
+            nextExpectedArrivalAt: expectedNextCheckpostId ? parsedEtaIso : null,
+            nextEstimatedDurationMinutes: parsedDuration,
+            nextRouteNotes: routeNotes.trim() || undefined,
+            routeUpdateReason: routeUpdateReason.trim(),
+            officerRemarks: journeyOfficerRemarks.trim() || undefined,
+          };
+        } else {
+          journeyAction = {
+            kind: 'continue',
+            journeyId: activeJourney.id,
+            acknowledgeDiscrepancy:
+              currentArrivalEval?.kind === 'discrepancy'
+                ? discrepancyAcknowledged
+                : undefined,
+            driverExplanation: driverExplanation.trim() || undefined,
+            flagForSupervisoryReview:
+              currentArrivalEval?.kind === 'discrepancy'
+                ? flagForSupervisoryReview
+                : undefined,
+            officerRemarks: journeyOfficerRemarks.trim() || undefined,
+          };
+        }
+      } else if (recordJourney) {
+        const parsedEtaIso =
+          expectedNextCheckpostId && expectedArrivalAt
+            ? new Date(expectedArrivalAt).toISOString()
+            : null;
+        const parsedDuration =
+          estimatedDurationMinutes.trim() && Number.isFinite(Number(estimatedDurationMinutes))
+            ? Number(estimatedDurationMinutes)
+            : undefined;
+        const passengerTotal = cleanedPassengers.length;
+        journeyAction = {
+          kind: 'start',
+          payload: {
+            vehicleNumber: cleanedVehicleNo,
+            origin:
+              journeyOrigin.trim() ||
+              checkPosts.find((cp) => cp.id === checkPostId)?.name ||
+              checkPostId,
+            declaredDestination: destination.trim() || 'Not specified',
+            purposeOfTravel: purpose.trim() || 'Routine travel',
+            expectedNextCheckpostId: expectedNextCheckpostId || null,
+            expectedArrivalAt: parsedEtaIso,
+            estimatedDurationMinutes: parsedDuration,
+            routeNotes: routeNotes.trim() || undefined,
+            passengerCount: passengerTotal,
+            officerRemarks: journeyOfficerRemarks.trim() || undefined,
+          },
+        };
+      }
+
+      const { inspection, incident, journeyOutcome } = submitInspection({
         inspection: {
           checkPostId,
           officerId: currentUser?.id ?? 'system',
@@ -1069,6 +1342,7 @@ export function InspectPage() {
           result,
         },
         incident: incidentPayload,
+        journeyAction,
       });
 
       // Clear local draft on success while keeping submitted media blobs in IndexedDB
@@ -1081,6 +1355,7 @@ export function InspectPage() {
       setSavedResult({
         inspection,
         incident,
+        journeyOutcome,
         docFileCount,
         photoCount: photoIds.length,
         hasVideo: Boolean(videoItem),
@@ -1148,6 +1423,45 @@ export function InspectPage() {
       if (!issueDescription.trim()) {
         errors.issueDescription = 'Enter a short description of the problem found.';
       }
+    }
+
+    // Journey validations
+    if (activeJourney && currentArrivalEval?.kind === 'discrepancy') {
+      if (!discrepancyAcknowledged) {
+        errors.discrepancy =
+          'Acknowledge the route discrepancy before submitting this inspection.';
+      } else if (!flagForSupervisoryReview && !driverExplanation.trim()) {
+        errors.discrepancy =
+          'Record the driver explanation or mark the discrepancy for supervisory review.';
+      }
+    }
+    if (activeJourney && journeyMode === 'update_route' && !routeUpdateReason.trim()) {
+      errors.routeUpdateReason =
+        'Provide a reason when modifying the declared route or destination.';
+    }
+    if (activeJourney && journeyMode === 'complete' && !journeyClosureReason.trim()) {
+      errors.journeyClosureReason =
+        'Provide a closure reason to complete the active journey.';
+    }
+    if (
+      ((!activeJourney && recordJourney) || (activeJourney && journeyMode === 'update_route')) &&
+      expectedNextCheckpostId &&
+      expectedArrivalAt
+    ) {
+      const etaMs = new Date(expectedArrivalAt).getTime();
+      if (Number.isNaN(etaMs)) {
+        errors.expectedArrivalAt = 'Enter a valid expected arrival date and time.';
+      } else if (!activeJourney && etaMs < Date.now() - 5 * 60_000) {
+        errors.expectedArrivalAt =
+          'Expected arrival time cannot be in the past for a new journey.';
+      }
+    }
+    if (
+      estimatedDurationMinutes.trim() !== '' &&
+      (!Number.isFinite(Number(estimatedDurationMinutes)) ||
+        Number(estimatedDurationMinutes) < 0)
+    ) {
+      errors.estimatedDurationMinutes = 'Estimated duration must be 0 or higher.';
     }
 
     if (Object.keys(errors).length > 0) {
@@ -1343,6 +1657,47 @@ export function InspectPage() {
             ) : (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
                 Vehicle cleared and added to inspection history. No incident alert was created.
+              </div>
+            )}
+
+            {savedResult.journeyOutcome?.journey && (
+              <div
+                className={[
+                  'rounded-lg border p-3.5 text-xs space-y-1',
+                  savedResult.journeyOutcome.status === 'discrepancy'
+                    ? 'border-amber-300 bg-amber-50 text-amber-950'
+                    : 'border-navy-200 bg-navy-50 text-navy-900',
+                ].join(' ')}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold">
+                    Journey {savedResult.journeyOutcome.journey.id} —{' '}
+                    {savedResult.journeyOutcome.status === 'created'
+                      ? 'New journey started'
+                      : savedResult.journeyOutcome.status === 'duplicate_active_prevented'
+                        ? 'Linked to existing active journey (duplicate prevented)'
+                        : savedResult.journeyOutcome.status === 'discrepancy'
+                          ? 'Route discrepancy recorded (observation requiring verification)'
+                          : savedResult.journeyOutcome.status === 'completed'
+                            ? 'Journey completed'
+                            : savedResult.journeyOutcome.status === 'updated'
+                              ? 'Route updated (original declaration preserved)'
+                              : 'Checkpoint arrival recorded'}
+                  </p>
+                  <Badge
+                    variant={
+                      JOURNEY_STATUS_META[savedResult.journeyOutcome.journey.status].variant
+                    }
+                  >
+                    {JOURNEY_STATUS_META[savedResult.journeyOutcome.journey.status].label}
+                  </Badge>
+                </div>
+                <p>
+                  Destination: <strong>{savedResult.journeyOutcome.journey.declaredDestination}</strong>
+                  {savedResult.journeyOutcome.alert
+                    ? ` • Alert created: ${savedResult.journeyOutcome.alert.id}`
+                    : ''}
+                </p>
               </div>
             )}
 
@@ -1587,6 +1942,60 @@ export function InspectPage() {
                 });
               }
             }}
+          />
+
+          {/* Intelligent Active Journey Lookup, Discrepancy Alert & Unresolved Incidents */}
+          <JourneyLookupPanel
+            intelligence={journeyIntel}
+            currentCheckpostId={checkPostId}
+            checkPosts={checkPosts}
+            graceMinutes={journeyGraceMinutes}
+            journeyMode={journeyMode}
+            onModeChange={(nextMode) => {
+              setJourneyMode(nextMode);
+              if (nextMode === 'update_route' && activeJourney) {
+                setDestination((prev) => prev || activeJourney.declaredDestination);
+                setExpectedNextCheckpostId(
+                  (prev) => prev || (activeJourney.expectedNextCheckpostId ?? '')
+                );
+                setRouteNotes((prev) => prev || (activeJourney.routeNotes ?? ''));
+              }
+              setFormErrors((prev) => {
+                const { routeUpdateReason: _r, journeyClosureReason: _c, ...rest } = prev;
+                return rest;
+              });
+            }}
+            discrepancyAcknowledged={discrepancyAcknowledged}
+            onDiscrepancyAcknowledgedChange={(val) => {
+              setDiscrepancyAcknowledged(val);
+              if (formErrors.discrepancy) {
+                setFormErrors((prev) => {
+                  const { discrepancy: _cleared, ...rest } = prev;
+                  return rest;
+                });
+              }
+            }}
+            driverExplanation={driverExplanation}
+            onDriverExplanationChange={(val) => {
+              setDriverExplanation(val);
+              if (formErrors.discrepancy) {
+                setFormErrors((prev) => {
+                  const { discrepancy: _cleared, ...rest } = prev;
+                  return rest;
+                });
+              }
+            }}
+            flagForSupervisoryReview={flagForSupervisoryReview}
+            onFlagForSupervisoryReviewChange={(val) => {
+              setFlagForSupervisoryReview(val);
+              if (formErrors.discrepancy) {
+                setFormErrors((prev) => {
+                  const { discrepancy: _cleared, ...rest } = prev;
+                  return rest;
+                });
+              }
+            }}
+            discrepancyError={formErrors.discrepancy}
           />
 
           {/* Instant Vehicle History Card */}
@@ -1859,6 +2268,250 @@ export function InspectPage() {
                   </Button>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {/* Section 2B: District-Wide Vehicle Journey Details (P0) */}
+      <Card
+        title="Journey Details & Expected Next Checkpost"
+        subtitle={
+          activeJourney
+            ? `Correlated with active journey ${activeJourney.id} — choose Continue, Update, or Complete above.`
+            : 'Declare expected onward checkpoint and arrival window (optional — leave blank for local trips or unknown ETA).'
+        }
+        action={
+          !activeJourney ? (
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={recordJourney}
+                onChange={(e) => setRecordJourney(e.target.checked)}
+                className="h-4 w-4 accent-navy-800 rounded"
+              />
+              <span>Track journey across checkposts</span>
+            </label>
+          ) : (
+            <Badge variant={JOURNEY_STATUS_META[activeJourney.status].variant}>
+              {journeyMode === 'complete'
+                ? 'Completing journey'
+                : journeyMode === 'update_route'
+                  ? 'Updating route'
+                  : 'Continuing journey'}
+            </Badge>
+          )
+        }
+      >
+        <div className="space-y-4">
+          {/* Auto-captured metadata strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-[11px]">
+            <div>
+              <p className="font-semibold uppercase text-slate-500">Current CP ID</p>
+              <p className="font-mono font-semibold text-navy-900">{checkPostId || '—'}</p>
+            </div>
+            <div>
+              <p className="font-semibold uppercase text-slate-500">Officer ID</p>
+              <p className="font-mono font-semibold text-navy-900">{currentUser?.id ?? 'system'}</p>
+            </div>
+            <div>
+              <p className="font-semibold uppercase text-slate-500">Normalized Plate</p>
+              <p className="font-mono font-semibold text-navy-900">
+                {normalizedVehicleNo || '—'}
+              </p>
+            </div>
+            <div>
+              <p className="font-semibold uppercase text-slate-500">Passenger Count</p>
+              <p className="font-semibold text-navy-900">{passengers.length}</p>
+            </div>
+            <div className="col-span-2 lg:col-span-1">
+              <p className="font-semibold uppercase text-slate-500">Journey Ref</p>
+              <p className="font-mono font-semibold text-navy-900">
+                {activeJourney?.id ?? (recordJourney ? 'Auto-assigned' : 'Not tracked')}
+              </p>
+            </div>
+          </div>
+
+          {activeJourney && journeyMode === 'complete' ? (
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="journey-closure-reason"
+                className="text-xs font-semibold text-slate-800 tracking-wide uppercase"
+              >
+                Journey Closure Reason <span className="text-red-700">*</span>
+              </label>
+              <textarea
+                id="journey-closure-reason"
+                rows={2}
+                value={journeyClosureReason}
+                onChange={(e) => {
+                  setJourneyClosureReason(e.target.value);
+                  if (formErrors.journeyClosureReason) {
+                    setFormErrors((prev) => {
+                      const { journeyClosureReason: _c, ...rest } = prev;
+                      return rest;
+                    });
+                  }
+                }}
+                placeholder="e.g. Vehicle arrived at final destination checkpost; journey completed normally."
+                className={[
+                  'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
+                  formErrors.journeyClosureReason
+                    ? 'border-red-600 focus:border-red-700'
+                    : 'border-slate-300 focus:border-navy-700',
+                ].join(' ')}
+              />
+              {formErrors.journeyClosureReason && (
+                <p role="alert" className="text-xs font-medium text-red-700">
+                  {formErrors.journeyClosureReason}
+                </p>
+              )}
+            </div>
+          ) : activeJourney && journeyMode === 'continue' ? (
+            <div className="space-y-2 text-xs text-slate-700">
+              <p>
+                Submitting this inspection records an arrival event on{' '}
+                <strong className="font-mono">{activeJourney.id}</strong> while keeping the original
+                declaration intact in the immutable audit log. Switch to{' '}
+                <strong>Update Journey</strong> or <strong>Complete Journey</strong> above if the
+                driver changed route or reached the end of their journey.
+              </p>
+              <Input
+                label="Officer Journey Remarks (Optional)"
+                placeholder="Additional movement verification notes..."
+                value={journeyOfficerRemarks}
+                onChange={(e) => setJourneyOfficerRemarks(e.target.value)}
+                className="min-h-[44px]"
+              />
+            </div>
+          ) : !activeJourney && !recordJourney ? (
+            <p className="text-xs text-slate-600">
+              Journey tracking is disabled for this inspection. Check &quot;Track journey across checkposts&quot; to record an expected arrival or destination.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {activeJourney && journeyMode === 'update_route' && (
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="route-update-reason"
+                    className="text-xs font-semibold text-slate-800 tracking-wide uppercase"
+                  >
+                    Reason for Route / Destination Change{' '}
+                    <span className="text-red-700">*</span>
+                  </label>
+                  <textarea
+                    id="route-update-reason"
+                    rows={2}
+                    value={routeUpdateReason}
+                    onChange={(e) => {
+                      setRouteUpdateReason(e.target.value);
+                      if (formErrors.routeUpdateReason) {
+                        setFormErrors((prev) => {
+                          const { routeUpdateReason: _r, ...rest } = prev;
+                          return rest;
+                        });
+                      }
+                    }}
+                    placeholder="Original declaration is preserved in the audit log. Explain the reason for change..."
+                    className={[
+                      'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
+                      formErrors.routeUpdateReason
+                        ? 'border-red-600 focus:border-red-700'
+                        : 'border-slate-300 focus:border-navy-700',
+                    ].join(' ')}
+                  />
+                  {formErrors.routeUpdateReason && (
+                    <p role="alert" className="text-xs font-medium text-red-700">
+                      {formErrors.routeUpdateReason}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {!activeJourney && (
+                  <Input
+                    label="Journey Origin"
+                    placeholder={
+                      assignedCheckPost?.name ?? 'Starting town / yard (defaults to CP)'
+                    }
+                    value={journeyOrigin}
+                    onChange={(e) => setJourneyOrigin(e.target.value)}
+                    className="min-h-[44px]"
+                  />
+                )}
+                <Select
+                  label="Expected Next Checkpost"
+                  value={expectedNextCheckpostId}
+                  onChange={(e) => {
+                    setExpectedNextCheckpostId(e.target.value);
+                    if (!e.target.value) setExpectedArrivalAt('');
+                  }}
+                  className="min-h-[44px]"
+                  options={[
+                    { value: '', label: 'None — terminates before another checkpost' },
+                    ...checkPosts
+                      .filter((cp) => cp.id !== checkPostId)
+                      .map((cp) => ({
+                        value: cp.id,
+                        label: `${cp.name}${cp.status === 'inactive' ? ' (Inactive)' : ''}`,
+                      })),
+                  ]}
+                  hint="Populated from the configured checkpost registry."
+                />
+                <Input
+                  label="Estimated Duration (Minutes)"
+                  type="number"
+                  min="0"
+                  placeholder="e.g. 90 (optional)"
+                  value={estimatedDurationMinutes}
+                  onChange={(e) => applyEstimatedDurationToEta(e.target.value)}
+                  error={formErrors.estimatedDurationMinutes}
+                  hint="Optional — auto-fills expected arrival time below."
+                  className="min-h-[44px]"
+                />
+                <Input
+                  label="Expected Arrival Date & Time"
+                  type="datetime-local"
+                  value={expectedArrivalAt}
+                  disabled={!expectedNextCheckpostId}
+                  onChange={(e) => {
+                    setExpectedArrivalAt(e.target.value);
+                    if (formErrors.expectedArrivalAt) {
+                      setFormErrors((prev) => {
+                        const { expectedArrivalAt: _c, ...rest } = prev;
+                        return rest;
+                      });
+                    }
+                  }}
+                  error={formErrors.expectedArrivalAt}
+                  hint={
+                    expectedNextCheckpostId
+                      ? 'Leave blank if arrival time is unknown.'
+                      : 'Disabled when journey ends before another checkpost.'
+                  }
+                  className="min-h-[44px]"
+                />
+                <Input
+                  label="Driver-Provided Route Notes"
+                  placeholder="e.g. Direct via NH-206 Sagara road"
+                  value={routeNotes}
+                  onChange={(e) => setRouteNotes(e.target.value)}
+                  className="min-h-[44px]"
+                />
+                <Input
+                  label="Officer Journey Remarks"
+                  placeholder="Verification observations (optional)"
+                  value={journeyOfficerRemarks}
+                  onChange={(e) => setJourneyOfficerRemarks(e.target.value)}
+                  className="min-h-[44px]"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Declared destination and purpose of travel are taken from Section 1 (currently:{' '}
+                <strong>{destination.trim() || 'Not specified'}</strong> •{' '}
+                <strong>{purpose.trim() || 'Routine travel'}</strong>).
+              </p>
             </div>
           )}
         </div>

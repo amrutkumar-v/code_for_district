@@ -37,6 +37,11 @@ import {
   SHIVAMOGGA_DEFAULT_ZOOM,
   formatDateTime,
 } from '../components/command/commandUtils';
+import {
+  JOURNEY_STATUS_META,
+  getEffectiveJourneyStatus,
+  getObservedCheckpostSequence,
+} from '../lib/journeyEngine';
 import { useAppStore } from '../store';
 import type { CheckPost, Incident, IncidentStatus } from '../types';
 
@@ -190,6 +195,9 @@ export function MapPage() {
   const inspections = useAppStore((s) => s.inspections);
   const incidents = useAppStore((s) => s.incidents);
   const users = useAppStore((s) => s.users);
+  const journeys = useAppStore((s) => s.journeys);
+  const journeyEvents = useAppStore((s) => s.journeyEvents);
+  const journeyGraceMinutes = useAppStore((s) => s.journeyGraceMinutes);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [postStatusFilter, setPostStatusFilter] = useState<PostStatusFilter>('all');
@@ -199,6 +207,13 @@ export function MapPage() {
   const [showIncidentPins, setShowIncidentPins] = useState<boolean>(true);
   const [searchParams] = useSearchParams();
   const initialPostParam = searchParams.get('post');
+  const initialJourneyParam = searchParams.get('journey');
+  const [showJourneyLayer, setShowJourneyLayer] = useState<boolean>(
+    Boolean(initialJourneyParam)
+  );
+  const [selectedJourneyId, setSelectedJourneyId] = useState<string>(
+    () => (initialJourneyParam && journeys.some((j) => j.id === initialJourneyParam) ? initialJourneyParam : 'all_active')
+  );
   const [selectedPostId, setSelectedPostId] = useState<string | null>(
     () => (initialPostParam && checkPosts.some((cp) => cp.id === initialPostParam) ? initialPostParam : null)
   );
@@ -394,14 +409,17 @@ export function MapPage() {
         <p>
           <strong>Location note:</strong> All check post coordinates shown below are{' '}
           <strong>fictional sample locations</strong> in Shivamogga District for this prototype.
-          Incident markers (linked via dashed lines) are displayed near their{' '}
-          <strong>associated check post</strong> because actual incident GPS coordinates are not recorded in the current data contract.
+          Incident markers (linked via dashed red lines) are displayed near their{' '}
+          <strong>associated check post</strong>. Journey lines show{' '}
+          <strong>observed checkpoint visits (solid navy)</strong> and{' '}
+          <strong>declared next checkpoints (dashed amber)</strong> — they are{' '}
+          <strong>not</strong> GPS tracking routes.
         </p>
       </div>
 
       {/* Filters & Search */}
       <Card padding="sm">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
           <Input
             label="Search"
             placeholder="Post, station, officer, vehicle…"
@@ -441,6 +459,31 @@ export function MapPage() {
               { value: 'acknowledged', label: 'With Acknowledged incidents' },
               { value: 'investigating', label: 'With Investigating incidents' },
               { value: 'closed', label: 'With Closed incidents' },
+            ]}
+          />
+          <Select
+            label="Journey Overlay"
+            value={showJourneyLayer ? selectedJourneyId : 'off'}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === 'off') {
+                setShowJourneyLayer(false);
+              } else {
+                setShowJourneyLayer(true);
+                setSelectedJourneyId(val);
+              }
+            }}
+            options={[
+              { value: 'off', label: 'Hidden' },
+              { value: 'all_active', label: 'Active & alert journeys' },
+              ...journeys.map((j) => ({
+                value: j.id,
+                label: `${j.displayVehicleNumber ?? j.vehicleNumber} (${
+                  JOURNEY_STATUS_META[
+                    getEffectiveJourneyStatus(j, Date.now(), journeyGraceMinutes)
+                  ].label
+                })`,
+              })),
             ]}
           />
         </div>
@@ -572,6 +615,33 @@ export function MapPage() {
                           </div>
                         </div>
 
+                        <div className="flex items-center justify-between text-[11px] bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          <span>
+                            Arrivals:{' '}
+                            <strong>
+                              {
+                                journeyEvents.filter(
+                                  (ev) =>
+                                    ev.eventType === 'CHECKPOINT_ARRIVED' &&
+                                    (ev.actualCheckpostId ?? ev.checkpostId) === post.id
+                                ).length
+                              }
+                            </strong>
+                          </span>
+                          <span className="text-amber-900">
+                            Discrepancies:{' '}
+                            <strong>
+                              {
+                                journeyEvents.filter(
+                                  (ev) =>
+                                    ev.eventType === 'ROUTE_DISCREPANCY' &&
+                                    (ev.actualCheckpostId ?? ev.checkpostId) === post.id
+                                ).length
+                              }
+                            </strong>
+                          </span>
+                        </div>
+
                         <div>
                           <p className="font-semibold text-slate-700">Assigned officers:</p>
                           <p className="text-slate-600">
@@ -608,6 +678,101 @@ export function MapPage() {
                   </Marker>
                 );
               })}
+
+              {/* P2: Journey observed visits (solid navy) vs declared next checkpoint (dashed amber) */}
+              {showJourneyLayer &&
+                (() => {
+                  const cpCoordMap = new Map<string, [number, number]>(
+                    checkPosts.map((cp) => [cp.id, [cp.lat, cp.lng]])
+                  );
+                  const visibleJourneys =
+                    selectedJourneyId === 'all_active'
+                      ? journeys.filter(
+                          (j) =>
+                            j.status === 'ACTIVE' ||
+                            j.status === 'DISCREPANCY' ||
+                            j.status === 'OVERDUE' ||
+                            j.status === 'ARRIVED'
+                        )
+                      : journeys.filter((j) => j.id === selectedJourneyId);
+
+                  return visibleJourneys.map((journey) => {
+                    const effStatus = getEffectiveJourneyStatus(
+                      journey,
+                      Date.now(),
+                      journeyGraceMinutes
+                    );
+                    const obsSeq = getObservedCheckpostSequence(journey, journeyEvents);
+                    const obsCoords = obsSeq
+                      .map((id) => cpCoordMap.get(id))
+                      .filter((c): c is [number, number] => Boolean(c));
+
+                    const lastCoords = cpCoordMap.get(journey.lastSeenCheckpostId);
+                    const nextCoords = journey.expectedNextCheckpostId
+                      ? cpCoordMap.get(journey.expectedNextCheckpostId)
+                      : undefined;
+                    const showDeclaredLeg =
+                      Boolean(lastCoords && nextCoords) &&
+                      journey.lastSeenCheckpostId !== journey.expectedNextCheckpostId &&
+                      journey.status !== 'COMPLETED' &&
+                      journey.status !== 'CANCELLED';
+
+                    return (
+                      <Fragment key={`jrn-overlay-${journey.id}`}>
+                        {obsCoords.length >= 2 && (
+                          <Polyline
+                            positions={obsCoords}
+                            pathOptions={{
+                              color: '#1e3a6d',
+                              weight: 3.5,
+                              opacity: 0.82,
+                            }}
+                          >
+                            <Popup>
+                              <div className="text-xs space-y-1">
+                                <p className="font-bold text-navy-900">
+                                  Observed visits: {journey.displayVehicleNumber ?? journey.vehicleNumber}
+                                </p>
+                                <p>
+                                  Status: <strong>{JOURNEY_STATUS_META[effStatus].label}</strong>
+                                </p>
+                                <p className="text-[10px] text-slate-600">
+                                  Straight-line link between recorded checkpost visits — NOT live GPS tracking.
+                                </p>
+                              </div>
+                            </Popup>
+                          </Polyline>
+                        )}
+                        {showDeclaredLeg && lastCoords && nextCoords && (
+                          <Polyline
+                            positions={[lastCoords, nextCoords]}
+                            pathOptions={{
+                              color:
+                                effStatus === 'DISCREPANCY' || effStatus === 'OVERDUE'
+                                  ? '#d97706'
+                                  : '#274b8c',
+                              weight: 2.5,
+                              dashArray: '8 6',
+                              opacity: 0.85,
+                            }}
+                          >
+                            <Popup>
+                              <div className="text-xs space-y-1">
+                                <p className="font-bold text-amber-900">
+                                  Declared next checkpoint ({journey.displayVehicleNumber ?? journey.vehicleNumber})
+                                </p>
+                                <p>Destination: {journey.declaredDestination}</p>
+                                <p className="text-[10px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                                  Inferred line to declared checkpost — NOT actual vehicle location or GPS track.
+                                </p>
+                              </div>
+                            </Popup>
+                          </Polyline>
+                        )}
+                      </Fragment>
+                    );
+                  });
+                })()}
 
               {/* Linked incident markers offset around their parent check post */}
               {showIncidentPins &&
@@ -742,6 +907,14 @@ export function MapPage() {
             <span className="inline-flex items-center gap-1.5 font-medium">
               <span className="h-2.5 w-2.5 rounded-xs bg-slate-600" aria-hidden="true" />
               Closed incident (at CP)
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="inline-block w-4 border-t-2 border-navy-800" aria-hidden="true" />
+              Observed visits (not GPS)
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="inline-block w-4 border-t-2 border-dashed border-amber-600" aria-hidden="true" />
+              Declared next CP (not GPS)
             </span>
           </div>
         </Card>

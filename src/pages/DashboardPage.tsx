@@ -26,6 +26,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { JourneyMonitoringSection } from '../components/journey/JourneyMonitoringSection';
 import {
   Badge,
   Button,
@@ -996,6 +997,9 @@ export function DashboardPage() {
           )}
         </Card>
       </section>
+
+      {/* P0/P1: District-Wide Vehicle Journey Monitoring */}
+      <JourneyMonitoringSection />
 
       {/* Bottom Section: Check Post Overview Table (full-width for clean fit) + Live Activity Feed */}
       <div className="space-y-5">

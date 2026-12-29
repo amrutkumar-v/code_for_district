@@ -139,3 +139,97 @@ Replace the `localStorage` / `sessionStorage` helpers in `src/store.ts` while pr
 4. **External map tiles & OCR CDN assets**: OpenStreetMap tiles (`tile.openstreetmap.org`) and first-run Tesseract.js assets require internet access unless self-hosted.
 5. **Browser-print PDF**: `/reports` exports PDF via `window.print()` with scoped `@media print` CSS rather than a server-side PDF generator.
 6. **Global shared UI items (outside field-operations ownership)**: On `390×844` mobile, the top bar title in `src/components/layout/AppLayout.tsx` truncates sharply between the menu button and badges; `src/components/ui/Select.tsx` displays native browser `<select>` arrows alongside the custom chevron in some browsers.
+
+*(Note: Both global shared UI items above plus route-level lazy loading were resolved in the merged `command-centre` polish commit `941662b` on `feat/vehicle-journeys`.)*
+
+---
+
+## 7. P0 District-Wide Vehicle Journey Monitoring & Intelligence
+
+Added additively on branch `feat/vehicle-journeys` without modifying existing `Inspection`, `Incident`, `CheckPost`, or `User` contracts. All existing saved `localStorage` data loads cleanly (missing journey keys seed from `src/data/sampleJourneys.ts`).
+
+### 7.1 Shared Data Contracts (`src/types.ts`)
+
+- **`JourneyStatus`**: `'ACTIVE' | 'ARRIVED' | 'OVERDUE' | 'DISCREPANCY' | 'COMPLETED' | 'CANCELLED'`
+- **`JourneyEventType`**: `'JOURNEY_STARTED' | 'CHECKPOINT_ARRIVED' | 'ROUTE_DISCREPANCY' | 'JOURNEY_OVERDUE' | 'ROUTE_MODIFIED' | 'DISCREPANCY_ACKNOWLEDGED' | 'ALERT_REVIEWED' | 'JOURNEY_COMPLETED' | 'JOURNEY_CANCELLED'`
+- **`JourneyAlertType`**: `'ROUTE_DISCREPANCY' | 'OVERDUE_ARRIVAL'`
+- **`JourneyAlertStatus`**: `'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED'`
+- **`VehicleJourney`**: `{ id, vehicleNumber, displayVehicleNumber?, origin, declaredDestination, purposeOfTravel, originCheckpostId, expectedNextCheckpostId: string | null, expectedArrivalAt: string | null, estimatedDurationMinutes?, routeNotes?, passengerCount?, officerRemarks?, startedAt, lastSeenAt, lastSeenCheckpostId, status, createdBy, createdAt, updatedAt, closedAt: string | null, closureReason: string | null }`
+- **`JourneyEvent`** *(immutable append-only history)*: `{ id, journeyId, inspectionId: string | null, checkpostId, officerId, observedAt, eventType, previousExpectedCheckpostId: string | null, actualCheckpostId: string | null, previousDestination?, newDestination?, newExpectedCheckpostId?, explanation: string | null, createdAt }`
+- **`JourneyAlert`**: `{ id, journeyId, vehicleNumber, alertType, expectedCheckpostId: string | null, actualCheckpostId: string | null, expectedArrivalAt: string | null, observedAt, status, driverExplanation?, flaggedForSupervisoryReview?, reviewedBy: string | null, reviewedAt: string | null, resolutionNotes: string | null, createdAt }`
+- **`JourneyRealtimeEvent`**: `{ id, type, journeyId, vehicleNumber, alertId?, checkpostId?, occurredAt, summary }`
+
+> **Operational principle:** A route discrepancy or overdue arrival is **an observation requiring human verification, not proof of wrongdoing**. Missing checkpoint records do not establish a vehicle's actual location. No criminality scoring or detention recommendations are implemented.
+
+### 7.2 Proposed Backend API Operations
+
+1. **Create journey**: `POST /api/journeys` (or atomically via `POST /api/inspections` with optional `journeyAction`)
+   - Request:
+     ```json
+     {
+       "vehicleNumber": "KA-14-JR-5005",
+       "origin": "Shivamogga Bypass",
+       "declaredDestination": "Jog Falls Tourist Point",
+       "purposeOfTravel": "Inter-town passenger travel",
+       "originCheckpostId": "cp-1",
+       "expectedNextCheckpostId": "cp-3",
+       "expectedArrivalAt": "2026-12-29T12:00:00.000Z",
+       "estimatedDurationMinutes": 120,
+       "routeNotes": "Direct via NH-206",
+       "passengerCount": 3
+     }
+     ```
+   - Response (`201 Created`): `{ "journey": { ... }, "event": { "eventType": "JOURNEY_STARTED", ... } }`
+   - Conflict (`409 Conflict`): returned if an active journey already exists for normalized `vehicleNumber`.
+
+2. **Retrieve active journey by normalized vehicle number**: `GET /api/vehicles/:normalizedPlate/active-journey`
+   - Response (`200 OK`): `{ "activeJourney": { ... } | null, "events": [ ... ], "alerts": [ ... ], "previousInspection": { ... } | null, "unresolvedIncidents": [ ... ] }`
+
+3. **Retrieve journey details & immutable event history**: `GET /api/journeys/:id`
+   - Response (`200 OK`): `{ "journey": { ... }, "events": [ ... ], "alerts": [ ... ] }`
+
+4. **Record checkpoint arrival**: `POST /api/journeys/:id/arrivals`
+   - Headers: `Idempotency-Key`
+   - Request: `{ "inspectionId": "ins-...", "checkpostId": "cp-2", "observedAt": "...", "acknowledgeDiscrepancy": true, "driverExplanation": "Detour due to maintenance", "flagForSupervisoryReview": true }`
+   - Server compares `checkpostId` vs `expectedNextCheckpostId` in one DB transaction. If mismatched, inserts immutable `ROUTE_DISCREPANCY` event + `OPEN`/`ACKNOWLEDGED` `JourneyAlert` (+ optional `DISCREPANCY_ACKNOWLEDGED` event) and publishes `journey.discrepancy`. If matched, inserts `CHECKPOINT_ARRIVED` and publishes `journey.arrived`.
+
+5. **Modify declared journey**: `PATCH /api/journeys/:id/route`
+   - Request: `{ "checkpostId": "cp-1", "declaredDestination": "Thirthahalli Town", "expectedNextCheckpostId": "cp-6", "expectedArrivalAt": "...", "reason": "Highway maintenance detour" }`
+   - Server rejects empty `reason`, never overwrites prior `JourneyEvent` rows, appends `ROUTE_MODIFIED`, and publishes `journey.updated`.
+
+6. **Complete or cancel journey**: `POST /api/journeys/:id/complete` | `POST /api/journeys/:id/cancel`
+   - Request: `{ "checkpostId": "cp-5", "closureReason": "Arrived at destination normally" }`
+   - Appends `JOURNEY_COMPLETED` / `JOURNEY_CANCELLED`, sets `closedAt` & `closureReason`, publishes `journey.completed` / `journey.updated`.
+
+7. **Retrieve journey alerts**: `GET /api/journey-alerts?status=OPEN&alertType=ROUTE_DISCREPANCY&checkpostId=...`
+   - Returns `{ "alerts": [ ... ], "counts": { "open": 2, "acknowledged": 0, "resolved": 1 } }`.
+
+8. **Review & resolve alert**: `PATCH /api/journey-alerts/:id` (supervisor/admin only)
+   - Request: `{ "status": "RESOLVED", "resolutionNotes": "Verified delivery challan." }`
+   - Requires non-empty `resolutionNotes` when resolving; records `reviewedBy` & `reviewedAt` from session; appends `ALERT_REVIEWED`; publishes `journey.alert.reviewed`.
+
+9. **Retrieve journey monitoring statistics**: `GET /api/journeys/stats?from=...&to=...&graceMinutes=30`
+   - Response (`200 OK`): `{ "active": 5, "expectedArrivals": 4, "overdue": 1, "discrepancies": 1, "completed": 1, "openAlerts": 2 }`.
+
+### 7.3 Real-Time Event Contract
+
+Replace the browser-local `localStorage` `storage` event adapter (`attachCrossTabSync`) with WebSocket/SSE emitting:
+- `journey.created`
+- `journey.updated`
+- `journey.arrived`
+- `journey.overdue`
+- `journey.discrepancy`
+- `journey.alert.reviewed`
+- `journey.completed`
+
+> **Limitation:** Browser-local cross-tab synchronization demonstrates these events inside tabs sharing one browser profile only. It must **not** be treated as cross-device synchronization until connected and verified against the centralized backend WebSocket/SSE broker.
+
+### 7.4 Mandatory Server-Side Guarantees
+- Authentication & RBAC enforcement (restrict personal info & alert resolution to authorized roles).
+- Checkpost assignment enforcement for `role === 'officer'`.
+- Single DB transaction for inspection + linked incident + journey event/alert creation.
+- `Idempotency-Key` deduplication and unique partial index enforcing at most **one** active journey per normalized `vehicleNumber`.
+- Server-generated timestamps and immutable append-only `journey_events` audit history.
+- Scheduled background worker running overdue-arrival detection (configurable grace period, default `30` minutes) and publishing `journey.overdue`.
+- PII access audit logging and defined retention policy.
+- **No GPS tracking claimed**: Map polylines on `/map` strictly distinguish observed checkpoint sequences (solid navy) from declared next checkpoints (dashed amber) and never claim live vehicle GPS tracking.

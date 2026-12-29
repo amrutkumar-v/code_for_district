@@ -181,3 +181,120 @@ export const INCIDENT_STATUSES: { value: IncidentStatus; label: string }[] = [
   { value: 'investigating', label: 'Investigating' },
   { value: 'closed', label: 'Closed' },
 ];
+
+// ---------------------------------------------------------------------------
+// Vehicle Journey Monitoring & Intelligence Contracts (additive; P0)
+// ---------------------------------------------------------------------------
+export type JourneyStatus =
+  | 'ACTIVE'
+  | 'ARRIVED'
+  | 'OVERDUE'
+  | 'DISCREPANCY'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type JourneyEventType =
+  | 'JOURNEY_STARTED'
+  | 'CHECKPOINT_ARRIVED'
+  | 'ROUTE_DISCREPANCY'
+  | 'JOURNEY_OVERDUE'
+  | 'ROUTE_MODIFIED'
+  | 'DISCREPANCY_ACKNOWLEDGED'
+  | 'ALERT_REVIEWED'
+  | 'JOURNEY_COMPLETED'
+  | 'JOURNEY_CANCELLED';
+
+export type JourneyAlertType = 'ROUTE_DISCREPANCY' | 'OVERDUE_ARRIVAL';
+
+export type JourneyAlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+
+export type JourneyRealtimeEventType =
+  | 'journey.created'
+  | 'journey.updated'
+  | 'journey.arrived'
+  | 'journey.overdue'
+  | 'journey.discrepancy'
+  | 'journey.alert.reviewed'
+  | 'journey.completed';
+
+export interface VehicleJourney {
+  id: string;
+  vehicleNumber: string;
+  displayVehicleNumber?: string;
+  origin: string;
+  declaredDestination: string;
+  purposeOfTravel: string;
+  originCheckpostId: string;
+  expectedNextCheckpostId: string | null;
+  expectedArrivalAt: string | null;
+  estimatedDurationMinutes?: number;
+  routeNotes?: string;
+  passengerCount?: number;
+  officerRemarks?: string;
+  startedAt: string;
+  lastSeenAt: string;
+  lastSeenCheckpostId: string;
+  status: JourneyStatus;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+  closureReason: string | null;
+}
+
+export interface JourneyEvent {
+  id: string;
+  journeyId: string;
+  inspectionId: string | null;
+  checkpostId: string;
+  officerId: string;
+  observedAt: string;
+  eventType: JourneyEventType;
+  previousExpectedCheckpostId: string | null;
+  actualCheckpostId: string | null;
+  previousDestination?: string | null;
+  newDestination?: string | null;
+  newExpectedCheckpostId?: string | null;
+  explanation: string | null;
+  createdAt: string;
+}
+
+export interface JourneyAlert {
+  id: string;
+  journeyId: string;
+  vehicleNumber: string;
+  alertType: JourneyAlertType;
+  expectedCheckpostId: string | null;
+  actualCheckpostId: string | null;
+  expectedArrivalAt: string | null;
+  observedAt: string;
+  status: JourneyAlertStatus;
+  driverExplanation?: string | null;
+  flaggedForSupervisoryReview?: boolean;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  resolutionNotes: string | null;
+  createdAt: string;
+}
+
+export interface JourneyRealtimeEvent {
+  id: string;
+  type: JourneyRealtimeEventType;
+  journeyId: string;
+  vehicleNumber: string;
+  alertId?: string;
+  checkpostId?: string;
+  occurredAt: string;
+  summary: string;
+}
+
+export const JOURNEY_STATUSES: JourneyStatus[] = [
+  'ACTIVE',
+  'ARRIVED',
+  'OVERDUE',
+  'DISCREPANCY',
+  'COMPLETED',
+  'CANCELLED',
+];
+
+export const DEFAULT_OVERDUE_GRACE_MINUTES = 30;
