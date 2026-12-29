@@ -328,13 +328,6 @@ export function HistoryPage() {
               : t('history.subtitleOfficerUnassigned')
             : t('history.subtitleAll')
         }
-        badge={
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="neutral" dot={false}>
-              {t('common.fictionalNotice')}
-            </Badge>
-          </div>
-        }
         actions={
           <Link to="/inspect">
             <Button size="sm" className="min-h-[44px] sm:min-h-[38px]">

@@ -116,7 +116,7 @@ export const valhallaAdapter: RoutingProviderAdapter = {
   label: 'Valhalla (Not Configured)',
   async fetchEstimate() {
     throw new Error(
-      'Valhalla routing endpoint is not configured in this frontend prototype.'
+      'Valhalla routing endpoint is not configured.'
     );
   },
 };
@@ -127,7 +127,7 @@ export const authorizedProviderAdapter: RoutingProviderAdapter = {
   label: 'Authorized Backend Routing Proxy (Not Configured)',
   async fetchEstimate() {
     throw new Error(
-      'Authorized routing backend proxy is not connected in this frontend prototype.'
+      'Authorized routing backend proxy is not connected.'
     );
   },
 };
@@ -261,7 +261,7 @@ export async function resolveRouteEstimate(options: {
             status: 'fictional_fallback',
             isStale: false,
             shouldPersistToCache: false,
-            message: `${errMsg} Falling back to fictional demo matrix estimate (not live road measurement).`,
+            message: `${errMsg} Falling back to local matrix estimate (not live road measurement).`,
           };
         }
         return {
@@ -296,7 +296,7 @@ export async function resolveRouteEstimate(options: {
       shouldPersistToCache: false,
       message:
         existing.source === 'fictional_demo'
-          ? 'Using fictional demo route estimate (offline/local matrix).'
+          ? 'Using local fallback route estimate (offline matrix).'
           : stale
             ? 'Using stale cached estimate.'
             : 'Using local stored estimate.',

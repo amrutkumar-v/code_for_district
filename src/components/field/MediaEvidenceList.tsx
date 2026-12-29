@@ -132,7 +132,7 @@ export function MediaEvidenceList({
               type="button"
               onClick={() =>
                 setPreview({
-                  title: `Attachment ${idx + 1} (Simulated)`,
+                  title: `Attachment ${idx + 1}`,
                   url,
                 })
               }
@@ -145,7 +145,7 @@ export function MediaEvidenceList({
               />
               {!compact && (
                 <div className="px-2.5 py-1.5 bg-white text-[11px] font-medium text-slate-700">
-                  Simulated sample image #{idx + 1}
+                  Attachment #{idx + 1}
                 </div>
               )}
             </button>

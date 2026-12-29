@@ -44,7 +44,7 @@ const ROLE_META: Record<
   },
   admin: {
     badgeVariant: 'amber',
-    description: 'Manage user roles, check posts, and demo settings',
+    description: 'Manage user roles, check posts, and system settings',
     icon: Settings,
   },
 };
@@ -103,7 +103,7 @@ export function LoginPage() {
   const signInAs = (userId: string) => {
     const loggedIn = login(userId);
     if (!loggedIn) {
-      setError('Unable to sign in with the selected account. Please pick a valid demo user.');
+      setError('Unable to sign in with the selected account. Please pick a valid account.');
       return;
     }
     setError('');
@@ -155,7 +155,7 @@ export function LoginPage() {
   const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!selectedUserId) {
-      setError('Please select a demo account before signing in.');
+      setError('Please select an account before signing in.');
       return;
     }
     signInAs(selectedUserId);
@@ -165,7 +165,7 @@ export function LoginPage() {
     try {
       resetDemoData();
       setError('');
-      setResetMessage('Fictional demo records were restored.');
+      setResetMessage('Sample records were restored.');
       window.setTimeout(() => setResetMessage(''), 4000);
     } catch (err) {
       setError(
@@ -228,15 +228,7 @@ export function LoginPage() {
 
       <main className="flex flex-1 flex-col justify-center px-4 py-6 sm:px-8 lg:px-12 lg:py-10">
         <div className="mx-auto w-full max-w-md space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant={backendMode ? 'active' : 'amber'}>
-                {backendMode ? t('common.backendBadge') : t('common.demoBadge')}
-              </Badge>
-              <Badge variant="neutral" dot={false}>
-                {backendMode ? t('common.noFallback') : t('common.fictionalNotice')}
-              </Badge>
-            </div>
+          <div className="flex items-center justify-end">
             <div
               role="group"
               aria-label={t('app.lang.switch')}

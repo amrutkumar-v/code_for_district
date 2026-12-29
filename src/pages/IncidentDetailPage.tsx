@@ -156,7 +156,7 @@ export function IncidentDetailPage() {
               </code>
             </p>
             <p className="text-xs text-slate-600">
-              It may have been removed after resetting demo data or the link may be incorrect.
+              It may have been removed or the link may be incorrect.
             </p>
             <Link to={backPath} className="inline-block pt-1">
               <Button variant="secondary" size="sm">

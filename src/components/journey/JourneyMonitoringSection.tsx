@@ -32,6 +32,7 @@ import {
   ROUTE_SOURCE_META,
   formatDeviationText,
 } from '../../lib/travelTimeEngine';
+import { isBackendMode } from '../../config/env';
 import { normalizeVehicleNo, useAppStore } from '../../store';
 import {
   JOURNEY_STATUSES,
@@ -317,11 +318,10 @@ export function JourneyMonitoringSection() {
             <h2 className="font-display text-xl font-bold text-navy-900">
               Vehicle journey monitoring
             </h2>
-            <Badge variant="amber">Demo sync</Badge>
           </div>
           <p className="text-xs text-slate-600 mt-1">
-            Cross-checkpost journey correlation, expected arrivals, overdue observations, and route discrepancies.{' '}
-            <strong>Browser-local cross-tab demo sync only</strong> (WebSocket/SSE backend pending).
+            Cross-checkpost journey correlation, expected arrivals, overdue observations, and route discrepancies.
+            {!isBackendMode() && ' Synchronizes across tabs in this browser profile.'}
           </p>
         </div>
 
@@ -640,7 +640,11 @@ export function JourneyMonitoringSection() {
 
         <Card
           title="Live Journey Event Stream"
-          subtitle="Emits journey.* events across tabs in this browser (demo sync)"
+          subtitle={
+            isBackendMode()
+              ? 'Recent journey.* events from the real-time stream'
+              : 'Emits journey.* events across open tabs in this browser'
+          }
           padding="none"
         >
           {recentRealtimeEvents.length === 0 ? (

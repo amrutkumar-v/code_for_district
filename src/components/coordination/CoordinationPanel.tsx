@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Badge, Button, Card, Input, Select, type BadgeVariant } from '../ui';
 import { formatDateTime } from '../command/commandUtils';
+import { isBackendMode } from '../../config/env';
 import { useI18n } from '../../i18n';
 import { useAppStore } from '../../store';
 import type {
@@ -197,13 +198,12 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
       }
     >
       <div className="space-y-4">
-        <div
-          role="note"
-          className="flex items-start gap-2 rounded-lg border border-navy-100 bg-navy-50/70 px-3 py-2 text-xs text-navy-900"
-        >
-          <Radio className="h-4 w-4 shrink-0 text-navy-700 mt-0.5" aria-hidden="true" />
-          <p>{t('coord.demoNotice')}</p>
-        </div>
+        {!isBackendMode() && (
+          <p role="note" className="flex items-start gap-2 text-xs text-slate-600">
+            <Radio className="h-4 w-4 shrink-0 text-navy-700 mt-0.5" aria-hidden="true" />
+            <span>{t('coord.demoNotice')}</span>
+          </p>
+        )}
 
         {/* Checkpost operational status strip (hidden in compact/incident view) */}
         {!incidentId && !compact && (

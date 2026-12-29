@@ -331,7 +331,7 @@ export function CheckPostOverviewMap({
                 <p className="font-medium">
                   Status: {post.status === 'active' ? 'Active' : 'Inactive'}
                   {post.verificationStatus === 'demo_placeholder'
-                    ? ' (Demo placeholder)'
+                    ? ' (Unverified location)'
                     : post.verificationStatus === 'verified_official'
                       ? ' (Official verified)'
                       : ''}

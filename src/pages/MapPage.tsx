@@ -147,7 +147,7 @@ const VERIFICATION_META: Record<
   { label: string; variant: 'cleared' | 'amber' | 'neutral' }
 > = {
   verified_official: { label: 'Official verified', variant: 'cleared' },
-  demo_placeholder: { label: 'Demo placeholder', variant: 'amber' },
+  demo_placeholder: { label: 'Unverified location', variant: 'amber' },
   unverified: { label: 'Unverified coords', variant: 'neutral' },
 };
 
@@ -196,7 +196,7 @@ function createCheckPostIcon(
     <div style="display:inline-flex;align-items:center;gap:5px;background:#ffffff;border:2px solid ${borderColor};border-radius:9999px;padding:2.5px 8px 2.5px 5px;box-shadow:${ring};white-space:nowrap;font-family:'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;">
       <span style="width:9px;height:9px;border-radius:9999px;background:${dotBg};flex-shrink:0;display:inline-block;"></span>
       <span class="cp-detail" style="font-size:10.5px;font-weight:700;color:#0f1f3d;line-height:1;">${escapeHtml(labelText)}</span>
-      ${isDemo ? '<span class="cp-detail" style="font-size:8.5px;font-weight:700;color:#92400e;background:#fef3c7;padding:1px 4px;border-radius:9999px;line-height:1.1;">DEMO</span>' : ''}
+      ${isDemo ? '<span class="cp-detail" style="font-size:8.5px;font-weight:600;color:#92400e;background:#fef3c7;padding:1px 4px;border-radius:9999px;line-height:1.1;">Unverified</span>' : ''}
       ${showInspectionBadge ? `<span style="font-size:9px;font-weight:700;color:#1e3a6d;background:#dce6f5;padding:1px 4px;border-radius:9999px;line-height:1.1;">${item.totalInspections}</span>` : ''}
       ${showDiscrepancyBadge && discCount > 0 ? `<span style="font-size:9px;font-weight:700;color:#92400e;background:#fef3c7;border:1px solid #f59e0b;padding:1px 4px;border-radius:9999px;line-height:1.1;">${discCount}!</span>` : ''}
       ${incCount > 0 ? `<span style="font-size:9px;font-weight:700;color:#991b1b;background:#fee2e2;border:1px solid #fca5a5;padding:1px 4px;border-radius:9999px;line-height:1.1;">${incCount} inc</span>` : ''}
@@ -850,7 +850,6 @@ export function MapPage() {
         subtitle={t('map.subtitle')}
         badge={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="amber">Demo checkposts • Real geography</Badge>
             <Badge variant={effectiveVectorMode ? 'amber' : 'active'}>
               {effectiveVectorMode ? 'Offline Vector Mode' : 'OSM + Vector Overlay'}
             </Badge>
@@ -2088,7 +2087,7 @@ export function MapPage() {
                                 setDraftVerification(e.target.value as CheckPostVerificationStatus)
                               }
                               options={[
-                                { value: 'demo_placeholder', label: 'Demo placeholder' },
+                                { value: 'demo_placeholder', label: 'Unverified location' },
                                 { value: 'verified_official', label: 'Official verified' },
                                 { value: 'unverified', label: 'Unverified' },
                               ]}
@@ -2206,9 +2205,9 @@ export function MapPage() {
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-navy-700" aria-hidden="true" />
         <span>
           District and taluk boundaries, roads, rivers and towns are <strong>OpenStreetMap data</strong> (WGS84,
-          rel/2020649, © OSM contributors, ODbL 1.0, cached locally). Check post pins labelled <strong>DEMO</strong>{' '}
-          sit on real roads for demonstration and are <strong>not</strong> official police installations. Solid lines
-          connect recorded check post visits; dashed lines are declared or estimated routes,{' '}
+          rel/2020649, © OSM contributors, ODbL 1.0, cached locally). Check post pins labelled{' '}
+          <strong>Unverified</strong> are placed on road coordinates pending official installation verification.
+          Solid lines connect recorded check post visits; dashed lines are declared or estimated routes,{' '}
           <strong>never</strong> live GPS tracking.
         </span>
       </p>

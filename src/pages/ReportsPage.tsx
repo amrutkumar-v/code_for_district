@@ -681,7 +681,7 @@ export function ReportsPage() {
       'ecpms-consolidated-report.csv',
       ['Section', 'Metric / Category', 'Value', 'Notes'],
       [
-        ['Metadata', 'Generated At', new Date().toISOString(), isBackendMode() ? 'Backend' : 'DEMO fictional data'],
+        ['Metadata', 'Generated At', new Date().toISOString(), isBackendMode() ? 'Backend' : 'Local sample data'],
         ['Metadata', 'Date Range', `${effectiveFrom || 'Any'} to ${effectiveTo || 'Any'}`, ''],
         ['Metadata', 'Police Station', stationFilter, ''],
         ['Metadata', 'Check Post', checkPostFilter, ''],
@@ -1291,7 +1291,7 @@ export function ReportsPage() {
               { key: 'action', header: 'Action', render: (a) => <span className="font-mono text-[11px] font-semibold text-navy-900">{a.action}</span> },
               { key: 'summary', header: 'Summary', render: (a) => <p className="text-xs text-slate-800 whitespace-normal break-words print-full-text">{a.summary}</p> },
               { key: 'reason', header: 'Reason / Note', render: (a) => <p className="text-xs text-slate-600 whitespace-normal break-words print-full-text">{a.reason ?? '—'}</p> },
-              { key: 'src', header: 'Source', render: (a) => <Badge variant={a.source === 'server_authoritative' ? 'cleared' : 'amber'} dot={false}>{a.source}</Badge> },
+              { key: 'src', header: 'Source', render: (a) => <Badge variant={a.source === 'server_authoritative' ? 'cleared' : 'neutral'} dot={false}>{a.source === 'server_authoritative' ? 'Server' : 'Local'}</Badge> },
             ]}
             data={filteredAuditLogs}
             keyExtractor={(a) => a.id}

@@ -86,7 +86,7 @@ const VERIFICATION_BADGE_META: Record<
   { label: string; variant: 'cleared' | 'amber' | 'neutral' }
 > = {
   verified_official: { label: 'Official verified', variant: 'cleared' },
-  demo_placeholder: { label: 'Demo placeholder', variant: 'amber' },
+  demo_placeholder: { label: 'Unverified location', variant: 'amber' },
   unverified: { label: 'Unverified coords', variant: 'neutral' },
 };
 

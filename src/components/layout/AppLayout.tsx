@@ -155,8 +155,7 @@ export function AppLayout() {
   const modeLabel =
     dataMode === 'backend'
       ? t('app.mode.backend', { status: connectionStatus })
-      : t('app.mode.demo');
-  const modeShort = dataMode === 'backend' ? t('app.mode.backendShort') : t('app.mode.demoShort');
+      : t('app.mode.demoFooter');
 
   const primaryItems = [...allowedItems]
     .sort((a, b) => MOBILE_PRIORITY.indexOf(a.path) - MOBILE_PRIORITY.indexOf(b.path))
@@ -421,20 +420,15 @@ export function AppLayout() {
               )}
             </div>
 
-            <Badge
-              variant={dataMode === 'backend' ? 'active' : 'amber'}
-              aria-label={modeLabel}
-              className="hidden sm:inline-flex"
-            >
-              <span>{modeLabel}</span>
-            </Badge>
-            <Badge
-              variant={dataMode === 'backend' ? 'active' : 'amber'}
-              aria-label={modeLabel}
-              className="sm:hidden"
-            >
-              <span>{modeShort}</span>
-            </Badge>
+            {dataMode === 'backend' && connectionStatus !== 'connected' && (
+              <Badge
+                variant="amber"
+                aria-label={modeLabel}
+                className="hidden sm:inline-flex"
+              >
+                <span>{modeLabel}</span>
+              </Badge>
+            )}
 
             <div className="hidden border-l border-slate-200 pl-3 text-right md:block">
               <p className="text-sm font-semibold leading-tight text-navy-900">{currentUser.name}</p>
@@ -467,10 +461,18 @@ export function AppLayout() {
           </div>
         )}
 
-        <main className="min-w-0 flex-1 p-3 pb-24 sm:p-6 sm:pb-24 lg:p-6 xl:px-8 print:p-0">
-          <div className="mx-auto max-w-[1400px] print:max-w-none">
+        <main className="min-w-0 flex-1 p-3 pb-24 sm:p-6 sm:pb-24 lg:p-6 lg:pb-6 xl:px-8 print:p-0 flex flex-col">
+          <div className="mx-auto w-full max-w-[1400px] flex-1 print:max-w-none">
             <Outlet />
           </div>
+          {dataMode === 'demo' && (
+            <footer
+              aria-label={t('app.mode.demoFooter')}
+              className="mx-auto mt-8 w-full max-w-[1400px] border-t border-slate-200 pt-3 text-center text-[11px] text-slate-500 print:hidden"
+            >
+              {t('app.mode.demoFooter')}
+            </footer>
+          )}
         </main>
 
         <nav

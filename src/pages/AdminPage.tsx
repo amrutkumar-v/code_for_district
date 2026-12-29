@@ -19,6 +19,7 @@ import {
   Table,
   type BadgeVariant,
   type TableColumn, StatStrip } from '../components/ui';
+import { isBackendMode } from '../config/env';
 import { ROLE_LABELS } from '../config/routes';
 import { useI18n } from '../i18n';
 import { useAppStore } from '../store';
@@ -38,6 +39,7 @@ interface PendingChange {
 
 export function AdminPage() {
   const { t, roleLabel } = useI18n();
+  const backendMode = isBackendMode();
   const currentUser = useAppStore((s) => s.currentUser);
   const users = useAppStore((s) => s.users);
   const checkPosts = useAppStore((s) => s.checkPosts);
@@ -112,7 +114,7 @@ export function AdminPage() {
     if (user.id === currentUser?.id && user.role === 'admin') {
       return {
         locked: true,
-        reason: 'Self-demotion is blocked in this demo UI to preserve admin access.',
+        reason: 'Self-demotion is blocked to preserve admin access.',
       };
     }
     if (user.role === 'admin' && stats.admins <= 1) {
@@ -206,7 +208,7 @@ export function AdminPage() {
     setResetModalOpen(false);
     setFeedback({
       kind: 'success',
-      text: 'Demo data (users, check posts, inspections, incidents) reset in localStorage. Device-local IndexedDB media files were kept.',
+      text: 'Sample records (users, check posts, inspections, incidents) were restored in localStorage. Device-local IndexedDB media files were kept.',
     });
     window.setTimeout(() => setFeedback(null), 6000);
   };
@@ -298,23 +300,26 @@ export function AdminPage() {
         title={t('admin.title')}
         subtitle={t('admin.subtitle')}
         actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            className="min-h-[44px] sm:min-h-[38px]"
-            leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-            onClick={() => setResetModalOpen(true)}
-          >
-            {t('admin.resetDemo')}
-          </Button>
+          !backendMode ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-[44px] sm:min-h-[38px]"
+              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+              onClick={() => setResetModalOpen(true)}
+            >
+              {t('admin.resetDemo')}
+            </Button>
+          ) : undefined
         }
       />
 
-      {/* Demo authentication & admin notice */}
-      <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-        <ShieldCheck className="h-5 w-5 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
-        <p>{t('admin.demoWarning')}</p>
-      </div>
+      {!backendMode && (
+        <p className="flex items-start gap-2 text-xs text-slate-600">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-slate-500 mt-0.5" aria-hidden="true" />
+          <span>{t('admin.demoWarning')}</span>
+        </p>
+      )}
 
       {feedback && (
         <div
@@ -612,9 +617,9 @@ export function AdminPage() {
 
       {/* Reset Demo Data Confirmation Modal */}
       <Modal
-        open={resetModalOpen}
+        open={resetModalOpen && !backendMode}
         onClose={() => setResetModalOpen(false)}
-        title="Reset All Demo Data?"
+        title="Reset Sample Data?"
         size="sm"
         footer={
           <>

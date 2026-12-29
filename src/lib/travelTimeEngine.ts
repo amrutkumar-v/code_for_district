@@ -56,7 +56,7 @@ export const ROUTE_SOURCE_META: Record<
   authorized_provider: { label: 'Authorized routing API', variant: 'active' },
   cached_road: { label: 'Cached road estimate', variant: 'navy' },
   admin_configured: { label: 'Admin-configured', variant: 'navy' },
-  fictional_demo: { label: 'Fictional demo estimate', variant: 'amber' },
+  fictional_demo: { label: 'Local fallback estimate', variant: 'amber' },
   manual_duration: { label: 'Manual officer duration', variant: 'neutral' },
   unavailable: { label: 'Estimate unavailable', variant: 'neutral' },
 };

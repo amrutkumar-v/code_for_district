@@ -650,8 +650,8 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
             <h3 className="text-xs font-semibold text-slate-600">
               Inspection Attachment Previews ({legacyPhotos.length})
             </h3>
-            <Badge variant="amber" dot={false}>
-              Simulated sample attachment
+            <Badge variant="neutral" dot={false}>
+              Inline attachment
             </Badge>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -662,7 +662,7 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
                 onClick={() =>
                   setPreviewModal({
                     title: `Inspection Attachment ${idx + 1}`,
-                    subtitle: 'Simulated sample attachment stored inline with the inspection record',
+                    subtitle: 'Inline image attachment stored with the inspection record',
                     url: src,
                     mimeType: 'image/svg+xml',
                   })
@@ -671,7 +671,7 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
               >
                 <img
                   src={src}
-                  alt={`Simulated inspection attachment ${idx + 1}`}
+                  alt={`Inspection attachment ${idx + 1}`}
                   className="aspect-video w-full object-cover transition-opacity group-hover:opacity-90"
                 />
                 <div className="bg-white px-3 py-2 text-xs font-medium text-slate-800 border-t border-slate-200">
