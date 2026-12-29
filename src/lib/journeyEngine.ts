@@ -193,6 +193,19 @@ export function evaluateArrivalOutcome(
     };
   }
 
+  // Vehicle re-inspected or modified at the same checkpoint it has not departed from yet
+  // is NOT a route discrepancy.
+  if (journey.lastSeenCheckpostId === actualCheckpostId) {
+    return {
+      kind: 'unscheduled_checkpoint',
+      isOverdue: false,
+      expectedCheckpostId: null,
+      actualCheckpostId,
+      explanation:
+        'Vehicle is still at its last recorded checkpost. Continue monitoring or choose Update Journey to modify the declared route (original declaration is preserved).',
+    };
+  }
+
   if (journey.expectedNextCheckpostId === actualCheckpostId) {
     return {
       kind: 'expected_arrival',

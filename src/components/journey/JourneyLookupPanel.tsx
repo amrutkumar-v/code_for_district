@@ -598,6 +598,13 @@ export function JourneyLookupPanel({
             </div>
           )}
 
+          {/* Same-checkpost / local-destination informational banner */}
+          {arrivalEval?.kind === 'unscheduled_checkpoint' && (
+            <div className="rounded-lg border border-navy-200 bg-white px-3.5 py-2.5 text-xs text-navy-900">
+              {arrivalEval.explanation}
+            </div>
+          )}
+
           {/* Unexpected checkpoint with missing timing estimate note */}
           {arrivalEval?.kind === 'discrepancy' &&
             travelTimePreview &&
