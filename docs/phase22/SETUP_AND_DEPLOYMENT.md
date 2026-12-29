@@ -55,7 +55,7 @@ The offline queue keeps operational data in the browser and is off by default. I
 
 ## Deployment (not performed)
 
-`Dockerfile` builds one image with the API and web app. `docker-compose.yml` adds PostGIS and a one-shot migration and publishes the app on loopback for an HTTPS proxy. **The image has not been built**: its base images were not on the development machine. The compose file passes `docker compose config`, and the files the image copies were installed with production dependencies and started outside Docker.
+`Dockerfile` builds one image with the API and web app. `docker-compose.yml` adds PostGIS and a one-shot migration and publishes the app on loopback for an HTTPS proxy. It was built and run on the development laptop (see the verification report); it has not been run on a hosting provider or behind HTTPS. Set `ECP_IMAGE_TAG` per release so the previous image is still there to roll back to.
 
 With compose, put `ECP_DB_ADMIN_PASSWORD`, `ECP_ENGINE_PASSWORD`, `ECP_READER_PASSWORD`, `ECP_MFA_KEY` and `ECP_URL_SECRET` in an untracked `.env` (letters and digits only for the three passwords, since they are placed in URLs), then:
 
@@ -87,8 +87,38 @@ docker compose cp db:/tmp/ecp.dump ./ecp.dump
 docker compose cp app:/data/evidence ./evidence-backup
 ```
 
-These compose commands have not been run; the dump-and-restore method was checked on the local sample database (`server/scripts/backup-restore-check.sh`).
+Take a backup before every upgrade. Migrations only move forward, so to roll back, restore the pre-upgrade backup into a new, empty stack and start the previous image. Stop the old stack first (`docker compose stop`), keep `ECP_MFA_KEY` and `ECP_URL_SECRET` unchanged, and use a new project name so the old volumes stay untouched:
 
-Take a backup before every upgrade. Migrations only move forward, so to roll back: stop the app, restore the pre-upgrade dump into an empty database, and start the previous image.
+```powershell
+docker compose -p ecp-restore up -d db
+```
+
+Wait until `docker compose -p ecp-restore ps` shows the database healthy. The two roles must exist before the restore, because the dump does not contain them:
+
+```powershell
+docker compose -p ecp-restore exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "create role ecp_engine login" -c "create role ecp_reader login" -c "drop database ecp" -c "create database ecp template template0"
+```
+
+```powershell
+docker compose -p ecp-restore cp ./ecp.dump db:/tmp/ecp.dump
+```
+
+```powershell
+docker compose -p ecp-restore exec -T db pg_restore -U postgres -d ecp --exit-on-error /tmp/ecp.dump
+```
+
+```powershell
+docker compose -p ecp-restore create app
+```
+
+```powershell
+docker compose -p ecp-restore cp ./evidence-backup/. app:/data/evidence
+```
+
+```powershell
+docker compose -p ecp-restore up -d
+```
+
+The `drop database` above acts on the new stack's empty database. These steps were run with synthetic data; the account, its authenticator, a check post and an evidence file came back.
 
 Written authorisation is needed before real police or election data is entered.

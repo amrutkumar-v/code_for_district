@@ -21,6 +21,7 @@ services:
       retries: 30
 
   migrate:
+    image: ecp-shivamogga:${ECP_IMAGE_TAG:-local}
     build: .
     command: ['node', 'server/scripts/migrate.mjs']
     environment:
@@ -31,6 +32,7 @@ services:
         condition: service_healthy
 
   app:
+    image: ecp-shivamogga:${ECP_IMAGE_TAG:-local}
     build: .
     restart: unless-stopped
     environment:
