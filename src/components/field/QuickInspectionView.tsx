@@ -641,7 +641,7 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
                     Enquiry required above
                   </span>
                 ) : (
-                  <span className="text-slate-600">None</span>
+                  <span className="text-slate-600">{t('quick.noneSelected')}</span>
                 )}
               </dd>
             </div>
@@ -666,7 +666,7 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
               }`}
             >
               <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-              All clear
+              {t('quick.allClear')}
             </button>
             <button
               type="button"
@@ -679,7 +679,7 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
               }`}
             >
               <ShieldAlert className="h-5 w-5" aria-hidden="true" />
-              Problem found
+              {t('quick.problemFound')}
             </button>
           </div>
           {props.formErrors.decision && (
@@ -740,7 +740,7 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
 
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
             <Button type="button" variant="secondary" onClick={props.onReset} disabled={props.activeUploadInProgress || props.isSubmitting}>
-              Reset
+              {t('quick.reset')}
             </Button>
             <Button
               type="submit"
@@ -750,7 +750,7 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
               leftIcon={<ClipboardCheck className="h-5 w-5" />}
             >
               {props.isSubmitting
-                ? 'Submitting...'
+                ? t('sync.state.saving')
                 : props.activeUploadInProgress
                   ? 'Saving media...'
                   : t('quick.submitBtn')}

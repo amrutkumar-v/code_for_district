@@ -13,6 +13,12 @@ export interface FrontendEnvConfig {
   requireDriverInQuickMode: boolean;
   /** Phase 19 policy toggle: when true, marking a document "Not required" requires a reason. */
   requireNotRequiredDocReason: boolean;
+  /** Phase 21 device-security gate: keeps sensitive backend offline queueing DISABLED by default. */
+  allowOfflineBackendQueue: boolean;
+  /** Phase 21 roster policy gate: blocks incomplete weekly roster publication unless explicitly enabled. */
+  allowRosterExceptions: boolean;
+  /** Phase 21 auth UI toggle: enables MFA challenge interface when backend returns mfaRequired=true. */
+  enableMfaUi: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -75,6 +81,18 @@ export function getEnvConfig(): FrontendEnvConfig {
     trimEnv(import.meta.env?.VITE_REQUIRE_DOC_NOT_REQUIRED_REASON),
     false
   );
+  const allowOfflineBackendQueue = parseBooleanFlag(
+    trimEnv(import.meta.env?.VITE_ALLOW_OFFLINE_BACKEND_QUEUE),
+    false
+  );
+  const allowRosterExceptions = parseBooleanFlag(
+    trimEnv(import.meta.env?.VITE_ALLOW_ROSTER_EXCEPTIONS),
+    false
+  );
+  const enableMfaUi = parseBooleanFlag(
+    trimEnv(import.meta.env?.VITE_ENABLE_MFA_UI),
+    true
+  );
 
   return {
     dataMode,
@@ -85,6 +103,9 @@ export function getEnvConfig(): FrontendEnvConfig {
     enableRelevantDocChecks,
     requireDriverInQuickMode,
     requireNotRequiredDocReason,
+    allowOfflineBackendQueue,
+    allowRosterExceptions,
+    enableMfaUi,
   };
 }
 

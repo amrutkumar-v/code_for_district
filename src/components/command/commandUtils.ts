@@ -127,6 +127,52 @@ export function shortPostLabel(post: CheckPost): string {
 
 export type DateRangePreset = 'all' | 'today' | '7d' | '30d' | 'custom';
 
+export const OPERATIONAL_TIME_ZONE = 'Asia/Kolkata';
+
+const KOLKATA_DATE_PARTS = new Intl.DateTimeFormat('en-CA', {
+  timeZone: OPERATIONAL_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const KOLKATA_DATE_TIME_FMT = new Intl.DateTimeFormat('en-IN', {
+  timeZone: OPERATIONAL_TIME_ZONE,
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+/** Formats an ISO timestamp or Date as canonical YYYY-MM-DD in Asia/Kolkata (IST). */
+export function formatKolkataDateIso(value: string | Date): string {
+  const dt = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(dt.getTime())) return '';
+  return KOLKATA_DATE_PARTS.format(dt);
+}
+
+/** Formats an ISO timestamp in explicit Asia/Kolkata (IST) operational reporting time. */
+export function formatKolkataDateTime(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso || '—';
+  return `${KOLKATA_DATE_TIME_FMT.format(dt)} IST`;
+}
+
+/** Evaluates inclusive YYYY-MM-DD date filtering strictly in Asia/Kolkata operational time. */
+export function isWithinKolkataDateRange(
+  iso: string,
+  fromDate: string,
+  toDate: string
+): boolean {
+  const dayIso = formatKolkataDateIso(iso);
+  if (!dayIso) return false;
+  if (fromDate && dayIso < fromDate) return false;
+  if (toDate && dayIso > toDate) return false;
+  return true;
+}
+
 export function isWithinDateRange(
   iso: string,
   fromDate: string,

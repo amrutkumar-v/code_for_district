@@ -66,6 +66,52 @@ export interface BackendCredentials {
   password: string;
 }
 
+export interface MfaChallengeResponse {
+  mfaRequired: true;
+  challengeId: string;
+  method?: 'totp' | 'webauthn';
+  message?: string;
+}
+
+export interface MfaVerifyRequest {
+  challengeId: string;
+  code: string;
+}
+
+export type LoginResult = User | MfaChallengeResponse;
+
+export function isMfaChallenge(value: LoginResult): value is MfaChallengeResponse {
+  return Boolean(value && typeof value === 'object' && 'mfaRequired' in value && value.mfaRequired === true);
+}
+
+/**
+ * Removes sensitive browser-persisted operational/draft/session keys on logout
+ * or expiry in BACKEND mode, preserving only non-sensitive UI language preference.
+ */
+export function clearSensitiveBrowserStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // ignore restricted storage contexts
+  }
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (!k) continue;
+      if (k.startsWith('ecpms_') && k !== 'ecpms_lang_v1') {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore restricted storage contexts
+  }
+}
+
 export interface HydratedWorkspaceSnapshot {
   users: User[];
   checkPosts: CheckPost[];
@@ -236,12 +282,15 @@ export interface UpdateIncidentRequest {
   closureReason?: string;
   findingDisposition?: ClosureDisposition;
   note?: string;
+  /** Optimistic-concurrency token returned by backend for HTTP 409 conflict detection. */
+  expectedVersion?: string | number | null;
 }
 
 export interface DataProvider {
   readonly mode: 'demo' | 'backend';
   // Auth (§4.1)
-  login(credentials: BackendCredentials): Promise<User>;
+  login(credentials: BackendCredentials): Promise<LoginResult>;
+  verifyMfa(req: MfaVerifyRequest): Promise<User>;
   logout(): Promise<void>;
   getCurrentUser(signal?: AbortSignal): Promise<User | null>;
   // Hydration (parallel GETs against existing endpoints)
@@ -347,7 +396,11 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
     mode: 'backend',
 
     login(credentials) {
-      return client.post<User>('/api/auth/login', credentials);
+      return client.post<LoginResult>('/api/auth/login', credentials);
+    },
+
+    verifyMfa(req) {
+      return client.post<User>('/api/auth/mfa/verify', req);
     },
 
     async logout() {

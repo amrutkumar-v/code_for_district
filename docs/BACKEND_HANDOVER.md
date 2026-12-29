@@ -645,3 +645,25 @@ Both **Quick Inspection** (default) and **Detailed Inspection** use the exact sa
 - **Audit trail:** Append `audit_logs` entry (`entity_type: 'inspection'`, `action: 'inspection.submitted'`) capturing `inspection_mode`, `cash_check_status`, `quick_findings`, and `result`.
 
 *(Feature development is frozen across Phases 1–19; only critical defect fixes and coordinated backend integration changes should follow.)*
+
+
+---
+
+## 15. Phase 21 — Offline Sync, MFA, CSRF, Amendments & Strict Roster Policy Contracts
+
+- **Offline Sync & Conflict Resolution (`src/lib/syncQueue.ts`):**
+  - Mutations carry `Idempotency-Key` (header) and optional `expectedVersion` (body/`If-Match`).
+  - Backend should return HTTP `409 Conflict` with `{ code: 'CONFLICT', message, details: <currentServerSnapshot> }` on concurrent edit mismatch.
+  - Backend should return `Retry-After` header (seconds or HTTP-date) on HTTP `429`.
+  - Keep `VITE_ALLOW_OFFLINE_BACKEND_QUEUE=false` in production until device encryption/retention policies are signed off.
+- **MFA Challenge Contract (`src/lib/dataProvider.ts`):**
+  - `POST /api/auth/login` may return either `User` or `{ mfaRequired: true, challengeId: string, method?: 'totp' | 'webauthn', message?: string }`.
+  - `POST /api/auth/mfa/verify` accepts `{ challengeId, code }` and returns `User` (setting secure session cookie) or HTTP `401`.
+- **CSRF Header (`src/lib/apiClient.ts`):**
+  - Frontend attaches `X-CSRF-Token` on all mutating requests (`POST`/`PUT`/`PATCH`/`DELETE`) once configured via `apiClient.setCsrfTokenGetter(...)`.
+- **Post-Submission Inspection Amendments (`addInspectionAmendment`):**
+  - Proposed endpoint: `POST /api/inspections/:id/amendments` accepting `{ note, evidenceIds? }`, storing an append-only `inspection.amended` audit event while keeping the original inspection record immutable.
+- **Incomplete Roster Publication Gate (`VITE_ALLOW_ROSTER_EXCEPTIONS=false`):**
+  - Incomplete rosters are blocked by default. Backend must reject publication with HTTP `400`/`422` unless policy explicitly enables administrator-only exception overrides with a mandatory reason.
+- **Asia/Kolkata Operational Timezone:**
+  - All daily/date-range election reporting must normalize timestamps in `Asia/Kolkata` (`IST`, UTC+05:30).

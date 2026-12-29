@@ -121,7 +121,7 @@ import {
   isBackendMode,
   type DataMode,
 } from './config/env';
-import type { HydratedWorkspaceSnapshot } from './lib/dataProvider';
+import { clearSensitiveBrowserStorage, type HydratedWorkspaceSnapshot } from './lib/dataProvider';
 import type { RealtimeConnectionStatus } from './lib/realtimeAdapter';
 
 export type SessionStatus =
@@ -1071,6 +1071,12 @@ export interface AppStoreState {
     correctedValue: string;
     reason: string;
   }) => InspectionCorrection;
+  /** Phase 21 — Append-only supplementary remark/evidence amendment after submission (original preserved). */
+  addInspectionAmendment: (input: {
+    inspectionId: string;
+    note: string;
+    evidenceIds?: string[];
+  }) => AuditLogEntry;
   reviewInspectionCorrection: (input: {
     correctionId: string;
     decision: 'approved' | 'rejected';
@@ -2090,7 +2096,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       });
     },
     markSessionExpired: () => {
-      if (!isBackendMode()) writeSessionUser(null);
+      if (!isBackendMode()) {
+        writeSessionUser(null);
+      } else {
+        clearSensitiveBrowserStorage();
+      }
       set({
         currentUser: null,
         sessionStatus: 'expired',
@@ -2136,7 +2146,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     },
 
     logout: () => {
-      writeSessionUser(null);
+      if (!isBackendMode()) {
+        writeSessionUser(null);
+      } else {
+        clearSensitiveBrowserStorage();
+      }
       set({
         currentUser: null,
         sessionStatus: 'unauthenticated',
@@ -3423,6 +3437,46 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       return correction;
     },
 
+    addInspectionAmendment: ({ inspectionId, note, evidenceIds }) => {
+      const actor = get().currentUser;
+      if (!actor) {
+        throw new Error('Authentication required to add a supplementary inspection amendment.');
+      }
+      const cleanNote = note.trim();
+      const extraIds = (evidenceIds ?? []).map((x) => x.trim()).filter(Boolean);
+      if (!cleanNote && extraIds.length === 0) {
+        throw new Error('Provide supplementary details or evidence references for the amendment.');
+      }
+      const latest = readSharedData();
+      const inspection = latest.inspections.find((i) => i.id === inspectionId);
+      if (!inspection) {
+        throw new Error(`Inspection ${inspectionId} not found.`);
+      }
+      if (actor.role === 'officer' && actor.checkPostId && actor.checkPostId !== inspection.checkPostId) {
+        throw new Error('Unauthorized: Officer scope is limited to the assigned check post.');
+      }
+      const now = new Date().toISOString();
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'inspection',
+        entityId: inspection.id,
+        checkPostId: inspection.checkPostId,
+        action: 'inspection.amended',
+        summary: `Supplementary amendment appended to ${inspection.refNo} (original record preserved)${extraIds.length > 0 ? ` — ${extraIds.length} evidence ref(s) added.` : '.'}`,
+        newValue: extraIds.length > 0 ? `${cleanNote} [Evidence: ${extraIds.join(', ')}]`.trim() : cleanNote,
+        reason: cleanNote || 'Supplementary evidence added post-submission.',
+        source: 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return audit;
+    },
+
     reviewInspectionCorrection: ({ correctionId, decision, approvalNote }) => {
       const actor = get().currentUser;
       if (actor?.role !== 'supervisor' && actor?.role !== 'admin') {
@@ -4690,10 +4744,22 @@ export const useAppStore = create<AppStoreState>((set, get) => {
           `Cannot publish: ${report.conflicts.length} conflict(s) must be corrected first (${report.conflicts[0].message}).`
         );
       }
-      if (report.warnings.length > 0 && !exceptionReason?.trim()) {
-        throw new Error(
-          `Roster has ${report.unfilledSlotCount} unfilled slot(s) / department gap(s). Fill required roles or record an approved exception reason to publish.`
-        );
+      if (report.warnings.length > 0) {
+        if (!ENV_CONFIG.allowRosterExceptions) {
+          throw new Error(
+            `Incomplete roster publication is blocked by policy (${report.unfilledSlotCount} unfilled slot(s) / department gap(s)). Fill all required roles across 3 shifts before publishing.`
+          );
+        }
+        if (actor.role !== 'admin') {
+          throw new Error(
+            'Unauthorized: Only an administrator may authorize an exception to publish an incomplete roster.'
+          );
+        }
+        if (!exceptionReason?.trim()) {
+          throw new Error(
+            `Roster has ${report.unfilledSlotCount} unfilled slot(s) / department gap(s). Record an authorized exception reason to publish.`
+          );
+        }
       }
       const now = new Date().toISOString();
       const todayIso = getLocalTodayIso();

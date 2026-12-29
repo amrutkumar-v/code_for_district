@@ -87,3 +87,8 @@
     - Sign in as Officer → note **`Quick Inspection`** is the default 5-stage workflow (Vehicle, Findings, Cash, Docs/Media, Review) with live progress strip, target indicator (`≤ 60s`), and expandable **Add Details** drawer.
     - Enter `KA-14-QK-1001`, pick `Nothing found` (verify toggling `Commercial goods` clears `Nothing found` mutually exclusively), keep Cash at **`Not checked`**, check confirmation, submit → check `/history` shows **`Not checked`** (not `₹0`!) and **`Quick Inspection`** mode badge.
     - Toggle between **Quick** and **Detailed Inspection** mid-entry to confirm zero data loss across modes.
+
+11. **Phase 21 Operational Reliability & Security Highlights:**
+    - Demonstrate offline GIS resilience (disable network / block OSM tiles — Shivamogga GeoJSON vector layers remain interactive) and live online/offline header freshness badge.
+    - Note that in `BACKEND` mode (demo hidden), `POST /api/auth/login` supports MFA TOTP challenges, CSRF tokens, session-expiration pause, and explicit human-controlled conflict resolution (no silent overwrites).
+    - Highlight the `Asia/Kolkata` (IST) reporting alignment, incomplete-roster publication block, WCAG contrast upgrade, and static-only service worker caching (never caches `/api/*`).

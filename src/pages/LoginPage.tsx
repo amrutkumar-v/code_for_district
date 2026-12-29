@@ -13,10 +13,10 @@ import {
   RotateCcw,
   Settings,
 } from 'lucide-react';
-import { isBackendMode } from '../config/env';
+import { ENV_CONFIG, isBackendMode } from '../config/env';
 import { ROLE_HOME } from '../config/routes';
 import { useI18n } from '../i18n';
-import { backendDataProvider } from '../lib/dataProvider';
+import { backendDataProvider, isMfaChallenge, type MfaChallengeResponse } from '../lib/dataProvider';
 import { useAppStore } from '../store';
 import type { User, UserRole } from '../types';
 import { Badge, Button, Input, Select } from '../components/ui';
@@ -79,6 +79,8 @@ export function LoginPage() {
   );
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaChallenge, setMfaChallenge] = useState<MfaChallengeResponse | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
   const [submittingBackend, setSubmittingBackend] = useState(false);
   const [error, setError] = useState<string>('');
   const [showAllAccounts, setShowAllAccounts] = useState<boolean>(false);
@@ -126,10 +128,54 @@ export function LoginPage() {
     setError('');
     setSessionStatus('loading');
     try {
-      const user = await backendDataProvider.login({
+      const loginRes = await backendDataProvider.login({
         identifier: identifier.trim(),
         password,
       });
+      if (isMfaChallenge(loginRes)) {
+        if (!ENV_CONFIG.enableMfaUi) {
+          throw new Error('Server requires MFA verification, but MFA UI is disabled.');
+        }
+        setMfaChallenge(loginRes);
+        setMfaCode('');
+        setSessionStatus('unauthenticated');
+        return;
+      }
+      setAuthenticatedUser(loginRes, 'authenticated');
+      const snapshot = await backendDataProvider.fetchWorkspaceSnapshot();
+      hydrateBackendSnapshot(snapshot);
+      navigate(ROLE_HOME[loginRes.role], { replace: true });
+    } catch (err) {
+      setSessionStatus('unauthenticated');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to authenticate with the centralized backend server.';
+      setError(msg);
+      setLastSyncError(msg);
+    } finally {
+      setSubmittingBackend(false);
+    }
+  };
+
+  const handleMfaVerify = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!mfaChallenge) return;
+    const cleanCode = mfaCode.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setError('Enter the 6-digit numeric verification code.');
+      return;
+    }
+    setSubmittingBackend(true);
+    setError('');
+    setSessionStatus('loading');
+    try {
+      const user = await backendDataProvider.verifyMfa({
+        challengeId: mfaChallenge.challengeId,
+        code: cleanCode,
+      });
+      setMfaChallenge(null);
+      setMfaCode('');
       setAuthenticatedUser(user, 'authenticated');
       const snapshot = await backendDataProvider.fetchWorkspaceSnapshot();
       hydrateBackendSnapshot(snapshot);
@@ -139,7 +185,7 @@ export function LoginPage() {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Unable to authenticate with the centralized backend server.';
+          : 'MFA verification failed. Check the code and try again.';
       setError(msg);
       setLastSyncError(msg);
     } finally {
@@ -222,10 +268,10 @@ export function LoginPage() {
           </svg>
         </div>
 
-        <p className="mt-4 hidden text-xs text-slate-400 lg:block">
+        <p className="mt-4 hidden text-xs text-slate-300 lg:block">
           {t('login.osmAttribution')}{backendMode ? '' : ` ${t('login.illustrativePosts')}`}
         </p>
-        <p className="mt-1.5 text-[11px] text-slate-400">
+        <p className="mt-1.5 text-[11px] text-slate-300">
           {t('branding.hackathonDisclosure')}
         </p>
       </section>
@@ -319,13 +365,56 @@ export function LoginPage() {
             <section aria-labelledby="signin-title" className="space-y-4">
               <div>
                 <h2 id="signin-title" className="font-display text-2xl font-bold text-navy-900">
-                  {t('login.backendTitle')}
+                  {mfaChallenge ? t('login.mfaTitle') : t('login.backendTitle')}
                 </h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  {t('login.backendSubtitle')}
+                  {mfaChallenge
+                    ? (mfaChallenge.message || t('login.mfaSubtitle'))
+                    : t('login.backendSubtitle')}
                 </p>
               </div>
-              <form onSubmit={(e) => void handleBackendSignIn(e)} noValidate className="space-y-4">
+              {mfaChallenge ? (
+                <form onSubmit={(e) => void handleMfaVerify(e)} noValidate className="space-y-4">
+                  <Input
+                    label={t('login.mfaCodeLabel')}
+                    required
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="min-h-[44px] font-mono tracking-widest text-base"
+                  />
+                  {error && (
+                    <p role="alert" className="text-xs font-medium text-red-700">
+                      {error}
+                    </p>
+                  )}
+                  <Button
+                    type="submit"
+                    fullWidth
+                    className="min-h-[44px]"
+                    disabled={submittingBackend}
+                  >
+                    {submittingBackend ? t('login.signingIn') : t('login.mfaVerifyBtn')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    fullWidth
+                    className="min-h-[44px]"
+                    onClick={() => {
+                      setMfaChallenge(null);
+                      setMfaCode('');
+                      setError('');
+                    }}
+                  >
+                    {t('login.mfaBackBtn')}
+                  </Button>
+                </form>
+              ) : (
+                <form onSubmit={(e) => void handleBackendSignIn(e)} noValidate className="space-y-4">
                 <Input
                   label={t('login.identifierLabel')}
                   required
@@ -360,7 +449,8 @@ export function LoginPage() {
                 <p className="text-[11px] text-slate-500">
                   {t('login.backendNote')}
                 </p>
-              </form>
+                </form>
+              )}
             </section>
           ) : (
             <>

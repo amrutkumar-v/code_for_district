@@ -13,6 +13,8 @@ export class ApiError extends Error {
   readonly isTimeout: boolean;
   readonly isNetworkError: boolean;
   readonly isAborted: boolean;
+  /** Parsed HTTP 429 / 503 Retry-After duration in milliseconds, when provided by server. */
+  readonly retryAfterMs?: number;
 
   constructor(options: {
     message: string;
@@ -22,8 +24,9 @@ export class ApiError extends Error {
     isTimeout?: boolean;
     isNetworkError?: boolean;
     isAborted?: boolean;
+    retryAfterMs?: number;
   }) {
-    super(options.message);
+    super(sanitizeErrorMessage(options.message));
     this.name = 'ApiError';
     this.status = options.status ?? 0;
     this.code = options.code ?? (options.status === 401 ? 'UNAUTHORIZED' : options.status === 403 ? 'FORBIDDEN' : 'API_ERROR');
@@ -31,7 +34,32 @@ export class ApiError extends Error {
     this.isTimeout = Boolean(options.isTimeout);
     this.isNetworkError = Boolean(options.isNetworkError);
     this.isAborted = Boolean(options.isAborted);
+    this.retryAfterMs = options.retryAfterMs;
   }
+}
+
+/** Strips HTML tags, bearer tokens, and excessive detail from user-facing API error strings. */
+export function sanitizeErrorMessage(raw: string): string {
+  const withoutTags = (raw ?? '').replace(/<[^>]*>/g, ' ');
+  const redacted = withoutTags
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [redacted]')
+    .replace(/(password|token|secret|cookie)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return redacted.slice(0, 240) || 'An unexpected server error occurred.';
+}
+
+function parseRetryAfterMs(headerVal: string | null): number | undefined {
+  if (!headerVal) return undefined;
+  const seconds = Number(headerVal.trim());
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(120_000, Math.round(seconds * 1000));
+  }
+  const dateMs = Date.parse(headerVal);
+  if (!Number.isNaN(dateMs)) {
+    return Math.max(0, Math.min(120_000, dateMs - Date.now()));
+  }
+  return undefined;
 }
 
 export interface ApiRequestOptions {
@@ -61,6 +89,7 @@ export interface ApiClient {
   delete<T>(path: string, options?: Omit<ApiRequestOptions, 'method'>): Promise<T>;
   onUnauthorized(listener: UnauthorizedListener): () => void;
   setAccessTokenGetter(getter: (() => string | null) | null): void;
+  setCsrfTokenGetter(getter: (() => string | null) | null): void;
 }
 
 const TRANSIENT_STATUSES = new Set([502, 503, 504]);
@@ -153,6 +182,7 @@ export function createApiClient(options?: {
 
   const unauthorizedListeners = new Set<UnauthorizedListener>();
   let tokenGetter: (() => string | null) | null = null;
+  let csrfTokenGetter: (() => string | null) | null = null;
 
   const emitUnauthorized = (err: ApiError) => {
     for (const listener of unauthorizedListeners) {
@@ -183,6 +213,10 @@ export function createApiClient(options?: {
       if (bearer && !headers.Authorization) {
         headers.Authorization = `Bearer ${bearer}`;
       }
+      if (method !== 'GET' && !headers['X-CSRF-Token']) {
+        const csrf = csrfTokenGetter?.();
+        if (csrf) headers['X-CSRF-Token'] = csrf;
+      }
 
       const combined = combineSignals(reqOpts.signal, timeoutMs);
       try {
@@ -206,6 +240,7 @@ export function createApiClient(options?: {
             fallbackText = (await response.text().catch(() => '')).slice(0, 300);
           }
 
+          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
           const err = new ApiError({
             status: response.status,
             code: payload?.code,
@@ -214,6 +249,7 @@ export function createApiClient(options?: {
               fallbackText ||
               `Request failed with HTTP ${response.status}.`,
             details: payload?.details,
+            retryAfterMs,
           });
 
           if (response.status === 401) {
@@ -300,6 +336,9 @@ export function createApiClient(options?: {
     },
     setAccessTokenGetter(getter) {
       tokenGetter = getter;
+    },
+    setCsrfTokenGetter(getter) {
+      csrfTokenGetter = getter;
     },
   };
 }

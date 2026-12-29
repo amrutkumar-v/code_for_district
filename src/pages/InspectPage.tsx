@@ -2150,7 +2150,7 @@ export function InspectPage() {
             }}
             disabled={activeUploadInProgress || isSubmitting}
           >
-            Discard draft
+            {t('quick.discardDraft')}
           </Button>
         }
       />
@@ -3854,15 +3854,18 @@ export function InspectPage() {
           {normalizeVehicleNo(vehicleNo) ? (
             <PlateNumber value={vehicleNo.trim().toUpperCase()} />
           ) : (
-            <p className="text-xs text-slate-500">No vehicle number yet</p>
+            <p className="text-xs text-slate-500">{t('quick.noVehicleYet')}</p>
           )}
         </div>
         <Button
           variant="primary"
           size="md"
-          onClick={() => document.getElementById('step-decision')?.scrollIntoView({ block: 'start' })}
+          onClick={() => {
+            const targetId = inspectionMode === 'quick' ? 'q-stage-5' : 'step-decision';
+            document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
         >
-          Go to decision
+          {t('quick.goToDecision')}
         </Button>
       </div>
 

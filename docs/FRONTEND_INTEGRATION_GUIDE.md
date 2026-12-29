@@ -149,3 +149,15 @@ All Phase 18 contracts are wired in `src/lib/dataProvider.ts` and documented in 
   - `VITE_REQUIRE_DOC_NOT_REQUIRED_REASON` (`false` default)
 - **Null-safe cash handling:** Consumers of `Inspection.cashAmount` must handle `null` alongside `cashCheckStatus: 'not_checked'` and never coerce unexamined cash to `0`.
 - **Reporting compatibility:** `ReportsPage.tsx` displays `uncheckedCashCount` separately in KPI strip details and exports `Cash Status` + nullable `Declared Cash (INR)` in CSV.
+
+
+---
+
+## 11. Phase 21 Integration Hardening Updates
+
+- **Startup Session Restore (`src/main.tsx`):** In `BACKEND` mode, startup calls `GET /api/auth/me` and fails closed to `/login` on `401`/error with zero demo fallback.
+- **Sensitive Storage Wipe:** `clearSensitiveBrowserStorage()` clears `sessionStorage` and all `ecpms_*` `localStorage` keys (except `ecpms_lang_v1`) on `logout()` / `markSessionExpired()` in `BACKEND` mode.
+- **Service Worker (`public/sw.js`):** Registered in production builds only; caches static shell, fonts, `/geo/*.geojson`, `/ocr/*`, and `/branding/*`, and explicitly skips `/api/*` and mutations.
+- **Policy Flags added in `.env.example`:** `VITE_ALLOW_OFFLINE_BACKEND_QUEUE=false`, `VITE_ALLOW_ROSTER_EXCEPTIONS=false`, `VITE_ENABLE_MFA_UI=true`.
+- **Security Headers (`vercel.json`):** Added `Content-Security-Policy` (supporting `'wasm-unsafe-eval'` for local Tesseract WASM), `Strict-Transport-Security`, `Permissions-Policy` (`camera=(self)`), and `Cache-Control: no-cache` for `/sw.js`.
+- **See also:** [OFFLINE_SYNC_ARCHITECTURE.md](OFFLINE_SYNC_ARCHITECTURE.md), [SECURITY_REQUIREMENTS_MATRIX.md](SECURITY_REQUIREMENTS_MATRIX.md), and [INTEGRATION_ACCEPTANCE_CHECKLIST.md](INTEGRATION_ACCEPTANCE_CHECKLIST.md).

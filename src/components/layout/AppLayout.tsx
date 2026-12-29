@@ -50,6 +50,19 @@ const MOBILE_PRIORITY = ['/inspect', '/dashboard', '/map', '/incidents', '/histo
 export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  React.useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
   const navigate = useNavigate();
   const location = useLocation();
   const { t, lang, setLang, roleLabel } = useI18n();
@@ -162,7 +175,7 @@ export function AppLayout() {
     if (items.length === 0) return null;
     return (
       <div>
-        <p className="px-5 pb-1.5 text-xs font-medium text-slate-400">{title}</p>
+        <p className="px-5 pb-1.5 text-xs font-medium text-slate-300">{title}</p>
         {items.map((item) => {
           const Icon = ICONS[item.icon];
           return (
@@ -513,13 +526,13 @@ export function AppLayout() {
               )}
             </div>
 
-            {dataMode === 'backend' && connectionStatus !== 'connected' && (
+            {(!isOnline || (dataMode === 'backend' && connectionStatus !== 'connected')) && (
               <Badge
                 variant="amber"
-                aria-label={modeLabel}
+                aria-label={!isOnline ? t('app.freshness.offline') : t('app.freshness.backendDisconnected')}
                 className="hidden sm:inline-flex"
               >
-                <span>{modeLabel}</span>
+                <span>{!isOnline ? t('app.freshness.offline') : modeLabel}</span>
               </Badge>
             )}
 

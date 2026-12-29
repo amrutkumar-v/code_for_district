@@ -394,3 +394,58 @@ export function validateRosterForPublication(params: {
     canPublishWithoutException: uniqueConflicts.length === 0 && uniqueWarnings.length === 0,
   };
 }
+
+/**
+ * Finds eligible replacement personnel for a shift slot (e.g. leave/emergency absence).
+ * Strictly filters for active & available staff with zero overlapping shifts (midnight-safe),
+ * prioritizing matching roleCode then same department. Never auto-assigns without human action.
+ */
+export function findReplacementCandidates(params: {
+  targetSlot: {
+    checkPostId: string;
+    policeStation: string;
+    date: string;
+    shiftId: string;
+    roleCode: StaffRoleCode;
+  };
+  personnel: PersonnelRecord[];
+  checkPosts: CheckPost[];
+  shifts: ShiftDefinition[];
+  existingAssignments: RosterShiftAssignment[];
+  excludePersonnelIds?: string[];
+  authorizedStations?: string[] | null;
+}): PersonnelRecord[] {
+  const excluded = new Set(params.excludePersonnelIds ?? []);
+  const targetDept = STAFF_ROLE_META[params.targetSlot.roleCode].department;
+
+  const eligible = params.personnel.filter((person) => {
+    if (excluded.has(person.id)) return false;
+    if (!person.active || person.availability !== 'available') return false;
+    if (
+      params.authorizedStations &&
+      params.authorizedStations.length > 0 &&
+      !params.authorizedStations.includes(person.policeStation)
+    ) {
+      return false;
+    }
+    const issues = validateSingleShiftAssignment({
+      candidate: {
+        ...params.targetSlot,
+        personnelId: person.id,
+      },
+      personnel: params.personnel,
+      checkPosts: params.checkPosts,
+      shifts: params.shifts,
+      existingAssignments: params.existingAssignments,
+      authorizedStations: params.authorizedStations,
+    });
+    return issues.length === 0;
+  });
+
+  return eligible.sort((a, b) => {
+    const aRole = a.designation === params.targetSlot.roleCode ? 0 : a.department === targetDept ? 1 : 2;
+    const bRole = b.designation === params.targetSlot.roleCode ? 0 : b.department === targetDept ? 1 : 2;
+    if (aRole !== bRole) return aRole - bRole;
+    return a.name.localeCompare(b.name);
+  });
+}
