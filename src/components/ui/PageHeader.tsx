@@ -28,8 +28,8 @@ export function PageHeader({
     >
       <div className="min-w-0">
         {backLink && <div className="mb-2">{backLink}</div>}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-2xl font-bold text-navy-900 tracking-tight">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <h1 className="text-xl sm:text-2xl font-bold text-navy-900 tracking-tight break-words">
             {title}
           </h1>
           {badge}
@@ -39,7 +39,7 @@ export function PageHeader({
         )}
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 max-w-full sm:shrink-0">
           {actions}
         </div>
       )}

@@ -29,6 +29,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       wrapperClassName = '',
       children,
       required,
+      style,
       ...props
     },
     ref
@@ -55,8 +56,15 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             required={required}
             aria-invalid={error ? 'true' : undefined}
             aria-describedby={messageId}
+            style={{
+              WebkitAppearance: 'none',
+              MozAppearance: 'none',
+              appearance: 'none',
+              backgroundImage: 'none',
+              ...style,
+            }}
             className={[
-              'w-full appearance-none rounded-lg border bg-white pl-3 pr-9 py-2 text-sm text-slate-900 transition-colors disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed',
+              'ecpms-select w-full appearance-none rounded-lg border bg-white pl-3 pr-9 py-2 text-sm text-slate-900 transition-colors disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed',
               error
                 ? 'border-red-600 focus:border-red-700 focus-visible:outline-red-600'
                 : 'border-slate-300 hover:border-slate-400 focus:border-navy-700',

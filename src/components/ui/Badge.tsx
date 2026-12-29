@@ -109,11 +109,16 @@ export function Badge({
   ...props
 }: BadgeProps) {
   const style = STYLES[variant];
+  const hasExplicitDisplay =
+    /(?:^|\s)(?:hidden|block|inline|inline-block|flex|inline-flex|grid|inline-grid)(?:\s|$)/.test(
+      className
+    );
 
   return (
     <span
       className={[
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-tight whitespace-nowrap',
+        hasExplicitDisplay ? '' : 'inline-flex',
+        'items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-tight whitespace-nowrap',
         style.container,
         className,
       ]

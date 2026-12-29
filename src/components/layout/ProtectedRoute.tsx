@@ -23,7 +23,7 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
   if (!allowedRoles.includes(currentUser.role)) {
     const home = ROLE_HOME[currentUser.role];
     return (
-      <div className="max-w-lg mx-auto py-12">
+      <div className="max-w-lg mx-auto py-8 sm:py-12 px-1">
         <Card>
           <div className="flex flex-col items-center text-center gap-3 py-4">
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50 border border-red-200 text-red-700">
@@ -32,9 +32,16 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
             <h1 className="text-lg font-bold text-navy-900">Access Restricted</h1>
             <p className="text-sm text-slate-600">
               Your current role ({ROLE_LABELS[currentUser.role]}) does not have
-              permission to open <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">{location.pathname}</code>.
+              permission to open{' '}
+              <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded break-all">
+                {location.pathname}
+              </code>
+              .
             </p>
-            <Button onClick={() => navigate(home, { replace: true })} className="mt-2">
+            <Button
+              onClick={() => navigate(home, { replace: true })}
+              className="mt-2 min-h-[44px]"
+            >
               Return to your workspace
             </Button>
           </div>

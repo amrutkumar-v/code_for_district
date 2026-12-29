@@ -44,3 +44,29 @@
   max-width: none !important;
   max-height: none !important;
 }
+
+/* Remove native select dropdown arrows so only the custom ChevronDown icon renders */
+select.ecpms-select,
+select.appearance-none {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: none;
+}
+
+select.ecpms-select::-ms-expand,
+select.appearance-none::-ms-expand {
+  display: none;
+}
+
+select.ecpms-select::picker-icon {
+  display: none;
+}
+
+@media print {
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+}
