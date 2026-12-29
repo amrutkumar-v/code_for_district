@@ -30,7 +30,7 @@ export function Card({
   return (
     <div
       className={[
-        'bg-white border border-slate-200 rounded-lg shadow-[0_1px_2px_rgba(15,31,61,0.04)] overflow-hidden',
+        'bg-white border border-slate-200 rounded-lg overflow-hidden',
         className,
       ]
         .filter(Boolean)
@@ -38,10 +38,10 @@ export function Card({
       {...props}
     >
       {hasHeader && (
-        <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50/60">
+        <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3 px-4 sm:px-5 py-3 border-b border-slate-200">
           <div className="min-w-0">
             {title && (
-              <h2 className="text-[15px] font-semibold text-navy-900 tracking-tight">
+              <h2 className="font-display text-[17px] font-bold leading-snug text-navy-900">
                 {title}
               </h2>
             )}

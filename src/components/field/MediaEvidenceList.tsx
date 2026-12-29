@@ -108,7 +108,7 @@ export function MediaEvidenceList({
     <div className="space-y-2">
       {title && (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+          <p className="text-xs font-semibold text-slate-600">
             {title}
           </p>
           <Badge variant="neutral" dot={false}>

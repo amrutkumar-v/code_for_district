@@ -11,7 +11,6 @@ import {
   Timer,
   XCircle,
 } from 'lucide-react';
-import { Badge } from '../ui';
 import { JOURNEY_EVENT_LABELS } from '../../lib/journeyEngine';
 import type { CheckPost, JourneyEvent, User } from '../../types';
 
@@ -40,69 +39,58 @@ function eventIconAndTone(eventType: JourneyEvent['eventType']) {
       return {
         icon: Navigation,
         ring: 'bg-navy-50 border-navy-200 text-navy-800',
-        badge: 'navy' as const,
       };
     case 'CHECKPOINT_ARRIVED':
       return {
         icon: MapPin,
         ring: 'bg-emerald-50 border-emerald-200 text-emerald-700',
-        badge: 'cleared' as const,
       };
     case 'ROUTE_DISCREPANCY':
     case 'JOURNEY_OVERDUE':
       return {
         icon: AlertTriangle,
         ring: 'bg-amber-50 border-amber-300 text-amber-800',
-        badge: 'amber' as const,
       };
     case 'EARLY_ARRIVAL':
     case 'LATE_ARRIVAL':
       return {
         icon: Timer,
         ring: 'bg-amber-50 border-amber-400 text-amber-900',
-        badge: 'amber' as const,
       };
     case 'ROUTE_MODIFIED':
       return {
         icon: Route,
         ring: 'bg-navy-50 border-navy-200 text-navy-700',
-        badge: 'navy' as const,
       };
     case 'ROUTE_ESTIMATE_UPDATED':
       return {
         icon: Clock,
         ring: 'bg-navy-50 border-navy-200 text-navy-700',
-        badge: 'navy' as const,
       };
     case 'DISCREPANCY_ACKNOWLEDGED':
       return {
         icon: ShieldCheck,
         ring: 'bg-amber-50 border-amber-200 text-amber-800',
-        badge: 'pending' as const,
       };
     case 'ANOMALY_EXPLAINED':
       return {
         icon: MessageSquareText,
         ring: 'bg-navy-50 border-navy-200 text-navy-800',
-        badge: 'navy' as const,
       };
     case 'ALERT_REVIEWED':
       return {
         icon: ShieldCheck,
         ring: 'bg-emerald-50 border-emerald-200 text-emerald-700',
-        badge: 'active' as const,
       };
     case 'JOURNEY_COMPLETED':
       return {
         icon: CheckCircle2,
         ring: 'bg-emerald-50 border-emerald-300 text-emerald-800',
-        badge: 'active' as const,
       };
     case 'JOURNEY_CANCELLED':
       return {
         icon: XCircle,
         ring: 'bg-slate-100 border-slate-300 text-slate-600',
-        badge: 'inactive' as const,
       };
   }
 }
@@ -130,8 +118,8 @@ export function JourneyTimeline({
   }
 
   return (
-    <ol className="relative space-y-4 border-l-2 border-slate-200 pl-5 ml-3">
-      {sorted.map((ev) => {
+    <ol className="space-y-0">
+      {sorted.map((ev, index) => {
         const meta = eventIconAndTone(ev.eventType);
         const Icon = meta.icon;
         const cpLabel = cpNameMap.get(ev.checkpostId) ?? ev.checkpostId;
@@ -148,59 +136,72 @@ export function JourneyTimeline({
           ev.officerId === 'system'
             ? 'System rule check'
             : userNameMap.get(ev.officerId) ?? ev.officerId;
+        const flagged =
+          ev.eventType === 'ROUTE_DISCREPANCY' ||
+          ev.eventType === 'JOURNEY_OVERDUE' ||
+          ev.eventType === 'EARLY_ARRIVAL' ||
+          ev.eventType === 'LATE_ARRIVAL';
 
         return (
-          <li key={ev.id} className="relative space-y-1">
-            <span
-              className={[
-                'absolute -left-[31px] top-0.5 flex h-5 w-5 items-center justify-center rounded-full border',
-                meta.ring,
-              ].join(' ')}
-              aria-hidden="true"
-            >
-              <Icon className="h-3 w-3" />
-            </span>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={meta.badge}>{JOURNEY_EVENT_LABELS[ev.eventType]}</Badge>
-              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
-                <Clock className="h-3 w-3" aria-hidden="true" />
-                {formatDateTime(ev.observedAt)}
+          <li key={ev.id} className="flex gap-3">
+            {/* Rail: marker plus connector to the next event */}
+            <div className="flex flex-col items-center" aria-hidden="true">
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border ${meta.ring}`}>
+                <Icon className="h-4 w-4" />
               </span>
+              {index < sorted.length - 1 && <span className="w-px flex-1 bg-slate-300" />}
             </div>
 
-            {ev.eventType === 'ROUTE_DISCREPANCY' && (
-              <p className="text-xs font-medium text-amber-900">
-                Expected: <strong>{prevExpLabel ?? '—'}</strong> → Observed:{' '}
-                <strong>{actualLabel ?? cpLabel}</strong>
-              </p>
-            )}
+            <div
+              className={[
+                'mb-3 min-w-0 flex-1 space-y-1.5',
+                flagged ? 'rounded-md border border-amber-300 bg-amber-50 px-3 py-2' : 'pt-1',
+              ].join(' ')}
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                <p className={`text-sm font-semibold ${flagged ? 'text-amber-950' : 'text-navy-900'}`}>
+                  {JOURNEY_EVENT_LABELS[ev.eventType]}
+                </p>
+                <time className="text-xs tabular-nums text-slate-600" dateTime={ev.observedAt}>
+                  {formatDateTime(ev.observedAt)}
+                </time>
+              </div>
 
-            {ev.eventType === 'ROUTE_MODIFIED' && (
-              <p className="text-xs font-medium text-navy-900">
-                {ev.previousDestination && ev.newDestination && ev.previousDestination !== ev.newDestination
-                  ? `Destination: ${ev.previousDestination} → ${ev.newDestination}. `
-                  : ''}
-                {prevExpLabel || newExpLabel
-                  ? `Expected CP: ${prevExpLabel ?? 'None'} → ${newExpLabel ?? 'None (local)'}`
-                  : ''}
-              </p>
-            )}
-
-            {ev.explanation && (
-              <p className="text-xs text-slate-700 leading-relaxed">{ev.explanation}</p>
-            )}
-
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
-              <span className="inline-flex items-center gap-1">
-                <Flag className="h-3 w-3" aria-hidden="true" />
-                {actualLabel ?? cpLabel}
-              </span>
-              <span>• {actor}</span>
-              {ev.inspectionId && (
-                <span className="font-mono">• Ins: {ev.inspectionId}</span>
+              {ev.eventType === 'ROUTE_DISCREPANCY' && (
+                <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-amber-300 bg-amber-300 text-xs">
+                  <div className="bg-white px-2.5 py-1.5">
+                    <dt className="text-slate-500">Expected</dt>
+                    <dd className="font-semibold text-navy-900">{prevExpLabel ?? '—'}</dd>
+                  </div>
+                  <div className="bg-amber-100 px-2.5 py-1.5">
+                    <dt className="text-amber-900">Observed</dt>
+                    <dd className="font-semibold text-amber-950">{actualLabel ?? cpLabel}</dd>
+                  </div>
+                </dl>
               )}
-            </p>
+
+              {ev.eventType === 'ROUTE_MODIFIED' && (
+                <p className="text-xs font-medium text-navy-900">
+                  {ev.previousDestination && ev.newDestination && ev.previousDestination !== ev.newDestination
+                    ? `Destination: ${ev.previousDestination} → ${ev.newDestination}. `
+                    : ''}
+                  {prevExpLabel || newExpLabel
+                    ? `Expected CP: ${prevExpLabel ?? 'None'} → ${newExpLabel ?? 'None (local)'}`
+                    : ''}
+                </p>
+              )}
+
+              {ev.explanation && <p className="text-xs leading-relaxed text-slate-700">{ev.explanation}</p>}
+
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1">
+                  <Flag className="h-3 w-3" aria-hidden="true" />
+                  {actualLabel ?? cpLabel}
+                </span>
+                <span>{actor}</span>
+                {ev.inspectionId && <span className="font-mono">Ins: {ev.inspectionId}</span>}
+              </p>
+            </div>
           </li>
         );
       })}

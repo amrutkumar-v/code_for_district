@@ -230,7 +230,7 @@ export function JourneyLookupPanel({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs bg-amber-50/70 rounded-lg border border-amber-200 p-3">
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Vehicle Registration
                   </p>
                   <p className="font-mono font-bold text-navy-900">
@@ -238,7 +238,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Previous Checkpoint
                   </p>
                   <p className="font-semibold text-slate-900">
@@ -246,7 +246,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Previous Inspection Time
                   </p>
                   <p className="font-medium text-slate-800">
@@ -254,7 +254,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Expected Arrival Time
                   </p>
                   <p className="font-medium text-slate-800">
@@ -262,7 +262,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-amber-800">
+                  <p className="text-xs font-medium text-amber-800">
                     Expected Checkpoint
                   </p>
                   <p className="font-bold text-amber-950">
@@ -270,7 +270,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-red-700">
+                  <p className="text-xs font-medium text-red-700">
                     Actual Checkpoint
                   </p>
                   <p className="font-bold text-red-900">
@@ -278,7 +278,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Declared Destination
                   </p>
                   <p className="font-semibold text-slate-900">
@@ -286,7 +286,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Purpose of Travel
                   </p>
                   <p className="font-medium text-slate-800">
@@ -312,7 +312,7 @@ export function JourneyLookupPanel({
                 <div className="flex flex-col gap-1">
                   <label
                     htmlFor="discrepancy-explanation"
-                    className="text-[11px] font-semibold uppercase tracking-wide text-slate-700"
+                    className="text-[11px] font-semibold text-slate-700"
                   >
                     Driver explanation / verification note{' '}
                     {!flagForSupervisoryReview && <span className="text-red-700">*</span>}
@@ -400,7 +400,7 @@ export function JourneyLookupPanel({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs bg-amber-50/70 rounded-lg border border-amber-200 p-3">
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Vehicle Registration
                   </p>
                   <p className="font-mono font-bold text-navy-900">
@@ -408,7 +408,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Previous → Current CP
                   </p>
                   <p className="font-semibold text-slate-900 truncate">
@@ -417,7 +417,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Departure Time
                   </p>
                   <p className="font-medium text-slate-800">
@@ -428,7 +428,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Estimated Road Distance
                   </p>
                   <p className="font-semibold text-slate-900">
@@ -439,7 +439,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Expected Arrival Time
                   </p>
                   <p className="font-medium text-slate-800">
@@ -447,7 +447,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Actual Arrival Time
                   </p>
                   <p className="font-medium text-slate-800">
@@ -455,7 +455,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-amber-900">
+                  <p className="text-xs font-medium text-amber-900">
                     Expected vs Actual Duration
                   </p>
                   <p className="font-bold text-amber-950">
@@ -464,7 +464,7 @@ export function JourneyLookupPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     Applicable Tolerance
                   </p>
                   <p className="font-medium text-slate-800">
@@ -491,7 +491,7 @@ export function JourneyLookupPanel({
                   <div className="flex flex-col gap-1">
                     <label
                       htmlFor="ttad-explanation-category"
-                      className="text-[11px] font-semibold uppercase tracking-wide text-slate-700"
+                      className="text-[11px] font-semibold text-slate-700"
                     >
                       Explanation Category <span className="text-red-700">*</span>
                     </label>
@@ -535,7 +535,7 @@ export function JourneyLookupPanel({
                 <div className="flex flex-col gap-1">
                   <label
                     htmlFor="ttad-explanation-notes"
-                    className="text-[11px] font-semibold uppercase tracking-wide text-slate-700"
+                    className="text-[11px] font-semibold text-slate-700"
                   >
                     Officer Remarks{' '}
                     {anomalyExplanationCategory === 'other' ? (
@@ -637,7 +637,7 @@ export function JourneyLookupPanel({
           {/* Active Journey key details grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div className="rounded-lg border border-white bg-white/90 p-2.5">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              <p className="text-[10px] font-semibold text-slate-500">
                 Origin / Last Seen
               </p>
               <p className="font-semibold text-navy-900 mt-0.5">
@@ -648,7 +648,7 @@ export function JourneyLookupPanel({
               </p>
             </div>
             <div className="rounded-lg border border-white bg-white/90 p-2.5">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              <p className="text-[10px] font-semibold text-slate-500">
                 Declared Destination
               </p>
               <p className="font-semibold text-navy-900 mt-0.5">
@@ -657,7 +657,7 @@ export function JourneyLookupPanel({
               <p className="text-[11px] text-slate-600">{activeJourney.purposeOfTravel}</p>
             </div>
             <div className="rounded-lg border border-white bg-white/90 p-2.5">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              <p className="text-[10px] font-semibold text-slate-500">
                 Expected Next Checkpoint
               </p>
               <p className="font-semibold text-navy-900 mt-0.5">
@@ -668,7 +668,7 @@ export function JourneyLookupPanel({
               </p>
             </div>
             <div className="rounded-lg border border-white bg-white/90 p-2.5">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              <p className="text-[10px] font-semibold text-slate-500">
                 Previous Findings
               </p>
               {intelligence.previousInspectionIssues.length > 0 ? (
@@ -725,7 +725,7 @@ export function JourneyLookupPanel({
           {/* Chronological checkpoint movement history */}
           {intelligence.checkpointMovements.length > 0 && (
             <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+              <p className="text-[11px] font-semibold text-slate-600">
                 Checkpoint Movement History ({intelligence.checkpointMovements.length})
               </p>
               <div className="space-y-1 max-h-40 overflow-y-auto pr-1">

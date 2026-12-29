@@ -35,8 +35,7 @@ import {
   Modal,
   PageHeader,
   Select,
-  type BadgeVariant,
-} from '../components/ui';
+  type BadgeVariant, PlateNumber } from '../components/ui';
 import {
   JOURNEY_STATUS_META,
   evaluateArrivalOutcome,
@@ -1759,7 +1758,7 @@ export function InspectPage() {
             {/* Highlighted reference box */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-navy-100 bg-navy-50 px-4 py-3.5">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-navy-700">
+                <p className="text-[11px] font-semibold text-navy-700">
                   Inspection Reference Number
                 </p>
                 <p className="font-mono text-xl sm:text-2xl font-bold text-navy-900 mt-0.5">
@@ -1816,7 +1815,7 @@ export function InspectPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-[11px] font-semibold text-slate-500">
                   Document files
                 </p>
                 <p className="mt-1 text-lg font-bold text-navy-900">
@@ -1824,7 +1823,7 @@ export function InspectPage() {
                 </p>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-[11px] font-semibold text-slate-500">
                   Vehicle photos
                 </p>
                 <p className="mt-1 text-lg font-bold text-navy-900">
@@ -1832,7 +1831,7 @@ export function InspectPage() {
                 </p>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-[11px] font-semibold text-slate-500">
                   Inspection video
                 </p>
                 <p className="mt-1 text-lg font-bold text-navy-900">
@@ -1843,7 +1842,7 @@ export function InspectPage() {
 
             {savedResult.inspection.issues && savedResult.inspection.issues.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                <p className="text-xs font-semibold text-slate-600">
                   Selected issues
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -1999,16 +1998,18 @@ export function InspectPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 pb-10" noValidate>
+    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       <PageHeader
-        title="New Vehicle Inspection"
-        subtitle="Record vehicle details, prior visit history, simulated document checks, evidence media, and final decision."
+        title="New vehicle inspection"
+        subtitle="Work down the seven steps. Only the vehicle number, driver name and decision are required."
         badge={
           <div className="flex flex-wrap gap-2">
             <Badge variant="amber">Simulated Document Checks</Badge>
-            <Badge variant={draftSavedAt ? 'pending' : 'navy'} dot={false}>
-              {draftSavedAt ? 'Device-local draft' : 'Ready to submit'}
-            </Badge>
+            {draftSavedAt && (
+              <Badge variant="pending" dot={false}>
+                Device-local draft
+              </Badge>
+            )}
           </div>
         }
         actions={
@@ -2078,6 +2079,8 @@ export function InspectPage() {
         </div>
       )}
 
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="min-w-0 space-y-4 [&_[id^=step-]]:scroll-mt-20">
       {/* Active check post bar */}
       <Card padding="sm">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -2097,7 +2100,7 @@ export function InspectPage() {
             />
           ) : (
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <p className="text-[11px] font-semibold text-slate-500">
                 Assigned Check Post
               </p>
               <p className="text-sm font-semibold text-navy-900">
@@ -2106,7 +2109,7 @@ export function InspectPage() {
             </div>
           )}
           <div className="sm:text-right">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <p className="text-[11px] font-semibold text-slate-500">
               Inspecting Officer
             </p>
             <p className="text-sm font-medium text-slate-800">
@@ -2118,7 +2121,8 @@ export function InspectPage() {
 
       {/* Section 1: Vehicle Details + OCR + Live Vehicle History */}
       <Card
-        title="1. Vehicle Details"
+        id="step-vehicle"
+        title="1. Vehicle"
         subtitle="Enter or scan the registration number to view prior inspections across check posts."
       >
         <div className="space-y-4">
@@ -2139,7 +2143,7 @@ export function InspectPage() {
               }}
               error={formErrors.vehicleNo}
               hint="Spaces, hyphens & case ignored. Sample repeats: KA-14-MC-4821, KA-14-P-2041."
-              className="min-h-[44px] font-mono uppercase tracking-wide"
+              className="min-h-[44px] font-mono"
             />
             <Select
               label="Vehicle Type"
@@ -2325,7 +2329,7 @@ export function InspectPage() {
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="rounded-lg border border-white/80 bg-white p-3">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      <p className="text-[11px] font-semibold text-slate-500">
                         Times inspected
                       </p>
                       <p className="mt-0.5 text-xl font-bold text-navy-900">
@@ -2333,7 +2337,7 @@ export function InspectPage() {
                       </p>
                     </div>
                     <div className="rounded-lg border border-white/80 bg-white p-3">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      <p className="text-[11px] font-semibold text-slate-500">
                         Check posts
                       </p>
                       <p className="mt-0.5 text-xl font-bold text-navy-900">
@@ -2341,7 +2345,7 @@ export function InspectPage() {
                       </p>
                     </div>
                     <div className="rounded-lg border border-white/80 bg-white p-3">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      <p className="text-[11px] font-semibold text-slate-500">
                         Past issues
                       </p>
                       {vehicleHistory.pastIssues.length > 0 ? (
@@ -2370,7 +2374,7 @@ export function InspectPage() {
                   )}
 
                   <div className="space-y-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                    <p className="text-[11px] font-semibold text-slate-600">
                       Last {vehicleHistory.lastThreeVisits.length} visit(s)
                     </p>
                     <div className="space-y-2">
@@ -2440,7 +2444,8 @@ export function InspectPage() {
 
       {/* Section 2: Driver & Passengers */}
       <Card
-        title="2. Driver & Passengers"
+        id="step-driver"
+        title="2. Driver and passengers"
         subtitle="Record the driver's details and any accompanying passengers."
         action={
           <Button
@@ -2508,7 +2513,7 @@ export function InspectPage() {
 
           {passengers.length > 0 && (
             <div className="space-y-2.5 pt-2 border-t border-slate-200">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <p className="text-xs font-semibold text-slate-600">
                 Passengers ({passengers.length})
               </p>
               {passengers.map((passenger, idx) => (
@@ -2553,7 +2558,8 @@ export function InspectPage() {
 
       {/* Section 2B: District-Wide Vehicle Journey Details (P0) */}
       <Card
-        title="Journey Details & Expected Next Checkpost"
+        id="step-journey"
+        title="3. Journey and next check post"
         subtitle={
           activeJourney
             ? `Correlated with active journey ${activeJourney.id} — choose Continue, Update, or Complete above.`
@@ -2582,39 +2588,12 @@ export function InspectPage() {
         }
       >
         <div className="space-y-4">
-          {/* Auto-captured metadata strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-[11px]">
-            <div>
-              <p className="font-semibold uppercase text-slate-500">Current CP ID</p>
-              <p className="font-mono font-semibold text-navy-900">{checkPostId || '—'}</p>
-            </div>
-            <div>
-              <p className="font-semibold uppercase text-slate-500">Officer ID</p>
-              <p className="font-mono font-semibold text-navy-900">{currentUser?.id ?? 'system'}</p>
-            </div>
-            <div>
-              <p className="font-semibold uppercase text-slate-500">Normalized Plate</p>
-              <p className="font-mono font-semibold text-navy-900">
-                {normalizedVehicleNo || '—'}
-              </p>
-            </div>
-            <div>
-              <p className="font-semibold uppercase text-slate-500">Passenger Count</p>
-              <p className="font-semibold text-navy-900">{passengers.length}</p>
-            </div>
-            <div className="col-span-2 lg:col-span-1">
-              <p className="font-semibold uppercase text-slate-500">Journey Ref</p>
-              <p className="font-mono font-semibold text-navy-900">
-                {activeJourney?.id ?? (recordJourney ? 'Auto-assigned' : 'Not tracked')}
-              </p>
-            </div>
-          </div>
 
           {activeJourney && journeyMode === 'complete' ? (
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="journey-closure-reason"
-                className="text-xs font-semibold text-slate-800 tracking-wide uppercase"
+                className="text-xs font-semibold text-slate-800"
               >
                 Journey Closure Reason <span className="text-red-700">*</span>
               </label>
@@ -2672,7 +2651,7 @@ export function InspectPage() {
                 <div className="flex flex-col gap-1.5">
                   <label
                     htmlFor="route-update-reason"
-                    className="text-xs font-semibold text-slate-800 tracking-wide uppercase"
+                    className="text-xs font-semibold text-slate-800"
                   >
                     Reason for Route / Destination Change{' '}
                     <span className="text-red-700">*</span>
@@ -2904,7 +2883,7 @@ export function InspectPage() {
                 </div>
               )}
               <p className="text-[11px] text-slate-500">
-                Declared destination and purpose of travel are taken from Section 1 (currently:{' '}
+                Declared destination and purpose of travel are taken from step 1 (currently:{' '}
                 <strong>{destination.trim() || 'Not specified'}</strong> •{' '}
                 <strong>{purpose.trim() || 'Routine travel'}</strong>).
               </p>
@@ -2915,7 +2894,8 @@ export function InspectPage() {
 
       {/* Section 3: Documents & Per-Document File Upload */}
       <Card
-        title="3. Document Checks & Uploads (Simulated)"
+        id="step-documents"
+        title="4. Documents (simulated checks)"
         subtitle="Verify RC, Driving Licence, Insurance, and Other Permit. Upload photos or PDFs (stored locally in IndexedDB; IDs only in shared store)."
       >
         <div className="space-y-4">
@@ -3098,7 +3078,8 @@ export function InspectPage() {
 
       {/* Section 4: Cash, Goods & Remarks */}
       <Card
-        title="4. Cash, Goods & Remarks"
+        id="step-cargo"
+        title="5. Cash, goods and remarks"
         subtitle="Record declared cash, cargo/goods carried, and general inspection notes."
       >
         <div className="space-y-4">
@@ -3139,7 +3120,7 @@ export function InspectPage() {
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="inspection-remarks"
-              className="text-xs font-semibold text-slate-800 tracking-wide uppercase"
+              className="text-xs font-semibold text-slate-800"
             >
               General Remarks
             </label>
@@ -3157,7 +3138,8 @@ export function InspectPage() {
 
       {/* Section 5: Vehicle Photos & Inspection Video */}
       <Card
-        title="5. Vehicle Photos & Inspection Video"
+        id="step-media"
+        title="6. Photos and video"
         subtitle="Media is stored locally in IndexedDB on this device; only file IDs are saved in the shared store."
       >
         <div className="space-y-6">
@@ -3318,7 +3300,8 @@ export function InspectPage() {
 
       {/* Section 6: Final Decision — Two Large Buttons */}
       <Card
-        title="6. Final Decision"
+        id="step-decision"
+        title="7. Decision"
         subtitle="Select one outcome to complete this inspection. Flagged cases remain suspected violations until confirmed by an authorized officer."
       >
         <div className="space-y-5">
@@ -3398,7 +3381,7 @@ export function InspectPage() {
               <div className="flex flex-col gap-1.5">
                 <label
                   htmlFor="override-reason"
-                  className="text-xs font-semibold text-amber-950 tracking-wide uppercase"
+                  className="text-xs font-semibold text-amber-950"
                 >
                   Reason for clearing <span className="text-red-700">*</span>
                 </label>
@@ -3436,7 +3419,7 @@ export function InspectPage() {
           {decision === 'problem' && (
             <div className="rounded-xl border border-red-200 bg-red-50/50 p-4 space-y-4">
               <fieldset className="space-y-2.5">
-                <legend className="text-xs font-semibold text-red-950 tracking-wide uppercase">
+                <legend className="text-xs font-semibold text-red-950">
                   Select issue(s) found <span className="text-red-700">*</span>
                 </legend>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -3473,7 +3456,7 @@ export function InspectPage() {
               <div className="flex flex-col gap-1.5">
                 <label
                   htmlFor="issue-description"
-                  className="text-xs font-semibold text-red-950 tracking-wide uppercase"
+                  className="text-xs font-semibold text-red-950"
                 >
                   Short description <span className="text-red-700">*</span>
                 </label>
@@ -3588,6 +3571,85 @@ export function InspectPage() {
           </div>
         </div>
       </Card>
+
+      </div>
+
+      <aside className="hidden xl:sticky xl:top-[4.5rem] xl:block" aria-label="Inspection summary">
+        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+          <div className="space-y-2 bg-navy-950 px-4 py-4 text-white">
+            <p className="text-xs text-slate-300">Vehicle</p>
+            {normalizeVehicleNo(vehicleNo) ? (
+              <PlateNumber value={vehicleNo.trim().toUpperCase()} size="lg" />
+            ) : (
+              <p className="font-display text-lg font-bold text-slate-400">Not entered</p>
+            )}
+            <p className="text-xs text-slate-300">
+              {driverName.trim() || 'Driver not entered'}
+              {passengers.length > 0 ? `, ${passengers.length} passenger(s)` : ''}
+            </p>
+          </div>
+
+          <ol className="divide-y divide-slate-100 text-sm">
+            {(
+              [
+                ['step-vehicle', 'Vehicle', normalizeVehicleNo(vehicleNo) ? vehicleType : 'Required', Boolean(normalizeVehicleNo(vehicleNo))],
+                ['step-driver', 'Driver', driverName.trim() ? 'Named' : 'Required', Boolean(driverName.trim())],
+                ['step-journey', 'Journey', recordJourney ? (expectedNextCheckpostId ? 'Next post set' : 'No next post') : 'Not tracked', !recordJourney || Boolean(expectedNextCheckpostId)],
+                ['step-documents', 'Documents', flaggedDocuments.length ? `${flaggedDocuments.length} flagged` : 'None flagged', flaggedDocuments.length === 0],
+                ['step-cargo', 'Cash', `\u20b9${(Number(cashAmount) || 0).toLocaleString('en-IN')}`, true],
+                ['step-media', 'Media', `${vehiclePhotos.length} photo(s), ${videoItem ? 1 : 0} video`, vehiclePhotos.length > 0],
+                ['step-decision', 'Decision', decision === 'clear' ? 'All clear' : decision === 'problem' ? 'Problem found' : 'Required', Boolean(decision)],
+              ] as const
+            ).map(([anchor, label, value, done]) => (
+              <li key={anchor}>
+                <button
+                  type="button"
+                  onClick={() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' })}
+                  className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 px-4 text-left hover:bg-slate-50"
+                >
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-[2px] ${done ? 'bg-emerald-600' : 'border border-slate-400'}`}
+                    aria-hidden="true"
+                  />
+                  <span className="font-medium text-navy-900">{label}</span>
+                  <span className="ml-auto truncate text-xs text-slate-600">{value}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+
+          <div className="border-t border-slate-200 p-3">
+            <Button
+              type="submit"
+              fullWidth
+              size="lg"
+              variant={decision === 'clear' ? 'success' : decision === 'problem' ? 'danger' : 'primary'}
+              disabled={activeUploadInProgress || isSubmitting}
+            >
+              {isSubmitting ? 'Submitting...' : activeUploadInProgress ? 'Saving media...' : 'Submit inspection'}
+            </Button>
+          </div>
+        </div>
+      </aside>
+      </div>
+
+      {/* Phone and tablet: the plate and the way to the decision stay in reach */}
+      <div className="sticky bottom-14 z-[900] -mx-3 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-3 py-2 sm:-mx-6 sm:px-6 lg:bottom-0 xl:hidden">
+        <div className="min-w-0">
+          {normalizeVehicleNo(vehicleNo) ? (
+            <PlateNumber value={vehicleNo.trim().toUpperCase()} />
+          ) : (
+            <p className="text-xs text-slate-500">No vehicle number yet</p>
+          )}
+        </div>
+        <Button
+          variant="primary"
+          size="md"
+          onClick={() => document.getElementById('step-decision')?.scrollIntoView({ block: 'start' })}
+        >
+          Go to decision
+        </Button>
+      </div>
 
       {/* Discard draft confirmation modal */}
       <Modal

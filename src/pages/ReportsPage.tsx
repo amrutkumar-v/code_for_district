@@ -25,8 +25,7 @@ import {
   PageHeader,
   Select,
   Table,
-  type TableColumn,
-} from '../components/ui';
+  type TableColumn, StatStrip, PlateNumber } from '../components/ui';
 import {
   CATEGORY_LABELS,
   INCIDENT_STATUS_META,
@@ -680,7 +679,7 @@ export function ReportsPage() {
       header: 'Vehicle',
       render: (r) => (
         <div>
-          <p className="font-mono font-semibold text-navy-900">{r.displayNo}</p>
+          <PlateNumber value={r.displayNo} />
           <p className="text-xs text-slate-500">{r.vehicleType}</p>
         </div>
       ),
@@ -745,9 +744,7 @@ export function ReportsPage() {
       header: 'Ref / Vehicle',
       render: (r) => (
         <div>
-          <p className="font-mono font-semibold text-navy-900">
-            {r.inspection.vehicleNo}
-          </p>
+          <PlateNumber value={r.inspection.vehicleNo} />
           <p className="text-[11px] font-mono text-slate-500">
             {r.inspection.refNo}
           </p>
@@ -831,9 +828,7 @@ export function ReportsPage() {
       headerClassName: 'px-3',
       render: (r) => (
         <div>
-          <p className="font-mono text-xs font-semibold text-navy-900">
-            {r.inspection.vehicleNo}
-          </p>
+          <PlateNumber value={r.inspection.vehicleNo} />
           <p className="text-[11px] font-mono text-slate-500">
             {r.inspection.refNo} • {r.inspection.driver.name}
           </p>
@@ -950,14 +945,8 @@ export function ReportsPage() {
 
       <div className="no-print">
         <PageHeader
-          title="Reports & Export"
-          subtitle="Checkpost-wise, vehicle-wise, document issue, suspected violation, and cash/goods reports with CSV and print-friendly PDF export."
-          badge={
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="navy">Monitoring</Badge>
-              <Badge variant="amber">Simulated Data</Badge>
-            </div>
-          }
+          title="Reports and export"
+          subtitle="Filter once, then read, export to CSV or print. Figures, charts and tables all follow the filters."
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -982,8 +971,7 @@ export function ReportsPage() {
 
       {/* Filters */}
       <Card
-        title="Report Filters"
-        subtitle="Applies to summary metrics, charts, active tables, CSV exports, and printed PDF reports"
+        title="Filters"
         className="no-print"
         action={
           hasFilters ? (
@@ -1028,7 +1016,7 @@ export function ReportsPage() {
               ]}
             />
             <div className="space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-800 tracking-wide uppercase">
+              <span className="block text-xs font-semibold text-slate-800">
                 Quick Range
               </span>
               <div className="inline-flex w-full rounded-lg border border-slate-300 bg-white p-0.5 text-xs">
@@ -1126,64 +1114,24 @@ export function ReportsPage() {
         </div>
       </Card>
 
-      {/* Summary KPI Strip */}
-      <section
-        aria-label="Report summary metrics"
-        className="grid grid-cols-2 lg:grid-cols-5 gap-3 print-avoid-break"
-      >
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Total Inspections
-          </p>
-          <p className="mt-1 text-2xl font-bold text-navy-900 tabular-nums">
-            {summary.total}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            {summary.uniqueVehicles} unique vehicles
-          </p>
-        </Card>
-        <Card padding="sm">
-          <Badge variant="cleared">Cleared</Badge>
-          <p className="mt-1.5 text-2xl font-bold text-emerald-800 tabular-nums">
-            {summary.cleared}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <Badge variant="amber">Document issue</Badge>
-          <p className="mt-1.5 text-2xl font-bold text-amber-800 tabular-nums">
-            {summary.documentIssue}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            No incident created
-          </p>
-        </Card>
-        <Card padding="sm">
-          <Badge variant="suspected">Suspected violation</Badge>
-          <p className="mt-1.5 text-2xl font-bold text-red-800 tabular-nums">
-            {summary.suspected}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            {summary.linkedIncidentsCount} linked incident(s)
-          </p>
-        </Card>
-        <Card padding="sm" className="col-span-2 lg:col-span-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Cash Recorded
-          </p>
-          <p className="mt-1 text-2xl font-bold text-navy-900 tabular-nums">
-            {formatCompactINR(summary.totalCash)}
-          </p>
-          <p className="text-[11px] text-red-700 mt-0.5">
-            {formatCompactINR(summary.suspectedCash)} suspected
-          </p>
-        </Card>
-      </section>
+      {/* Summary figures for the filtered set */}
+      <StatStrip
+        label="Report summary metrics"
+        className="print-avoid-break"
+        items={[
+          { label: 'Inspections', value: summary.total, detail: `${summary.uniqueVehicles} unique vehicles` },
+          { label: 'Cleared', value: summary.cleared, tone: 'green' },
+          { label: 'Document issue', value: summary.documentIssue, tone: 'amber', detail: 'No incident created' },
+          { label: 'Suspected violation', value: summary.suspected, tone: 'red', detail: `${summary.linkedIncidentsCount} linked incident(s)` },
+          { label: 'Cash recorded', value: formatCompactINR(summary.totalCash), detail: `${formatCompactINR(summary.suspectedCash)} suspected` },
+        ]}
+      />
 
       {/* Summary Charts */}
       <section className="grid grid-cols-1 xl:grid-cols-2 gap-5 print-avoid-break">
         <Card
           className="min-w-0"
-          title="Outcomes by Check Post"
+          title="Outcomes by check post"
           subtitle="Cleared (green), Document issue (amber), and Suspected violation (red)"
         >
           {summary.total === 0 ? (
@@ -1222,7 +1170,7 @@ export function ReportsPage() {
 
         <Card
           className="min-w-0"
-          title="Issues & Categories Breakdown"
+          title="Issues by category"
           subtitle="Recorded across document issues, selected inspection issues, and linked incidents"
         >
           {issueCategoryChartData.every((d) => d.Count === 0) ? (
@@ -1268,7 +1216,7 @@ export function ReportsPage() {
       <div
         role="tablist"
         aria-label="Report views"
-        className="no-print flex flex-wrap gap-2 border-b border-slate-200 pb-3"
+        className="no-print flex gap-1 overflow-x-auto border-b border-slate-300"
       >
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
@@ -1280,17 +1228,17 @@ export function ReportsPage() {
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
               className={[
-                'inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors cursor-pointer',
+                '-mb-px inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-[3px] px-3 text-sm font-semibold',
                 isActive
-                  ? 'border-navy-900 bg-navy-900 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+                  ? 'border-navy-900 text-navy-900'
+                  : 'border-transparent text-slate-600 hover:text-navy-900',
               ].join(' ')}
             >
               <span>{tab.label}</span>
               <span
                 className={[
-                  'rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums',
-                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700',
+                  'rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums',
+                  isActive ? 'bg-navy-900 text-white' : 'bg-slate-200 text-slate-700',
                 ].join(' ')}
               >
                 {tab.count}
@@ -1303,7 +1251,7 @@ export function ReportsPage() {
       {/* Active Report Table */}
       {activeTab === 'checkposts' && (
         <Card
-          title="Checkpost-wise Inspection Report"
+          title="By check post"
           subtitle="Separated cleared, document issue, and suspected violation counts per check post"
           padding="none"
           action={
@@ -1329,7 +1277,7 @@ export function ReportsPage() {
 
       {activeTab === 'vehicles' && (
         <Card
-          title="Vehicle-wise Inspection Report"
+          title="By vehicle"
           subtitle="Grouped by normalized registration number (ignoring spaces, hyphens, and letter case)"
           padding="none"
           action={
@@ -1355,7 +1303,7 @@ export function ReportsPage() {
 
       {activeTab === 'issues' && (
         <Card
-          title="Document Issue & Suspected Violation Report"
+          title="Document issues and suspected violations"
           subtitle="Document-only issues do not create incidents; suspected violations link to authorized-review incidents"
           padding="none"
           action={
@@ -1381,7 +1329,7 @@ export function ReportsPage() {
 
       {activeTab === 'cash' && (
         <Card
-          title="Cash & Goods Records"
+          title="Cash and goods"
           subtitle={`Total cash in filtered set: ${formatCurrency(summary.totalCash)} (${formatCurrency(summary.docIssueCash)} doc issue • ${formatCurrency(summary.suspectedCash)} suspected)`}
           padding="none"
           action={

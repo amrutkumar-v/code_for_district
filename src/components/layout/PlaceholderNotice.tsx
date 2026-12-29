@@ -35,7 +35,7 @@ export function PlaceholderNotice({
         </div>
 
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 mb-2">
+          <p className="text-xs font-semibold text-slate-600 mb-2">
             Planned Features
           </p>
           <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700">

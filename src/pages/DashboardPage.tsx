@@ -6,13 +6,10 @@ import {
   ArrowRight,
   BarChart3,
   BellRing,
-  Car,
   CheckCircle2,
   ClipboardCheck,
   FileWarning,
-  IndianRupee,
   Map as MapIcon,
-  MapPin,
   ShieldAlert,
   X,
 } from 'lucide-react';
@@ -34,8 +31,7 @@ import {
   PageHeader,
   Table,
   type BadgeVariant,
-  type TableColumn,
-} from '../components/ui';
+  type TableColumn, StatStrip } from '../components/ui';
 import {
   CATEGORY_LABELS,
   INCIDENT_STATUS_META,
@@ -498,13 +494,12 @@ export function DashboardPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Command Dashboard"
-        subtitle="Shivamogga district check post monitoring, suspected violation alerts, and live inspection trends."
+        subtitle="What needs review now, and how check posts are performing across the district."
         badge={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="navy">Monitoring</Badge>
             <Badge variant="active">Live cross-tab sync</Badge>
           </div>
         }
@@ -541,7 +536,7 @@ export function DashboardPage() {
       {newlyArrivedIncidents.length > 0 && (
         <div
           role="alert"
-          className="rounded-xl border-2 border-red-600 bg-red-50 px-4 py-3.5 shadow-sm"
+          className="rounded-lg border-2 border-red-600 bg-red-50 px-4 py-3.5"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex items-start gap-3 min-w-0">
@@ -641,21 +636,55 @@ export function DashboardPage() {
         </div>
       )}
 
+      <StatStrip
+        label="District figures"
+        items={[
+          {
+            label: 'Unacknowledged violations',
+            value: kpis.reportedIncidents,
+            tone: kpis.reportedIncidents > 0 ? 'red' : 'green',
+            detail: `${kpis.openIncidents} open, ${kpis.closedIncidents} closed`,
+            onSelect: () => navigate('/incidents'),
+          },
+          {
+            label: 'Vehicles inspected',
+            value: kpis.totalInspections,
+            detail: `${kpis.clearedCount} cleared, ${kpis.documentIssueCount} document issue, ${kpis.suspectedCount} suspected`,
+            onSelect: () => navigate('/history'),
+          },
+          {
+            label: 'Active check posts',
+            value: `${kpis.activePosts} / ${kpis.totalPosts}`,
+            tone: kpis.inactivePosts > 0 ? 'amber' : 'green',
+            detail: `${kpis.inactivePosts} inactive`,
+            onSelect: () => navigate('/map'),
+          },
+          {
+            label: 'Cash recorded',
+            value: formatCompactINR(kpis.totalCash),
+            detail: `${formatCompactINR(kpis.suspectedCash)} in suspected cases`,
+            onSelect: () => navigate('/reports'),
+          },
+        ]}
+      />
+
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-3">
+        <div className="min-w-0 space-y-4 xl:col-span-2">
       {/* Unacknowledged suspected violation alerts queue */}
       {unacknowledgedIncidents.length > 0 ? (
         <section
           aria-label="New-incident alerts"
-          className="rounded-xl border border-red-300 bg-white overflow-hidden shadow-xs"
+          className="overflow-hidden rounded-lg border border-slate-200 border-t-[3px] border-t-red-600 bg-white"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 bg-red-50 border-b border-red-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-slate-200">
             <div className="flex flex-wrap items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-red-700 shrink-0" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-red-900">
-                Pending Alerts — Unacknowledged Suspected Violations
+              <h2 className="font-display text-[17px] font-bold text-navy-900">
+                Awaiting acknowledgement
               </h2>
               <Badge variant="reported">{unacknowledgedIncidents.length} reported</Badge>
             </div>
-            <p className="text-xs text-red-800">
+            <p className="text-xs text-slate-600">
               Only an authorized officer can confirm a violation.
             </p>
           </div>
@@ -668,7 +697,7 @@ export function DashboardPage() {
               return (
                 <li
                   key={inc.id}
-                  className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-3 px-5 py-3.5 2xl:flex-row 2xl:items-center 2xl:justify-between"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -733,144 +762,8 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* 4 Primary KPI Cards */}
-      <section
-        aria-label="Key metrics"
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
-      >
-        <Card padding="md">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1.5 min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Active Posts
-              </p>
-              <p className="text-3xl font-bold text-navy-900 tabular-nums">
-                {kpis.activePosts}
-                <span className="text-base font-medium text-slate-500">
-                  {' '}
-                  / {kpis.totalPosts}
-                </span>
-              </p>
-            </div>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700">
-              <MapPin className="h-5 w-5" aria-hidden="true" />
-            </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <span className="inline-flex items-center gap-2">
-              <Badge variant="active">{kpis.activePosts} active</Badge>
-              <span>{kpis.inactivePosts} inactive</span>
-            </span>
-            <Link to="/map" className="font-semibold text-navy-700 hover:underline">
-              Map →
-            </Link>
-          </div>
-        </Card>
-
-        <Card padding="md">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1.5 min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Vehicles Inspected
-              </p>
-              <p className="text-3xl font-bold text-navy-900 tabular-nums">
-                {kpis.totalInspections}
-              </p>
-            </div>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy-50 border border-navy-100 text-navy-800">
-              <Car className="h-5 w-5" aria-hidden="true" />
-            </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <span className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="cleared">{kpis.clearedCount} cleared</Badge>
-              <Badge variant="amber">{kpis.documentIssueCount} doc issue</Badge>
-              <Badge variant="suspected">{kpis.suspectedCount} suspected</Badge>
-            </span>
-            <Link to="/history" className="font-semibold text-navy-700 hover:underline">
-              History →
-            </Link>
-          </div>
-        </Card>
-
-        <Card padding="md">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1.5 min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Open Incidents
-              </p>
-              <p className="text-3xl font-bold text-navy-900 tabular-nums">
-                {kpis.openIncidents}
-              </p>
-            </div>
-            <div
-              className={[
-                'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border',
-                kpis.reportedIncidents > 0
-                  ? 'bg-red-50 border-red-200 text-red-700'
-                  : kpis.openIncidents > 0
-                    ? 'bg-amber-50 border-amber-200 text-amber-800'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-700',
-              ].join(' ')}
-            >
-              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-            </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <span className="flex flex-wrap items-center gap-2">
-              {kpis.reportedIncidents > 0 ? (
-                <Badge variant="reported">{kpis.reportedIncidents} reported</Badge>
-              ) : (
-                <Badge variant="cleared">0 reported</Badge>
-              )}
-              <span>
-                {kpis.acknowledgedIncidents + kpis.investigatingIncidents} in progress •{' '}
-                {kpis.closedIncidents} closed
-              </span>
-            </span>
-            <Link to="/incidents" className="font-semibold text-navy-700 hover:underline">
-              Queue →
-            </Link>
-          </div>
-        </Card>
-
-        <Card padding="md">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1.5 min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Cash Recorded
-              </p>
-              <p className="text-2xl sm:text-3xl font-bold text-navy-900 tabular-nums truncate">
-                {formatCompactINR(kpis.totalCash)}
-              </p>
-            </div>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
-              <IndianRupee className="h-5 w-5" aria-hidden="true" />
-            </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-medium text-slate-800">
-                {formatCurrency(kpis.totalCash)}
-              </span>
-              {kpis.documentIssueCash > 0 && (
-                <span className="text-amber-800 font-medium">
-                  • {formatCompactINR(kpis.documentIssueCash)} doc issue
-                </span>
-              )}
-              <span className="text-red-700 font-medium">
-                • {formatCompactINR(kpis.suspectedCash)} suspected
-              </span>
-            </span>
-            <Link to="/reports" className="font-semibold text-navy-700 hover:underline">
-              Reports →
-            </Link>
-          </div>
-        </Card>
-      </section>
-
       {/* Charts Row */}
-      <section aria-label="Inspection charts" className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+      <section aria-label="Inspection charts" className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
         <Card
           className="min-w-0"
           title="Inspections by Check Post"
@@ -998,45 +891,8 @@ export function DashboardPage() {
         </Card>
       </section>
 
-      {/* P0/P1: District-Wide Vehicle Journey Monitoring */}
-      <JourneyMonitoringSection />
-
-      {/* Bottom Section: Check Post Overview Table (full-width for clean fit) + Live Activity Feed */}
-      <div className="space-y-5">
-        <Card
-          title="Check Post Summary"
-          subtitle="Click a row to inspect on the map; export detailed reports from /reports"
-          padding="none"
-          action={
-            <div className="flex items-center gap-3">
-              <Link
-                to="/map"
-                className="text-xs font-semibold text-navy-700 hover:text-navy-900 whitespace-nowrap"
-              >
-                Map →
-              </Link>
-              <Link
-                to="/reports"
-                className="text-xs font-semibold text-navy-700 hover:text-navy-900 whitespace-nowrap"
-              >
-                Export reports →
-              </Link>
-            </div>
-          }
-        >
-          <Table
-            columns={tableColumns}
-            data={checkPostRows}
-            keyExtractor={(row) => row.post.id}
-            onRowClick={(row) => navigate(`/map?post=${encodeURIComponent(row.post.id)}`)}
-            emptyMessage="No check posts registered."
-          />
-          <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
-            Document verification badges are <strong>Simulated</strong> in DEMO mode. Flagged items remain <strong>Suspected violations</strong>{' '}
-            until confirmed by an authorized officer.
-          </div>
-        </Card>
-
+        </div>
+        <div className="min-w-0 xl:sticky xl:top-[4.5rem]">
         <Card
           title="Live Activity Feed"
           subtitle="Recent inspections and incident updates synced across tabs"
@@ -1072,7 +928,7 @@ export function DashboardPage() {
               No recent activity matches this filter.
             </p>
           ) : (
-            <ul className="divide-y divide-slate-200 max-h-[460px] overflow-y-auto">
+            <ul className="divide-y divide-slate-200 max-h-[980px] overflow-y-auto">
               {activityItems.map((item) => {
                 const content = (
                   <div className="flex items-start gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50">
@@ -1150,7 +1006,46 @@ export function DashboardPage() {
             </Link>
           </div>
         </Card>
+        </div>
       </div>
+
+      {/* P0/P1: District-Wide Vehicle Journey Monitoring */}
+      <JourneyMonitoringSection />
+
+        <Card
+          title="Check Post Summary"
+          subtitle="Click a row to inspect on the map; export detailed reports from /reports"
+          padding="none"
+          action={
+            <div className="flex items-center gap-3">
+              <Link
+                to="/map"
+                className="text-xs font-semibold text-navy-700 hover:text-navy-900 whitespace-nowrap"
+              >
+                Map →
+              </Link>
+              <Link
+                to="/reports"
+                className="text-xs font-semibold text-navy-700 hover:text-navy-900 whitespace-nowrap"
+              >
+                Export reports →
+              </Link>
+            </div>
+          }
+        >
+          <Table
+            columns={tableColumns}
+            data={checkPostRows}
+            keyExtractor={(row) => row.post.id}
+            onRowClick={(row) => navigate(`/map?post=${encodeURIComponent(row.post.id)}`)}
+            emptyMessage="No check posts registered."
+          />
+          <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+            Document verification badges are <strong>Simulated</strong> in DEMO mode. Flagged items remain <strong>Suspected violations</strong>{' '}
+            until confirmed by an authorized officer.
+          </div>
+        </Card>
+
     </div>
   );
 }

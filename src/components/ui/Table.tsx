@@ -37,14 +37,14 @@ export function Table<T>({
       className={['w-full overflow-x-auto', className].filter(Boolean).join(' ')}
     >
       <table className="min-w-full divide-y divide-slate-200 text-sm">
-        <thead className="bg-slate-50">
+        <thead className="bg-slate-100/70">
           <tr>
             {columns.map((col) => (
               <th
                 key={col.key}
                 scope="col"
                 className={[
-                  'px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-700 whitespace-nowrap',
+                  'px-4 py-2.5 text-xs font-semibold text-slate-600 whitespace-nowrap',
                   ALIGN_CLASSES[col.align ?? 'left'],
                   col.headerClassName ?? '',
                 ]
@@ -97,7 +97,7 @@ export function Table<T>({
                     <td
                       key={col.key}
                       className={[
-                        'px-4 py-3 text-slate-800 align-middle',
+                        'px-4 py-2.5 text-slate-800 align-middle tabular-nums',
                         ALIGN_CLASSES[col.align ?? 'left'],
                         col.className ?? '',
                       ]

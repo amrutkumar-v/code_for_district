@@ -7,7 +7,6 @@ import {
   Eye,
   FileText,
   History,
-  IndianRupee,
   RotateCcw,
   Search,
 } from 'lucide-react';
@@ -22,8 +21,7 @@ import {
   Select,
   Table,
   type BadgeVariant,
-  type TableColumn,
-} from '../components/ui';
+  type TableColumn, PlateNumber, StatStrip } from '../components/ui';
 import {
   getVehicleHistory,
   normalizeVehicleNo,
@@ -242,8 +240,8 @@ export function HistoryPage() {
       header: 'Vehicle',
       render: (ins) => (
         <div className="min-w-[130px]">
-          <p className="font-mono text-sm font-semibold text-slate-900">{ins.vehicleNo}</p>
-          <p className="text-xs text-slate-600">{ins.vehicleType} • {ins.make}</p>
+          <PlateNumber value={ins.vehicleNo} />
+          <p className="mt-1 text-xs text-slate-600">{ins.vehicleType} • {ins.make}</p>
         </div>
       ),
     },
@@ -328,9 +326,9 @@ export function HistoryPage() {
     : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
-        title="Inspection History"
+        title="Inspection history"
         subtitle={
           isOfficer
             ? officerAssignedPostName
@@ -340,9 +338,6 @@ export function HistoryPage() {
         }
         badge={
           <div className="flex flex-wrap gap-2">
-            <Badge variant="navy">
-              {isOfficer ? 'Assigned Post Scope' : 'District-Wide'}
-            </Badge>
             <Badge variant="neutral" dot={false}>
               Simulated Checks
             </Badge>
@@ -372,63 +367,44 @@ export function HistoryPage() {
         </div>
       )}
 
-      {/* Outcome summary strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Matching Records
-          </p>
-          <p className="mt-1 text-2xl font-bold text-navy-900 tabular-nums">
-            {summary.total}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
-            Cleared
-          </p>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="text-2xl font-bold text-emerald-800 tabular-nums">
-              {summary.cleared}
-            </span>
-            <Badge variant="cleared" className="hidden sm:inline-flex">Green</Badge>
-          </div>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-900">
-            Document Issue
-          </p>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="text-2xl font-bold text-amber-800 tabular-nums">
-              {summary.documentIssue}
-            </span>
-            <Badge variant="amber" className="hidden sm:inline-flex">Amber</Badge>
-          </div>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-red-800">
-            Suspected Violation
-          </p>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="text-2xl font-bold text-red-800 tabular-nums">
-              {summary.suspected}
-            </span>
-            <Badge variant="suspected" className="hidden sm:inline-flex">Red</Badge>
-          </div>
-        </Card>
-        <Card padding="sm" className="col-span-2 sm:col-span-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
-            <IndianRupee className="h-3 w-3" aria-hidden="true" />
-            Cash Recorded
-          </p>
-          <p className="mt-1 text-xl font-bold text-navy-900 tabular-nums truncate">
-            {INR_FORMATTER.format(summary.totalCash)}
-          </p>
-        </Card>
-      </div>
+      {/* Outcome figures double as the outcome filter */}
+      <StatStrip
+        label="Matching records by outcome"
+        items={[
+          {
+            label: 'Matching records',
+            value: summary.total,
+            onSelect: () => setSelectedResult('all'),
+            selected: selectedResult === 'all',
+          },
+          {
+            label: 'Cleared',
+            value: summary.cleared,
+            tone: 'green',
+            onSelect: () => setSelectedResult('cleared'),
+            selected: selectedResult === 'cleared',
+          },
+          {
+            label: 'Document issue',
+            value: summary.documentIssue,
+            tone: 'amber',
+            onSelect: () => setSelectedResult('document_issue'),
+            selected: selectedResult === 'document_issue',
+          },
+          {
+            label: 'Suspected violation',
+            value: summary.suspected,
+            tone: 'red',
+            onSelect: () => setSelectedResult('suspected'),
+            selected: selectedResult === 'suspected',
+          },
+          { label: 'Cash recorded', value: INR_FORMATTER.format(summary.totalCash) },
+        ]}
+      />
 
       {/* Filters */}
       <Card
-        title="Search & Filters"
+        title="Find records"
         subtitle="Vehicle number search ignores spaces, hyphens, and letter case."
         action={
           <Button
@@ -455,7 +431,7 @@ export function HistoryPage() {
 
             {isOfficer ? (
               <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-semibold text-slate-800 tracking-wide uppercase">
+                <span className="text-xs font-semibold text-slate-800">
                   Check Post (Locked to Role)
                 </span>
                 <div className="flex min-h-[44px] items-center rounded-lg border border-slate-200 bg-slate-100 px-3 text-sm text-slate-700">
@@ -545,8 +521,8 @@ export function HistoryPage() {
 
       {/* Desktop table + mobile cards */}
       <Card
-        title="Inspection Records"
-        subtitle={`${filteredInspections.length} record(s) found • Tap any record for full evidence and details`}
+        title="Records"
+        subtitle={`${filteredInspections.length} record(s) found. Select a record for evidence and details.`}
         padding="none"
       >
         <div className="hidden md:block">
@@ -574,13 +550,17 @@ export function HistoryPage() {
                   key={ins.id}
                   type="button"
                   onClick={() => setSelectedInspection(ins)}
-                  className="w-full p-4 text-left space-y-2 hover:bg-navy-50/50 transition-colors cursor-pointer"
+                  className={`w-full cursor-pointer space-y-2 border-l-[3px] p-4 text-left hover:bg-navy-50/50 ${
+                    ins.result === 'suspected'
+                      ? 'border-l-red-600'
+                      : ins.result === 'document_issue'
+                        ? 'border-l-amber-500'
+                        : 'border-l-emerald-600'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="font-mono text-sm font-bold text-navy-900">
-                        {ins.vehicleNo}
-                      </p>
+                      <PlateNumber value={ins.vehicleNo} size="md" />
                       <p className="text-xs text-slate-600">
                         {ins.vehicleType} • {ins.make}
                       </p>
@@ -678,7 +658,7 @@ export function HistoryPage() {
 
             {/* Vehicle & trip details */}
             <section className="space-y-2.5">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <h4 className="text-xs font-semibold text-slate-600">
                 Vehicle & Trip Details
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
@@ -699,7 +679,7 @@ export function HistoryPage() {
                     key={item.label}
                     className="rounded-lg border border-slate-200 bg-white px-3 py-2"
                   >
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <p className="text-[11px] font-semibold text-slate-500">
                       {item.label}
                     </p>
                     <p
@@ -716,13 +696,13 @@ export function HistoryPage() {
 
             {/* Driver & passengers */}
             <section className="space-y-2.5">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <h4 className="text-xs font-semibold text-slate-600">
                 Driver & Passengers
               </h4>
               <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-3 text-sm">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
+                    <p className="text-[11px] text-slate-500 font-semibold">
                       Driver Name
                     </p>
                     <p className="font-semibold text-navy-900">
@@ -730,7 +710,7 @@ export function HistoryPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
+                    <p className="text-[11px] text-slate-500 font-semibold">
                       Phone
                     </p>
                     <p className="text-slate-800">
@@ -738,7 +718,7 @@ export function HistoryPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
+                    <p className="text-[11px] text-slate-500 font-semibold">
                       ID Proof
                     </p>
                     <p className="text-slate-800">
@@ -755,7 +735,7 @@ export function HistoryPage() {
 
                 {selectedInspection.passengers.length > 0 && (
                   <div className="border-t border-slate-200 pt-2.5">
-                    <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold mb-1.5">
+                    <p className="text-[11px] text-slate-500 font-semibold mb-1.5">
                       Passengers ({selectedInspection.passengers.length})
                     </p>
                     <ul className="flex flex-wrap gap-2">
@@ -780,7 +760,7 @@ export function HistoryPage() {
               selectedInspection.overrideReason ||
               selectedInspection.remarks) && (
               <section className="space-y-2.5">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                <h4 className="text-xs font-semibold text-slate-600">
                   Recorded Issues, Override Reason & Remarks
                 </h4>
                 <div className="space-y-2.5">
@@ -805,7 +785,7 @@ export function HistoryPage() {
                           : 'border-red-200 bg-red-50 text-red-950'
                       }`}
                     >
-                      <p className="text-xs font-semibold uppercase tracking-wide">
+                      <p className="text-xs font-semibold">
                         Issue Description
                       </p>
                       <p className="mt-1">{selectedInspection.issueDescription}</p>
@@ -814,7 +794,7 @@ export function HistoryPage() {
 
                   {selectedInspection.overrideReason && (
                     <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-                      <p className="text-xs font-semibold uppercase tracking-wide">
+                      <p className="text-xs font-semibold">
                         All Clear Override Reason
                       </p>
                       <p className="mt-1">{selectedInspection.overrideReason}</p>
@@ -823,7 +803,7 @@ export function HistoryPage() {
 
                   {selectedInspection.remarks && (
                     <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      <p className="text-xs font-semibold text-slate-600">
                         Officer Remarks
                       </p>
                       <p className="mt-1">{selectedInspection.remarks}</p>
@@ -835,12 +815,12 @@ export function HistoryPage() {
 
             {/* Cash & Goods */}
             <section className="space-y-2.5">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <h4 className="text-xs font-semibold text-slate-600">
                 Cash & Goods Declared
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
-                  <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
+                  <p className="text-[11px] text-slate-500 font-semibold">
                     Cash Amount
                   </p>
                   <p className="mt-0.5 font-bold text-navy-900">
@@ -848,7 +828,7 @@ export function HistoryPage() {
                   </p>
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
-                  <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
+                  <p className="text-[11px] text-slate-500 font-semibold">
                     Cash Purpose
                   </p>
                   <p className="mt-0.5 text-slate-800">
@@ -856,7 +836,7 @@ export function HistoryPage() {
                   </p>
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
-                  <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
+                  <p className="text-[11px] text-slate-500 font-semibold">
                     Goods Carried
                   </p>
                   <p className="mt-0.5 text-slate-800">
@@ -869,7 +849,7 @@ export function HistoryPage() {
             {/* Documents + per-document IndexedDB attachment previews */}
             <section className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                <h4 className="text-xs font-semibold text-slate-600">
                   Document Checks
                 </h4>
                 <Badge variant="amber" dot={false}>
@@ -941,7 +921,7 @@ export function HistoryPage() {
             {/* Linked Incidents */}
             {selectedIncidents.length > 0 && (
               <section className="space-y-2.5">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                <h4 className="text-xs font-semibold text-slate-600">
                   Linked Suspected Violation Incident(s)
                 </h4>
                 <div className="space-y-2">

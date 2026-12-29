@@ -225,7 +225,7 @@ export function DistrictAnalyticsPanel({
         {/* Summary KPI strip */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
           <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+            <p className="text-[10px] font-semibold text-slate-500">
               Inspections
             </p>
             <p className="text-xl font-bold text-navy-900 tabular-nums mt-0.5">
@@ -233,7 +233,7 @@ export function DistrictAnalyticsPanel({
             </p>
           </div>
           <div className="rounded-lg border border-red-200 bg-red-50/70 p-2.5">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-red-800">
+            <p className="text-[10px] font-semibold text-red-800">
               Incidents (open)
             </p>
             <p className="text-xl font-bold text-red-800 tabular-nums mt-0.5">
@@ -244,7 +244,7 @@ export function DistrictAnalyticsPanel({
             </p>
           </div>
           <div className="rounded-lg border border-navy-100 bg-navy-50/70 p-2.5">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-navy-800">
+            <p className="text-[10px] font-semibold text-navy-800">
               Expected arrivals
             </p>
             <p className="text-xl font-bold text-navy-900 tabular-nums mt-0.5">
@@ -252,7 +252,7 @@ export function DistrictAnalyticsPanel({
             </p>
           </div>
           <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
+            <p className="text-[10px] font-semibold text-emerald-800">
               Recorded arrivals
             </p>
             <p className="text-xl font-bold text-emerald-800 tabular-nums mt-0.5">
@@ -260,7 +260,7 @@ export function DistrictAnalyticsPanel({
             </p>
           </div>
           <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+            <p className="text-[10px] font-semibold text-amber-900">
               Route discrepancies
             </p>
             <p className="text-xl font-bold text-amber-800 tabular-nums mt-0.5">
@@ -268,7 +268,7 @@ export function DistrictAnalyticsPanel({
             </p>
           </div>
           <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+            <p className="text-[10px] font-semibold text-amber-900">
               Travel anomalies
             </p>
             <p className="text-xl font-bold text-amber-800 tabular-nums mt-0.5">
@@ -337,7 +337,7 @@ export function DistrictAnalyticsPanel({
         {/* Taluk summary table */}
         <div className="w-full min-w-0 overflow-x-auto rounded-xl border border-slate-200">
           <table className="min-w-full divide-y divide-slate-200 text-xs">
-            <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+            <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600">
               <tr>
                 <th className="px-3 py-2 text-left">Taluk</th>
                 <th className="px-2.5 py-2 text-right">Posts (Active)</th>
@@ -395,7 +395,7 @@ export function DistrictAnalyticsPanel({
 
         {/* Checkpost volume summary */}
         <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+          <p className="text-xs font-semibold text-slate-600">
             Inspection Volume by Checkpost ({analytics.byCheckPost.length})
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">

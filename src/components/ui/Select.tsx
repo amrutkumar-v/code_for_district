@@ -43,7 +43,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         {label && (
           <label
             htmlFor={selectId}
-            className="text-xs font-semibold text-slate-800 tracking-wide uppercase"
+            className="text-[13px] font-medium text-slate-700"
           >
             {label}
             {required && <span className="ml-0.5 text-red-700">*</span>}
@@ -64,7 +64,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
               ...style,
             }}
             className={[
-              'ecpms-select w-full appearance-none rounded-lg border bg-white pl-3 pr-9 py-2 text-sm text-slate-900 transition-colors disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed',
+              'ecpms-select w-full appearance-none rounded-lg border bg-white min-h-10 pl-3 pr-9 py-2 text-sm text-slate-900 transition-colors disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed',
               error
                 ? 'border-red-600 focus:border-red-700 focus-visible:outline-red-600'
                 : 'border-slate-300 hover:border-slate-400 focus:border-navy-700',

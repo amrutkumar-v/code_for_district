@@ -32,8 +32,7 @@ import {
   PageHeader,
   Select,
   Table,
-  type TableColumn,
-} from '../components/ui';
+  type TableColumn, StatStrip } from '../components/ui';
 import { useAppStore } from '../store';
 import {
   CHECK_POST_CATEGORIES,
@@ -485,18 +484,10 @@ export function CheckPostsPage() {
   const unassignedCount = checkPosts.filter((cp) => cp.officerIds.length === 0).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
-        title="Check Post Management"
+        title="Check posts"
         subtitle="Browse Shivamogga district check posts, coordinates, assigned officers, and inspection counts."
-        badge={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="active">{activeCount} active</Badge>
-            <Badge variant="neutral" dot={false}>
-              {canEdit ? 'Admin Edit Access' : 'View Only'}
-            </Badge>
-          </div>
-        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -550,39 +541,20 @@ export function CheckPostsPage() {
         </div>
       )}
 
-      {/* Quick KPI cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Total Posts
-          </p>
-          <p className="mt-1 text-2xl font-bold text-navy-900">{checkPosts.length}</p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
-            Active
-          </p>
-          <p className="mt-1 text-2xl font-bold text-emerald-800">{activeCount}</p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-            Inactive
-          </p>
-          <p className="mt-1 text-2xl font-bold text-slate-800">
-            {checkPosts.length - activeCount}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-900">
-            Unassigned Posts
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-800">{unassignedCount}</p>
-        </Card>
-      </div>
+      {/* Registry figures */}
+      <StatStrip
+        label="Check post registry summary"
+        items={[
+          { label: 'Total posts', value: checkPosts.length },
+          { label: 'Active', value: activeCount, tone: 'green' },
+          { label: 'Inactive', value: checkPosts.length - activeCount },
+          { label: 'Without an officer', value: unassignedCount, tone: 'amber' },
+        ]}
+      />
 
       {/* Filters */}
       <Card
-        title="Search & Filters"
+        title="Find a check post"
         action={
           <Button
             variant="ghost"
@@ -659,7 +631,7 @@ export function CheckPostsPage() {
       {/* Overview map */}
       {showOverviewMap && (
         <Card
-          title="District Check Post Map"
+          title="Locations"
           subtitle="Green (A) = Active, Grey (I) = Inactive. Click a pin for details."
         >
           <CheckPostOverviewMap
@@ -671,7 +643,7 @@ export function CheckPostsPage() {
 
       {/* List: Table on desktop, cards on mobile */}
       <Card
-        title="Configured Check Posts"
+        title="Registry"
         subtitle={`${filteredRows.length} check post(s) shown`}
         padding="none"
       >
@@ -903,7 +875,7 @@ export function CheckPostsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-navy-700" aria-hidden="true" />
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-800">
+                <span className="text-xs font-semibold text-slate-800">
                   Location Coordinates (Click map or drag pin)
                 </span>
               </div>
@@ -981,7 +953,7 @@ export function CheckPostsPage() {
           {/* Officer assignment */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-800">
+              <span className="text-xs font-semibold text-slate-800">
                 Assign Officers ({form.officerIds.length} selected)
               </span>
               <span className="text-[11px] text-slate-500">

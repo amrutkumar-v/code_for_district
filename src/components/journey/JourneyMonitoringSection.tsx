@@ -18,8 +18,7 @@ import {
   Input,
   Select,
   Table,
-  type TableColumn,
-} from '../ui';
+  type TableColumn, PlateNumber, StatStrip } from '../ui';
 import { JourneyDetailsModal } from './JourneyDetailsModal';
 import {
   JOURNEY_ALERT_STATUS_META,
@@ -213,9 +212,7 @@ export function JourneyMonitoringSection() {
       headerClassName: '!px-3',
       render: ({ journey }) => (
         <div className="min-w-[125px]">
-          <p className="font-mono text-xs font-bold text-navy-900">
-            {journey.displayVehicleNumber ?? journey.vehicleNumber}
-          </p>
+          <PlateNumber value={journey.displayVehicleNumber ?? journey.vehicleNumber} />
           <p className="font-mono text-[10px] text-slate-500">{journey.id}</p>
         </div>
       ),
@@ -317,10 +314,10 @@ export function JourneyMonitoringSection() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <Navigation className="h-5 w-5 text-navy-800" aria-hidden="true" />
-            <h2 className="text-lg font-bold text-navy-900 tracking-tight">
-              District Vehicle Journey Monitoring
+            <h2 className="font-display text-xl font-bold text-navy-900">
+              Vehicle journey monitoring
             </h2>
-            <Badge variant="amber">P0 • Demo Sync</Badge>
+            <Badge variant="amber">Demo sync</Badge>
           </div>
           <p className="text-xs text-slate-600 mt-1">
             Cross-checkpost journey correlation, expected arrivals, overdue observations, and route discrepancies.{' '}
@@ -374,72 +371,19 @@ export function JourneyMonitoringSection() {
       )}
 
       {/* Journey & Travel Time Intelligence KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5">
-        <Card padding="sm">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-            Active
-          </p>
-          <p className="mt-1 text-2xl font-bold text-navy-900 tabular-nums">
-            {kpis.active}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-            Expected Arr.
-          </p>
-          <p className="mt-1 text-2xl font-bold text-navy-800 tabular-nums">
-            {kpis.expectedArrivals}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">
-            Route Disc.
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
-            {kpis.discrepancies}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">
-            Overdue
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
-            {kpis.overdue}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-900">
-            Early Arr.
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
-            {kpis.earlyArrivals}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-900">
-            Late Arr.
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
-            {kpis.lateArrivals}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-900">
-            Open TTAD
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-800 tabular-nums">
-            {kpis.unresolvedTtad}
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
-            Completed
-          </p>
-          <p className="mt-1 text-2xl font-bold text-emerald-800 tabular-nums">
-            {kpis.completed}
-          </p>
-        </Card>
-      </div>
+      <StatStrip
+        label="Journey figures"
+        items={[
+          { label: 'Active', value: kpis.active },
+          { label: 'Expected arrivals', value: kpis.expectedArrivals },
+          { label: 'Route discrepancies', value: kpis.discrepancies, tone: 'amber' },
+          { label: 'Overdue', value: kpis.overdue, tone: 'amber' },
+          { label: 'Early arrivals', value: kpis.earlyArrivals, tone: 'amber' },
+          { label: 'Late arrivals', value: kpis.lateArrivals, tone: 'amber' },
+          { label: 'Open travel-time cases', value: kpis.unresolvedTtad, tone: 'amber' },
+          { label: 'Completed', value: kpis.completed, tone: 'green' },
+        ]}
+      />
 
       {/* Journey Alerts Requiring Supervisory Review */}
       {unresolvedAlerts.length > 0 ? (
@@ -463,60 +407,63 @@ export function JourneyMonitoringSection() {
               return (
                 <li
                   key={alert.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 text-xs"
+                  className="grid grid-cols-1 gap-3 border-l-[3px] border-l-amber-500 px-4 py-3 text-xs lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)_auto] lg:items-center"
                 >
-                  <div className="space-y-1 min-w-0">
+                  <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <AlertTriangle
-                        className="h-4 w-4 shrink-0 text-amber-600"
-                        aria-hidden="true"
-                      />
-                      <span className="font-mono font-bold text-navy-900">
-                        {j?.displayVehicleNumber ?? alert.vehicleNumber}
-                      </span>
-                      <Badge variant="amber">
-                        {JOURNEY_ALERT_TYPE_LABELS[alert.alertType]}
-                      </Badge>
+                      <PlateNumber value={j?.displayVehicleNumber ?? alert.vehicleNumber} />
                       <Badge variant={aMeta.variant}>{aMeta.label}</Badge>
-                      {linkedAnomaly && (
-                        <>
-                          <Badge variant="neutral" dot={false}>
-                            {formatDeviationText(linkedAnomaly.deviationMinutes)}
-                          </Badge>
-                          <Badge
-                            variant={ROUTE_SOURCE_META[linkedAnomaly.estimateSource].variant}
-                            dot={false}
-                          >
-                            {ROUTE_SOURCE_META[linkedAnomaly.estimateSource].label}
-                          </Badge>
-                        </>
-                      )}
                     </div>
-                    <p className="text-slate-700">
-                      Expected: <strong>{cpShort(alert.expectedCheckpostId)}</strong>
-                      {alert.actualCheckpostId
-                        ? ` • Observed at: ${cpShort(alert.actualCheckpostId)}`
-                        : ` • Overdue past ${graceMinutes}m grace (no arrival recorded)`}
-                      {linkedAnomaly
-                        ? ` • ${linkedAnomaly.actualDurationMinutes}m actual vs ${linkedAnomaly.expectedDurationMinutes}m expected`
-                        : ''}
-                      {linkedAnomaly?.explanationCategory
-                        ? ` • Category: ${EXPLANATION_CATEGORY_LABELS.get(linkedAnomaly.explanationCategory) ?? linkedAnomaly.explanationCategory}`
-                        : ''}
-                      {alert.driverExplanation
-                        ? ` • Note: "${alert.driverExplanation}"`
-                        : ''}
+                    <p className="flex items-center gap-1.5 font-semibold text-amber-900">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {JOURNEY_ALERT_TYPE_LABELS[alert.alertType]}
+                      {linkedAnomaly ? `, ${formatDeviationText(linkedAnomaly.deviationMinutes)}` : ''}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setSelectedJourneyId(alert.journeyId)}
-                    >
-                      Review / Timeline
-                    </Button>
+
+                  <div className="min-w-0 space-y-1.5">
+                    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-slate-200 bg-slate-200">
+                      <div className="bg-white px-3 py-1.5">
+                        <dt className="text-slate-500">Expected</dt>
+                        <dd className="text-sm font-semibold text-navy-900">
+                          {cpShort(alert.expectedCheckpostId)}
+                          {linkedAnomaly ? ` in ${linkedAnomaly.expectedDurationMinutes}m` : ''}
+                        </dd>
+                      </div>
+                      <div className="bg-amber-50 px-3 py-1.5">
+                        <dt className="text-amber-900">Observed</dt>
+                        <dd className="text-sm font-semibold text-amber-950">
+                          {alert.actualCheckpostId
+                            ? `${cpShort(alert.actualCheckpostId)}${linkedAnomaly ? ` in ${linkedAnomaly.actualDurationMinutes}m` : ''}`
+                            : `No arrival after ${graceMinutes}m grace`}
+                        </dd>
+                      </div>
+                    </dl>
+                    {linkedAnomaly && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={ROUTE_SOURCE_META[linkedAnomaly.estimateSource].variant} dot={false}>
+                          {ROUTE_SOURCE_META[linkedAnomaly.estimateSource].label}
+                        </Badge>
+                        {linkedAnomaly.explanationCategory && (
+                          <span className="text-slate-600">
+                            {EXPLANATION_CATEGORY_LABELS.get(linkedAnomaly.explanationCategory) ??
+                              linkedAnomaly.explanationCategory}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {alert.driverExplanation && (
+                      <p className="text-slate-600">Driver: "{alert.driverExplanation}"</p>
+                    )}
                   </div>
+
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setSelectedJourneyId(alert.journeyId)}
+                  >
+                    Review timeline
+                  </Button>
                 </li>
               );
             })}
@@ -616,9 +563,7 @@ export function JourneyMonitoringSection() {
               <li key={journey.id} className="p-4 space-y-2 text-xs">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="font-mono text-sm font-bold text-navy-900">
-                      {journey.displayVehicleNumber ?? journey.vehicleNumber}
-                    </p>
+                    <PlateNumber value={journey.displayVehicleNumber ?? journey.vehicleNumber} />
                     <p className="font-mono text-[11px] text-slate-500">{journey.id}</p>
                   </div>
                   <Badge variant={JOURNEY_STATUS_META[effectiveStatus].variant}>

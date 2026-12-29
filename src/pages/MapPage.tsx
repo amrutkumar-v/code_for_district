@@ -844,13 +844,13 @@ export function MapPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <PageHeader
-        title="Shivamogga District GIS Command Centre"
-        subtitle="Verified OpenStreetMap administrative boundaries, taluks, road network, checkpost registry, journey observations, and aggregate analytics."
+        className="!mb-1"
+        title="District map"
+        subtitle="Check posts, open incidents and recorded journeys across Shivamogga district."
         badge={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="navy">WGS84 • ODbL 1.0</Badge>
             <Badge variant="amber">Demo checkposts • Real geography</Badge>
             <Badge variant={effectiveVectorMode ? 'amber' : 'active'}>
               {effectiveVectorMode ? 'Offline Vector Mode' : 'OSM + Vector Overlay'}
@@ -885,23 +885,6 @@ export function MapPage() {
           </div>
         }
       />
-
-      {/* Explicit Data Provenance & Non-GPS Notice */}
-      <div
-        role="note"
-        className="flex items-start gap-2.5 rounded-xl border border-navy-100 bg-navy-50 px-4 py-2.5 text-xs text-navy-900"
-      >
-        <Info className="h-4 w-4 shrink-0 text-navy-700 mt-0.5" aria-hidden="true" />
-        <p>
-          <strong>Data provenance:</strong> District &amp; 7 taluk boundaries, roads, rivers,
-          towns, and neighbouring districts are <strong>real WGS84 OpenStreetMap data</strong>{' '}
-          (rel/2020649, © OSM contributors, ODbL 1.0, cached locally). Checkpost pins labelled{' '}
-          <strong>DEMO</strong> are placed on verified real roads for demonstration and are{' '}
-          <strong>not</strong> official police installations. Solid lines connect recorded
-          checkpoint visits; dashed lines indicate declared/estimated routes —{' '}
-          <strong>never</strong> continuous live GPS tracking.
-        </p>
-      </div>
 
       {/* Offline / Degraded status */}
       {(effectiveVectorMode || geoError) && (
@@ -1046,14 +1029,14 @@ export function MapPage() {
       </Card>
 
       {/* Main Map + Right Sidebar */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start min-w-0">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start min-w-0">
         <Card padding="none" className="xl:col-span-8 min-w-0 overflow-hidden">
           <div
             ref={mapShellRef}
             className={
               isFullscreen
-                ? 'fixed inset-0 z-[1000] h-screen w-screen bg-slate-100'
-                : 'relative h-[430px] sm:h-[540px] xl:h-[620px] w-full bg-slate-100'
+                ? 'fixed inset-0 z-[1150] h-screen w-screen bg-slate-100'
+                : 'relative h-[62vh] min-h-[420px] w-full bg-slate-100 xl:h-[calc(100vh-17rem)] xl:min-h-[540px]'
             }
           >
             <MapContainer
@@ -1614,7 +1597,7 @@ export function MapPage() {
                   </div>
                   {['Base Geography', 'Operations', 'Journeys', 'Analytics'].map((grp) => (
                     <div key={grp} className="space-y-1.5">
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      <p className="text-[10px] font-bold text-slate-500">
                         {grp}
                       </p>
                       {layerItems
@@ -1741,7 +1724,7 @@ export function MapPage() {
         </Card>
 
         {/* Right Column: Tabbed Info / Journeys / Routing Panel */}
-        <div className="xl:col-span-4 space-y-4">
+        <div className="min-w-0 space-y-3 xl:col-span-4 xl:max-h-[max(calc(100vh-14rem),600px)] xl:overflow-y-auto">
           <div className="grid grid-cols-3 rounded-xl border border-slate-200 bg-white p-1 shadow-xs text-xs font-semibold">
             {(
               [
@@ -2166,7 +2149,7 @@ export function MapPage() {
                 subtitle="Select to focus map"
                 padding="none"
               >
-                <ul className="divide-y divide-slate-200 max-h-[290px] overflow-y-auto">
+                <ul className="divide-y divide-slate-200 max-h-[290px] overflow-y-auto xl:max-h-none">
                   {filteredPosts.map((item) => {
                     const isSelected = selectedPostId === item.post.id;
                     const disc = item.unresolvedDiscrepancies + item.travelTimeAnomalies;
@@ -2216,6 +2199,18 @@ export function MapPage() {
           )}
         </div>
       </div>
+
+      {/* Explicit Data Provenance & Non-GPS Notice */}
+      <p role="note" className="flex items-start gap-2 text-xs leading-relaxed text-slate-600">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-navy-700" aria-hidden="true" />
+        <span>
+          District and taluk boundaries, roads, rivers and towns are <strong>OpenStreetMap data</strong> (WGS84,
+          rel/2020649, © OSM contributors, ODbL 1.0, cached locally). Check post pins labelled <strong>DEMO</strong>{' '}
+          sit on real roads for demonstration and are <strong>not</strong> official police installations. Solid lines
+          connect recorded check post visits; dashed lines are declared or estimated routes,{' '}
+          <strong>never</strong> live GPS tracking.
+        </span>
+      </p>
 
       {/* District-Level Aggregate Geographical Analytics */}
       <DistrictAnalyticsPanel

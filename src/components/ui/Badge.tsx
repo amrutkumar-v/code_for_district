@@ -36,19 +36,19 @@ const STYLES: Record<BadgeVariant, { container: string; dot: string }> = {
     dot: 'bg-slate-500',
   },
   green: {
-    container: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    container: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     dot: 'bg-emerald-600',
   },
   active: {
-    container: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    container: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     dot: 'bg-emerald-600',
   },
   cleared: {
-    container: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    container: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     dot: 'bg-emerald-600',
   },
   verified: {
-    container: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    container: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     dot: 'bg-emerald-600',
   },
   closed: {
@@ -60,43 +60,43 @@ const STYLES: Record<BadgeVariant, { container: string; dot: string }> = {
     dot: 'bg-slate-500',
   },
   amber: {
-    container: 'bg-amber-50 text-amber-900 border-amber-300',
+    container: 'bg-amber-50 text-amber-900 border-amber-200',
     dot: 'bg-amber-600',
   },
   pending: {
-    container: 'bg-amber-50 text-amber-900 border-amber-300',
+    container: 'bg-amber-50 text-amber-900 border-amber-200',
     dot: 'bg-amber-600',
   },
   acknowledged: {
-    container: 'bg-amber-50 text-amber-900 border-amber-300',
+    container: 'bg-amber-50 text-amber-900 border-amber-200',
     dot: 'bg-amber-600',
   },
   investigating: {
-    container: 'bg-amber-50 text-amber-900 border-amber-300',
+    container: 'bg-amber-50 text-amber-900 border-amber-200',
     dot: 'bg-amber-600',
   },
   expired: {
-    container: 'bg-amber-50 text-amber-900 border-amber-300',
+    container: 'bg-amber-50 text-amber-900 border-amber-200',
     dot: 'bg-amber-600',
   },
   mismatch: {
-    container: 'bg-amber-50 text-amber-900 border-amber-300',
+    container: 'bg-amber-50 text-amber-900 border-amber-200',
     dot: 'bg-amber-600',
   },
   red: {
-    container: 'bg-red-50 text-red-800 border-red-300',
+    container: 'bg-red-50 text-red-800 border-red-200',
     dot: 'bg-red-600',
   },
   suspected: {
-    container: 'bg-red-50 text-red-800 border-red-300',
+    container: 'bg-red-50 text-red-800 border-red-200',
     dot: 'bg-red-600',
   },
   reported: {
-    container: 'bg-red-50 text-red-800 border-red-300',
+    container: 'bg-red-50 text-red-800 border-red-200',
     dot: 'bg-red-600',
   },
   missing: {
-    container: 'bg-red-50 text-red-800 border-red-300',
+    container: 'bg-red-50 text-red-800 border-red-200',
     dot: 'bg-red-600',
   },
 };
@@ -118,7 +118,7 @@ export function Badge({
     <span
       className={[
         hasExplicitDisplay ? '' : 'inline-flex',
-        'items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-tight whitespace-nowrap',
+        'items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-xs font-medium leading-tight whitespace-nowrap',
         style.container,
         className,
       ]
@@ -128,7 +128,7 @@ export function Badge({
     >
       {dot && (
         <span
-          className={`h-1.5 w-1.5 rounded-full shrink-0 ${style.dot}`}
+          className={`h-1.5 w-1.5 rounded-[1px] shrink-0 ${style.dot}`}
           aria-hidden="true"
         />
       )}

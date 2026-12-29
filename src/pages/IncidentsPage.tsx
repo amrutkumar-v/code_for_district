@@ -17,8 +17,7 @@ import {
   PageHeader,
   Select,
   Table,
-  type TableColumn,
-} from '../components/ui';
+  type TableColumn, PlateNumber, StatStrip } from '../components/ui';
 import {
   CATEGORY_LABELS,
   INCIDENT_STATUS_META,
@@ -276,10 +275,8 @@ export function IncidentsPage() {
       headerClassName: '!px-3',
       render: (row) => (
         <div className="min-w-[115px]">
-          <p className="font-mono text-xs font-semibold text-navy-900">
-            {row.vehicleNo}
-          </p>
-          <p className="text-[11px] text-slate-500 font-mono">
+          <PlateNumber value={row.vehicleNo} />
+          <p className="mt-1 font-mono text-[11px] text-slate-500">
             {row.incident.id} • {row.refNo}
           </p>
         </div>
@@ -385,54 +382,23 @@ export function IncidentsPage() {
     },
   ];
 
-  const summaryCards: {
+  const statusStages: {
     status: IncidentStatus;
     label: string;
     description: string;
-    accent: string;
-    badgeVariant: 'reported' | 'acknowledged' | 'investigating' | 'closed';
+    tone: 'red' | 'amber' | 'default';
   }[] = [
-    {
-      status: 'reported',
-      label: 'Reported',
-      description: 'Awaiting acknowledgement',
-      accent: 'border-red-200 bg-red-50/50',
-      badgeVariant: 'reported',
-    },
-    {
-      status: 'acknowledged',
-      label: 'Acknowledged',
-      description: 'Seen by command centre',
-      accent: 'border-amber-200 bg-amber-50/50',
-      badgeVariant: 'acknowledged',
-    },
-    {
-      status: 'investigating',
-      label: 'Investigating',
-      description: 'Active supervisory review',
-      accent: 'border-amber-300 bg-amber-50/70',
-      badgeVariant: 'investigating',
-    },
-    {
-      status: 'closed',
-      label: 'Closed',
-      description: 'Review completed',
-      accent: 'border-slate-200 bg-slate-50',
-      badgeVariant: 'closed',
-    },
+    { status: 'reported', label: 'Reported', description: 'Awaiting acknowledgement', tone: 'red' },
+    { status: 'acknowledged', label: 'Acknowledged', description: 'Seen by command centre', tone: 'amber' },
+    { status: 'investigating', label: 'Investigating', description: 'Under supervisory review', tone: 'amber' },
+    { status: 'closed', label: 'Closed', description: 'Review completed', tone: 'default' },
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
-        title="Incident Management"
-        subtitle="Track, filter, sort, and review suspected violations escalated from check post inspections."
-        badge={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="suspected">Suspected violations</Badge>
-            <Badge variant="active">Live store sync</Badge>
-          </div>
-        }
+        title="Incidents"
+        subtitle="Suspected violations from check post inspections, awaiting review by an authorized officer."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -453,50 +419,22 @@ export function IncidentsPage() {
         }
       />
 
-      {/* Clickable Summary Cards */}
-      <section
-        aria-label="Incident status summary"
-        className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
-      >
-        {summaryCards.map((card) => {
-          const isActive = statusFilter === card.status;
-          return (
-            <button
-              key={card.status}
-              type="button"
-              onClick={() =>
-                setStatusFilter((prev) =>
-                  prev === card.status ? 'all' : card.status
-                )
-              }
-              aria-pressed={isActive}
-              className={[
-                'text-left rounded-xl border p-4 transition-all cursor-pointer',
-                isActive
-                  ? 'ring-2 ring-navy-600 border-navy-600 bg-white shadow-sm'
-                  : `${card.accent} hover:shadow-xs`,
-              ].join(' ')}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <Badge variant={card.badgeVariant}>{card.label}</Badge>
-                {isActive && (
-                  <span className="text-[10px] font-semibold text-navy-700 uppercase">
-                    Filtered
-                  </span>
-                )}
-              </div>
-              <p className="mt-2.5 text-3xl font-bold text-navy-900 tabular-nums">
-                {statusCounts[card.status]}
-              </p>
-              <p className="mt-0.5 text-xs text-slate-600">{card.description}</p>
-            </button>
-          );
-        })}
-      </section>
+      {/* Review pipeline, in workflow order. Selecting a stage filters the queue. */}
+      <StatStrip
+        label="Incidents by review stage"
+        items={statusStages.map((stage) => ({
+          label: stage.label,
+          value: statusCounts[stage.status],
+          detail: stage.description,
+          tone: stage.tone,
+          selected: statusFilter === stage.status,
+          onSelect: () => setStatusFilter((prev) => (prev === stage.status ? 'all' : stage.status)),
+        }))}
+      />
 
       {/* Filters */}
       <Card
-        title="Filter & Sort Incidents"
+        title="Filter and sort"
         subtitle="Only an authorized officer can confirm a violation. Records stay suspected until reviewed."
         action={
           hasActiveFilters ? (
@@ -575,7 +513,7 @@ export function IncidentsPage() {
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pt-3 border-t border-slate-200">
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1.5">
-                <span className="block text-xs font-semibold text-slate-800 tracking-wide uppercase">
+                <span className="block text-xs font-semibold text-slate-800">
                   Date Range
                 </span>
                 <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-xs">
@@ -626,7 +564,7 @@ export function IncidentsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-semibold uppercase tracking-wide text-slate-600">
+              <span className="font-semibold text-slate-600">
                 Sort by:
               </span>
               {(
@@ -662,7 +600,7 @@ export function IncidentsPage() {
 
       {/* Results */}
       <Card
-        title={`Incidents Queue (${rows.length} of ${incidents.length})`}
+        title={`Queue (${rows.length} of ${incidents.length})`}
         subtitle="Click any incident row to view inspection details, evidence gallery, assignment, and timeline."
         padding="none"
       >
@@ -707,12 +645,19 @@ export function IncidentsPage() {
               {rows.map((row) => {
                 const statusMeta = INCIDENT_STATUS_META[row.incident.status];
                 return (
-                  <li key={row.incident.id} className="p-4 space-y-2.5">
+                  <li
+                    key={row.incident.id}
+                    className={`space-y-2.5 border-l-[3px] p-4 ${
+                      row.incident.status === 'reported'
+                        ? 'border-l-red-600'
+                        : row.incident.status === 'closed'
+                          ? 'border-l-slate-300'
+                          : 'border-l-amber-500'
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="font-mono text-sm font-bold text-navy-900">
-                          {row.vehicleNo}
-                        </p>
+                        <PlateNumber value={row.vehicleNo} size="md" />
                         <p className="text-[11px] font-mono text-slate-500">
                           {row.incident.id} • {row.refNo}
                         </p>

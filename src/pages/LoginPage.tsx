@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
-  Info,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -19,7 +18,8 @@ import { ROLE_HOME, ROLE_LABELS } from '../config/routes';
 import { backendDataProvider } from '../lib/dataProvider';
 import { useAppStore } from '../store';
 import type { User, UserRole } from '../types';
-import { Badge, Button, Card, Input, Select } from '../components/ui';
+import { Badge, Button, Input, Select } from '../components/ui';
+import { DISTRICT_PATH, DISTRICT_POSTS, DISTRICT_VIEWBOX, TALUK_PATH } from '../data/districtOutline';
 
 const ROLE_ORDER: UserRole[] = ['officer', 'supervisor', 'admin'];
 
@@ -175,35 +175,65 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center px-4 py-6 sm:px-6 sm:py-10">
-      <div className="mx-auto w-full max-w-5xl space-y-6">
-        {/* Brand Header — plain typographic monogram only, no government logos/emblems */}
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-navy-900 text-white font-bold text-lg tracking-tight shadow-xs"
-              aria-hidden="true"
-            >
-              EC
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold text-navy-900 tracking-tight">
-                Election Check Post Management System
-              </h1>
-              <p className="text-sm text-slate-600">
-                Shivamogga District Police — Command Console
-              </p>
-            </div>
+    <div className="flex min-h-screen flex-col bg-white lg:flex-row">
+      {/* Identity panel: district outline drawn from the same boundaries the GIS uses */}
+      <section className="relative flex flex-col overflow-hidden bg-navy-950 px-5 py-5 text-white sm:px-8 lg:sticky lg:top-0 lg:h-screen lg:w-[46%] lg:px-12 lg:py-10">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border-2 border-khaki-400 font-display text-sm font-bold text-khaki-300"
+            aria-hidden="true"
+          >
+            ECP
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="leading-tight">
+            <p className="font-display text-base font-bold">ECP Shivamogga</p>
+            <p className="text-xs text-slate-300">Shivamogga District Police</p>
+          </div>
+        </div>
+
+        <div className="mt-6 lg:mt-12">
+          <h1 className="max-w-[14ch] font-display text-3xl font-bold leading-[1.08] sm:text-4xl xl:text-5xl">
+            Election Check Post Management System
+          </h1>
+          <p className="mt-3 max-w-[46ch] text-sm leading-relaxed text-slate-300 lg:text-base">
+            Vehicle inspections, journey tracking and suspected-violation review across the district's check posts.
+          </p>
+        </div>
+
+        <div className="relative mt-8 hidden min-h-0 flex-1 lg:block">
+          <svg
+            viewBox={DISTRICT_VIEWBOX}
+            className="h-full w-full"
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label="Outline of Shivamogga district with check post locations"
+          >
+            <path d={TALUK_PATH} fill="none" stroke="#2b4a7a" strokeWidth="1.5" />
+            <path d={DISTRICT_PATH} fill="none" stroke="#c9a961" strokeWidth="2.5" strokeLinejoin="round" />
+            {DISTRICT_POSTS.map(([x, y]) => (
+              <g key={`${x}-${y}`}>
+                <circle cx={x} cy={y} r="11" fill="#c9a961" opacity="0.18" />
+                <circle cx={x} cy={y} r="4.5" fill="#fff" />
+              </g>
+            ))}
+          </svg>
+        </div>
+
+        <p className="mt-4 hidden text-xs text-slate-400 lg:block">
+          Boundaries © OpenStreetMap contributors (ODbL).{backendMode ? '' : ' Check post locations are illustrative.'}
+        </p>
+      </section>
+
+      <main className="flex flex-1 flex-col justify-center px-4 py-6 sm:px-8 lg:px-12 lg:py-10">
+        <div className="mx-auto w-full max-w-md space-y-5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant={backendMode ? 'active' : 'amber'}>
-              {backendMode ? 'Backend API Mode' : 'DEMO Mode'}
+              {backendMode ? 'Backend API mode' : 'DEMO mode'}
             </Badge>
             <Badge variant="neutral" dot={false}>
-              {backendMode ? 'No fictional fallback' : 'Fictional Data'}
+              {backendMode ? 'No fictional fallback' : 'Fictional data'}
             </Badge>
           </div>
-        </header>
 
         {/* Session expiration alert */}
         {isExpired && !currentUser && (
@@ -258,16 +288,17 @@ export function LoginPage() {
           </div>
         )}
 
-        {/* Main 1-column (mobile) / 2-column (desktop) layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left: Backend Credential Sign-in OR Demo Account Picker */}
+
           {backendMode ? (
-            <Card
-              title="Authorized Sign-in"
-              subtitle="Sign in with your centralized backend credentials. Demo accounts are disabled in BACKEND mode."
-              action={<Badge variant="active" dot={false}>POST /api/auth/login</Badge>}
-              className="lg:col-span-5"
-            >
+            <section aria-labelledby="signin-title" className="space-y-4">
+              <div>
+                <h2 id="signin-title" className="font-display text-2xl font-bold text-navy-900">
+                  Authorized sign-in
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Use your official credentials. Access is decided by the server for every request.
+                </p>
+              </div>
               <form onSubmit={(e) => void handleBackendSignIn(e)} noValidate className="space-y-4">
                 <Input
                   label="Badge / User ID or Email"
@@ -304,224 +335,110 @@ export function LoginPage() {
                   Credentials are sent solely to the configured backend API. Fictional demo records are never substituted on failure.
                 </p>
               </form>
-            </Card>
+            </section>
           ) : (
-          <Card
-            title="Demo login"
-            subtitle="Choose a role and account to sign in without a password."
-            action={<Badge variant="navy" dot={false}>No password</Badge>}
-            className="lg:col-span-5"
-          >
-            <form onSubmit={handleFormSubmit} noValidate className="space-y-4">
-              <Select
-                label="Role"
-                value={roleFilter}
-                onChange={handleRoleFilterChange}
-                className="min-h-[44px]"
-                options={[
-                  { value: 'all', label: 'All roles (10 demo accounts)' },
-                  { value: 'officer', label: `${ROLE_LABELS.officer} (7)` },
-                  { value: 'supervisor', label: `${ROLE_LABELS.supervisor} (2)` },
-                  { value: 'admin', label: `${ROLE_LABELS.admin} (1)` },
-                ]}
-              />
-
-              <Select
-                label="Account"
-                value={selectedUserId}
-                onChange={(e) => {
-                  setSelectedUserId(e.target.value);
-                  if (error) setError('');
-                }}
-                placeholder="Select a demo user..."
-                className="min-h-[44px]"
-                error={error || undefined}
-                options={filteredUsers.map((u) => {
-                  const post = getCheckPost(u.checkPostId);
-                  return {
-                    value: u.id,
-                    label: post
-                      ? `${u.name} — ${ROLE_LABELS[u.role]} (${post.policeStation})`
-                      : `${u.name} — ${ROLE_LABELS[u.role]}`,
-                  };
-                })}
-              />
-
-              {selectedUser && (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                      Selected destination
-                    </span>
-                    <Badge variant={ROLE_META[selectedUser.role].badgeVariant}>
-                      {ROLE_LABELS[selectedUser.role]}
-                    </Badge>
-                  </div>
-                  <p className="text-sm font-medium text-navy-900">
-                    Redirects to{' '}
-                    <code className="font-mono text-xs rounded bg-white border border-slate-200 px-1.5 py-0.5 text-navy-800">
-                      {ROLE_HOME[selectedUser.role]}
-                    </code>
+            <>
+              <section aria-labelledby="roles-title" className="space-y-3">
+                <div>
+                  <h2 id="roles-title" className="font-display text-2xl font-bold text-navy-900">
+                    Sign in
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Pick a role to open its workspace. Demo accounts need no password.
                   </p>
-                  {selectedUser.checkPostId && (
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-slate-700">
-                      <span>
-                        Assigned post:{' '}
-                        <strong>
-                          {getCheckPost(selectedUser.checkPostId)?.name ??
-                            selectedUser.checkPostId}
-                        </strong>
-                      </span>
-                      {getCheckPost(selectedUser.checkPostId)?.status && (
-                        <Badge
-                          variant={
-                            getCheckPost(selectedUser.checkPostId)?.status === 'active'
-                              ? 'active'
-                              : 'inactive'
-                          }
-                        >
-                          {getCheckPost(selectedUser.checkPostId)?.status === 'active'
-                            ? 'Active'
-                            : 'Inactive'}
-                        </Badge>
-                      )}
-                    </div>
-                  )}
                 </div>
-              )}
 
-              <Button
-                type="submit"
-                fullWidth
-                size="lg"
-                className="min-h-[48px]"
-                leftIcon={<LogIn className="h-4 w-4" />}
-              >
-                Sign in (Demo login)
-              </Button>
+                <div className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-300">
+                  {featuredDemoUsers.map((user) => {
+                    const meta = ROLE_META[user.role];
+                    const Icon = meta.icon;
+                    const post = getCheckPost(user.checkPostId);
 
-              <div className="flex items-start gap-2.5 rounded-lg border border-navy-100 bg-navy-50 px-3 py-2.5 text-xs text-navy-900">
-                <Info
-                  className="h-4 w-4 shrink-0 text-navy-700 mt-0.5"
-                  aria-hidden="true"
-                />
-                <p>
-                  Sessions stay isolated per browser tab (
-                  <code className="font-mono">sessionStorage</code>), so open two
-                  tabs to test Officer and Supervisor views side by side while
-                  shared records sync live.
-                </p>
-              </div>
-            </form>
-          </Card>
-          )}
-
-          {/* Right: Quick One-Tap Demo Users per Role (DEMO mode only) OR Backend Integration Notice */}
-          {backendMode ? (
-            <Card
-              title="Backend Integration Active"
-              subtitle="Connected to centralized authentication and REST API contracts."
-              className="lg:col-span-7"
-            >
-              <div className="space-y-3 text-xs text-slate-700">
-                <p>
-                  This frontend is configured with <code className="font-mono font-semibold">VITE_DATA_MODE=backend</code>.
-                  Quick demo account buttons and fictional sample data resets are strictly disabled to prevent accidental contamination of real records.
-                </p>
-                <p className="rounded-lg border border-navy-100 bg-navy-50 px-3 py-2 text-navy-900">
-                  <strong>Security notice:</strong> Sessions are managed server-side (HttpOnly cookie or configured token adapter). Frontend route guards are for usability only; authorization is enforced by the backend on every request.
-                </p>
-              </div>
-            </Card>
-          ) : (
-          <Card
-            title="Quick access by role"
-            subtitle="One-tap Demo login for each role. Document checks are labeled Simulated."
-            action={<Badge variant="neutral" dot={false}>3 roles</Badge>}
-            className="lg:col-span-7"
-          >
-            <div className="space-y-3">
-              {featuredDemoUsers.map((user) => {
-                const meta = ROLE_META[user.role];
-                const Icon = meta.icon;
-                const post = getCheckPost(user.checkPostId);
-
-                return (
-                  <button
-                    key={user.id}
-                    type="button"
-                    onClick={() => signInAs(user.id)}
-                    className="group w-full min-h-[64px] rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-navy-600 hover:bg-navy-50/50 focus-visible:outline-2 focus-visible:outline-navy-700 cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy-50 border border-navy-100 text-navy-800">
+                    return (
+                      <button
+                        key={user.id}
+                        type="button"
+                        onClick={() => signInAs(user.id)}
+                        className="group flex min-h-[72px] w-full cursor-pointer items-center gap-3.5 bg-white px-4 py-3 text-left hover:bg-navy-50 focus-visible:-outline-offset-2"
+                      >
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-navy-900 text-white">
                           <Icon className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-navy-900">
-                              {user.name}
-                            </span>
-                            <Badge variant={meta.badgeVariant}>
-                              {ROLE_LABELS[user.role]}
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-slate-600">
-                            {meta.description}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                            <span>
-                              Opens{' '}
-                              <code className="font-mono font-medium text-navy-800">
-                                {ROLE_HOME[user.role]}
-                              </code>
-                            </span>
-                            {post && (
-                              <span className="inline-flex items-center gap-1.5">
-                                <span aria-hidden="true">•</span>
-                                <span>{post.policeStation}</span>
-                                <Badge
-                                  variant={
-                                    post.status === 'active' ? 'active' : 'inactive'
-                                  }
-                                >
-                                  {post.status === 'active' ? 'Active' : 'Inactive'}
-                                </Badge>
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <ArrowRight
-                        className="h-5 w-5 shrink-0 text-slate-400 mt-2 transition-transform group-hover:translate-x-0.5 group-hover:text-navy-800"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  </button>
-                );
-              })}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-navy-900">{ROLE_LABELS[user.role]}</span>
+                          <span className="block text-xs leading-snug text-slate-600">{meta.description}</span>
+                          <span className="mt-0.5 block text-xs text-slate-500">
+                            {user.name}
+                            {post ? `, ${post.policeStation}` : ''}
+                          </span>
+                        </span>
+                        <ArrowRight
+                          className="h-5 w-5 shrink-0 text-slate-400 group-hover:text-navy-800"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
 
-              {/* Expandable list of all demo users */}
-              <div className="pt-2 border-t border-slate-200">
+              <section aria-labelledby="account-title" className="space-y-3 border-t border-slate-200 pt-5">
+                <h2 id="account-title" className="text-sm font-semibold text-navy-900">
+                  Or choose a specific account
+                </h2>
+                <form onSubmit={handleFormSubmit} noValidate className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Select
+                      label="Role"
+                      value={roleFilter}
+                      onChange={handleRoleFilterChange}
+                      className="min-h-[44px]"
+                      options={[
+                        { value: 'all', label: `All roles (${users.length})` },
+                        ...ROLE_ORDER.map((role) => ({
+                          value: role,
+                          label: `${ROLE_LABELS[role]} (${users.filter((u) => u.role === role).length})`,
+                        })),
+                      ]}
+                    />
+                    <Select
+                      label="Account"
+                      value={selectedUserId}
+                      onChange={(e) => {
+                        setSelectedUserId(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder="Select a demo user..."
+                      className="min-h-[44px]"
+                      error={error || undefined}
+                      options={filteredUsers.map((u) => ({ value: u.id, label: u.name }))}
+                    />
+                  </div>
+                  {selectedUser && (
+                    <p className="text-xs text-slate-600">
+                      {ROLE_LABELS[selectedUser.role]}
+                      {selectedUser.checkPostId
+                        ? ` at ${getCheckPost(selectedUser.checkPostId)?.name ?? selectedUser.checkPostId}`
+                        : ', district-wide'}
+                    </p>
+                  )}
+                  <Button type="submit" fullWidth size="lg" leftIcon={<LogIn className="h-4 w-4" />}>
+                    Sign in (Demo login)
+                  </Button>
+                </form>
+
                 <Button
                   variant="ghost"
                   fullWidth
                   className="min-h-[44px] justify-between px-3 text-slate-700"
                   aria-expanded={showAllAccounts}
                   rightIcon={
-                    showAllAccounts ? (
-                      <ChevronUp className="h-4 w-4" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4" />
-                    )
+                    showAllAccounts ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />
                   }
                   onClick={() => setShowAllAccounts((prev) => !prev)}
                 >
                   <span>
-                    {showAllAccounts
-                      ? 'Hide full demo account list'
-                      : `Browse all ${users.length} demo accounts`}
+                    {showAllAccounts ? 'Hide full demo account list' : `Browse all ${users.length} demo accounts`}
                   </span>
                 </Button>
 
@@ -532,7 +449,7 @@ export function LoginPage() {
                       return (
                         <div key={role} className="space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                            <p className="text-xs font-semibold text-slate-600">
                               {ROLE_LABELS[role]}
                             </p>
                             <span className="text-xs font-mono text-slate-500">
@@ -583,44 +500,39 @@ export function LoginPage() {
                     })}
                   </div>
                 )}
-              </div>
-            </div>
-          </Card>
+              </section>
+            </>
           )}
-        </div>
 
-        {/* Footer */}
-        <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1 text-xs text-slate-600">
-          <div className="space-y-0.5">
+          <footer className="space-y-2 border-t border-slate-200 pt-4 text-xs text-slate-600">
             <p>
-              {backendMode
-                ? 'Centralized backend mode enabled — no fictional fallback records loaded.'
-                : (
-                  <>
-                    DEMO mode: all names, vehicles, and records are fictional.
-                    All document checks are <strong>Simulated</strong>.
-                  </>
-                )}
+              {backendMode ? (
+                'Backend mode: no fictional fallback records are loaded.'
+              ) : (
+                <>
+                  DEMO mode: all names, vehicles and records are fictional, and document checks are{' '}
+                  <strong>Simulated</strong>. Each browser tab keeps its own session.
+                </>
+              )}
             </p>
             {resetMessage && (
               <p className="font-medium text-emerald-800" role="status">
                 {resetMessage}
               </p>
             )}
-          </div>
-          {!backendMode && (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="min-h-[44px] self-start sm:self-auto"
-              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-              onClick={handleResetDemo}
-            >
-              Reset sample data
-            </Button>
-          )}
-        </footer>
-      </div>
+            {!backendMode && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={handleResetDemo}
+              >
+                Reset demo data
+              </Button>
+            )}
+          </footer>
+        </div>
+      </main>
     </div>
   );
 }

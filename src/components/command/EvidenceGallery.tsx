@@ -233,7 +233,7 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
       {resolvedList.length > 0 && (
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <h3 className="text-xs font-semibold text-slate-600">
               Uploaded Evidence Media ({resolvedList.length})
             </h3>
             <Badge variant="neutral" dot={false}>
@@ -430,7 +430,7 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
       {legacyPhotos.length > 0 && (
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <h3 className="text-xs font-semibold text-slate-600">
               Inspection Attachment Previews ({legacyPhotos.length})
             </h3>
             <Badge variant="amber" dot={false}>
@@ -469,7 +469,7 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
       {/* Text evidence log references */}
       {textEvidenceItems.length > 0 && (
         <div className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+          <h3 className="text-xs font-semibold text-slate-600">
             Evidence References & Logs ({textEvidenceItems.length})
           </h3>
           <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">

@@ -21,3 +21,9 @@ export type { TableColumn, TableProps } from './Table';
 
 export { PageHeader } from './PageHeader';
 export type { PageHeaderProps } from './PageHeader';
+
+export { StatStrip } from './StatStrip';
+export type { StatItem, StatStripProps, StatTone } from './StatStrip';
+
+export { PlateNumber } from './PlateNumber';
+export type { PlateNumberProps } from './PlateNumber';

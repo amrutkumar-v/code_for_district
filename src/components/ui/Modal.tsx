@@ -88,7 +88,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[1200] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={title ? titleId : undefined}
@@ -112,7 +112,7 @@ export function Modal({
               {title && (
                 <h3
                   id={titleId}
-                  className="text-base font-semibold text-navy-900"
+                  className="font-display text-lg font-bold text-navy-900"
                 >
                   {title}
                 </h3>

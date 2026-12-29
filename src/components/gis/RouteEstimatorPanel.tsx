@@ -255,7 +255,7 @@ export function RouteEstimatorPanel({
           </div>
           <div className="grid grid-cols-2 gap-2 pt-1">
             <div>
-              <p className="text-[10px] uppercase font-semibold text-slate-500">
+              <p className="text-xs font-medium text-slate-500">
                 Road distance
               </p>
               <p className="text-sm font-bold text-navy-900 tabular-nums">
@@ -265,7 +265,7 @@ export function RouteEstimatorPanel({
               </p>
             </div>
             <div>
-              <p className="text-[10px] uppercase font-semibold text-slate-500">
+              <p className="text-xs font-medium text-slate-500">
                 Est. drive time
               </p>
               <p className="text-sm font-bold text-navy-900 tabular-nums">
@@ -304,7 +304,7 @@ export function RouteEstimatorPanel({
           onSubmit={handleSaveOverride}
           className="space-y-2 border-t border-slate-200 pt-2.5"
         >
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-700">
+          <p className="text-[11px] font-semibold text-slate-700">
             Admin Fallback Override
           </p>
           <div className="grid grid-cols-2 gap-2">

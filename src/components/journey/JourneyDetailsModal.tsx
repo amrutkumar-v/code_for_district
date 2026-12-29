@@ -183,17 +183,17 @@ export function JourneyDetailsModal({
         {/* Key Journey Metadata */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           <div className="rounded-lg border border-slate-200 p-3 space-y-0.5">
-            <p className="text-[10px] font-semibold uppercase text-slate-500">Origin Checkpost</p>
+            <p className="text-xs font-medium text-slate-500">Origin Checkpost</p>
             <p className="font-semibold text-navy-900">{cpName(journey.originCheckpostId)}</p>
             <p className="text-slate-600">Started: {formatDateTime(journey.startedAt)}</p>
           </div>
           <div className="rounded-lg border border-slate-200 p-3 space-y-0.5">
-            <p className="text-[10px] font-semibold uppercase text-slate-500">Last Observed</p>
+            <p className="text-xs font-medium text-slate-500">Last Observed</p>
             <p className="font-semibold text-navy-900">{cpName(journey.lastSeenCheckpostId)}</p>
             <p className="text-slate-600">{formatDateTime(journey.lastSeenAt)}</p>
           </div>
           <div className="rounded-lg border border-slate-200 p-3 space-y-0.5">
-            <p className="text-[10px] font-semibold uppercase text-slate-500">Declared Next Checkpost</p>
+            <p className="text-xs font-medium text-slate-500">Declared Next Checkpost</p>
             <p className="font-semibold text-navy-900">
               {cpName(journey.expectedNextCheckpostId)}
             </p>
@@ -234,7 +234,7 @@ export function JourneyDetailsModal({
         {/* Immutable Journey Legs & TTAD Estimate Snapshots */}
         {legs.length > 0 && (
           <div className="space-y-2.5 pt-2 border-t border-slate-200">
-            <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
+            <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
               <Timer className="h-4 w-4 text-navy-700" aria-hidden="true" />
               Journey Legs &amp; Route Estimate Snapshots ({legs.length})
             </h3>
@@ -337,7 +337,7 @@ export function JourneyDetailsModal({
         {/* Travel Time Anomalies & Supervisory Review */}
         {anomalies.length > 0 && (
           <div className="space-y-2.5 pt-2 border-t border-slate-200">
-            <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
+            <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
               <Timer className="h-4 w-4 text-amber-600" aria-hidden="true" />
               Travel Time Anomalies ({anomalies.length})
             </h3>
@@ -450,7 +450,7 @@ export function JourneyDetailsModal({
         {/* Journey Alerts & Supervisory Review (route discrepancy / overdue / linked TTAD) */}
         {alerts.length > 0 && (
           <div className="space-y-2.5 pt-2 border-t border-slate-200">
-            <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
+            <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
               <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
               Unified Journey Alert Queue ({alerts.length})
             </h3>
@@ -561,7 +561,7 @@ export function JourneyDetailsModal({
 
         {/* Chronological Immutable Event History */}
         <div className="space-y-3 pt-2 border-t border-slate-200">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+          <h3 className="text-xs font-semibold text-slate-700">
             Immutable Journey Event History ({events.length})
           </h3>
           <JourneyTimeline

@@ -20,8 +20,7 @@ import {
   Card,
   Modal,
   PageHeader,
-  Select,
-} from '../components/ui';
+  Select, PlateNumber } from '../components/ui';
 import { EvidenceGallery } from '../components/command/EvidenceGallery';
 import {
   CATEGORY_LABELS,
@@ -279,7 +278,7 @@ export function IncidentDetailPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={`Incident ${incident.id}`}
         subtitle={`${CATEGORY_LABELS[incident.category]} • ${
@@ -346,6 +345,34 @@ export function IncidentDetailPage() {
         </div>
       )}
 
+      {/* Where this case stands in the review workflow */}
+      <ol aria-label="Review progress" className="flex overflow-hidden rounded-lg border border-slate-200 bg-white">
+        {(['reported', 'acknowledged', 'investigating', 'closed'] as const).map((stage, i, all) => {
+          const current = all.indexOf(incident.status);
+          return (
+            <li
+              key={stage}
+              aria-current={i === current ? 'step' : undefined}
+              className={`min-w-0 flex-1 border-t-[3px] px-2 py-2 sm:px-4 ${
+                i === current
+                  ? 'border-t-navy-900 bg-navy-50'
+                  : i < current
+                    ? 'border-t-emerald-600'
+                    : 'border-t-slate-200'
+              }`}
+            >
+              <p
+                className={`truncate text-xs sm:text-sm ${
+                  i <= current ? 'font-semibold text-navy-900' : 'font-medium text-slate-500'
+                }`}
+              >
+                {stage.charAt(0).toUpperCase() + stage.slice(1)}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+
       {/* Human-decision / Suspected vs Confirmed notice */}
       <div
         role="note"
@@ -383,17 +410,17 @@ export function IncidentDetailPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
         {/* Main Left Column */}
-        <div className="xl:col-span-8 space-y-6">
+        <div className="min-w-0 space-y-4 xl:col-span-8">
           {/* Incident Summary & Selected Issues */}
           <Card
-            title="Incident Report Summary"
+            title="Report summary"
             subtitle="Escalated description, selected issues, and officer remarks"
           >
             <div className="space-y-4">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-[11px] font-semibold text-slate-500">
                   Reported Incident Description
                 </p>
                 <p className="text-sm text-slate-900 leading-relaxed">
@@ -403,7 +430,7 @@ export function IncidentDetailPage() {
 
               {linkedInspection?.issues && linkedInspection.issues.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  <p className="text-xs font-semibold text-slate-600">
                     Selected Issues from Inspection
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -421,7 +448,7 @@ export function IncidentDetailPage() {
 
               {linkedInspection?.issueDescription && (
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  <p className="text-xs font-semibold text-slate-600">
                     Field Officer Problem Description
                   </p>
                   <p className="text-sm text-slate-800">
@@ -432,7 +459,7 @@ export function IncidentDetailPage() {
 
               {linkedInspection?.remarks && (
                 <div className="space-y-1 pt-2 border-t border-slate-200">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  <p className="text-xs font-semibold text-slate-600">
                     General Officer Remarks
                   </p>
                   <p className="text-sm text-slate-700">{linkedInspection.remarks}</p>
@@ -450,7 +477,7 @@ export function IncidentDetailPage() {
 
           {/* Evidence Gallery */}
           <Card
-            title="Evidence Gallery"
+            title="Evidence"
             subtitle="Photos, document PDFs, and inspection videos loaded from local mediaDb (IndexedDB)"
           >
             <EvidenceGallery incident={incident} inspection={linkedInspection} />
@@ -458,7 +485,7 @@ export function IncidentDetailPage() {
 
           {/* Linked Inspection Details */}
           <Card
-            title="Linked Vehicle Inspection"
+            title="Linked inspection"
             subtitle={
               linkedInspection
                 ? `${linkedInspection.refNo} • ${formatDateTime(linkedInspection.createdAt)}`
@@ -480,20 +507,18 @@ export function IncidentDetailPage() {
               <div className="space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
                   <div className="space-y-0.5">
-                    <p className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
                       <Car className="h-3.5 w-3.5" aria-hidden="true" />
                       Vehicle
                     </p>
-                    <p className="font-mono font-bold text-navy-900">
-                      {linkedInspection.vehicleNo}
-                    </p>
+                    <PlateNumber value={linkedInspection.vehicleNo} size="md" />
                     <p className="text-xs text-slate-600">
                       {linkedInspection.vehicleType} • {linkedInspection.make}
                     </p>
                   </div>
 
                   <div className="space-y-0.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <p className="text-[11px] font-semibold text-slate-500">
                       Driver
                     </p>
                     <p className="font-semibold text-slate-900">
@@ -508,7 +533,7 @@ export function IncidentDetailPage() {
                   </div>
 
                   <div className="space-y-0.5">
-                    <p className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
                       <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
                       Inspecting Officer
                     </p>
@@ -521,7 +546,7 @@ export function IncidentDetailPage() {
                   </div>
 
                   <div className="space-y-0.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <p className="text-[11px] font-semibold text-slate-500">
                       Trip Purpose & Destination
                     </p>
                     <p className="text-slate-900">{linkedInspection.purpose}</p>
@@ -531,7 +556,7 @@ export function IncidentDetailPage() {
                   </div>
 
                   <div className="space-y-0.5">
-                    <p className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
                       <IndianRupee className="h-3.5 w-3.5" aria-hidden="true" />
                       Cash Declared
                     </p>
@@ -544,7 +569,7 @@ export function IncidentDetailPage() {
                   </div>
 
                   <div className="space-y-0.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <p className="text-[11px] font-semibold text-slate-500">
                       Goods / Cargo
                     </p>
                     <p className="text-slate-800 text-xs leading-relaxed">
@@ -555,7 +580,7 @@ export function IncidentDetailPage() {
 
                 {linkedInspection.passengers.length > 0 && (
                   <div className="pt-3 border-t border-slate-200 space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    <p className="text-xs font-semibold text-slate-600">
                       Passengers ({linkedInspection.passengers.length})
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -572,7 +597,7 @@ export function IncidentDetailPage() {
                 {/* Document Checklist */}
                 <div className="pt-3 border-t border-slate-200 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                       <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                       Document Checks
                     </p>
@@ -585,19 +610,19 @@ export function IncidentDetailPage() {
                     <table className="min-w-full divide-y divide-slate-200 text-xs">
                       <thead className="bg-slate-50">
                         <tr>
-                          <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-slate-600">
+                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
                             Document
                           </th>
-                          <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-slate-600">
+                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
                             Number
                           </th>
-                          <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-slate-600">
+                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
                             Expiry
                           </th>
-                          <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-slate-600">
+                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
                             Status
                           </th>
-                          <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-slate-600">
+                          <th className="px-3 py-2 text-left font-semibold text-slate-600">
                             Remarks / Files
                           </th>
                         </tr>
@@ -640,7 +665,7 @@ export function IncidentDetailPage() {
         </div>
 
         {/* Right Column: Controls, Supervisory Review & Timeline */}
-        <div className="xl:col-span-4 space-y-6">
+        <div className="min-w-0 space-y-4 xl:col-span-4">
           {/* Assignment & Workflow Controls */}
           <Card
             title="Assignment & Status"
@@ -690,7 +715,7 @@ export function IncidentDetailPage() {
               ) : (
                 <div className="space-y-2 text-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase text-slate-500">
+                    <span className="text-xs font-semibold text-slate-500">
                       Assigned Officer
                     </span>
                     <span className="inline-flex items-center gap-1.5 font-medium text-slate-900">
@@ -699,7 +724,7 @@ export function IncidentDetailPage() {
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase text-slate-500">
+                    <span className="text-xs font-semibold text-slate-500">
                       Status
                     </span>
                     <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
@@ -735,7 +760,7 @@ export function IncidentDetailPage() {
 
                   {reviewSummary.supervisoryNotes.length > 0 && (
                     <div className="space-y-2">
-                      <p className="font-semibold uppercase tracking-wide text-slate-600 text-[11px]">
+                      <p className="font-semibold text-slate-600 text-[11px]">
                         Supervisory Notes ({reviewSummary.supervisoryNotes.length})
                       </p>
                       {reviewSummary.supervisoryNotes.map((entry, idx) => (
@@ -766,7 +791,7 @@ export function IncidentDetailPage() {
                 <div className="flex flex-col gap-1.5">
                   <label
                     htmlFor="supervisory-note"
-                    className="text-xs font-semibold text-slate-800 tracking-wide uppercase"
+                    className="text-xs font-semibold text-slate-800"
                   >
                     Review Remarks
                   </label>
@@ -893,7 +918,7 @@ export function IncidentDetailPage() {
           </div>
 
           <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold text-slate-800 tracking-wide uppercase">
+            <legend className="text-xs font-semibold text-slate-800">
               Finding Disposition <span className="text-red-700">*</span>
             </legend>
             {(
@@ -927,7 +952,7 @@ export function IncidentDetailPage() {
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="closure-reason"
-              className="text-xs font-semibold text-slate-800 tracking-wide uppercase"
+              className="text-xs font-semibold text-slate-800"
             >
               Closure Reason <span className="text-red-700">*</span>
             </label>
@@ -958,7 +983,7 @@ export function IncidentDetailPage() {
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="closure-remarks"
-              className="text-xs font-semibold text-slate-800 tracking-wide uppercase"
+              className="text-xs font-semibold text-slate-800"
             >
               Additional Supervisory Remarks (Optional)
             </label>

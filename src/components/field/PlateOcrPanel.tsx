@@ -367,7 +367,7 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
           <ScanText className="h-4 w-4 text-navy-700 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-navy-900">
+              <p className="text-xs font-semibold text-navy-900">
                 Optional Number Plate Scan (OCR)
               </p>
               <Badge variant="neutral" dot={false}>
@@ -469,7 +469,7 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
               <div className="space-y-2.5 min-w-0">
                 {candidates.length > 1 && (
                   <div className="space-y-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                    <p className="text-[11px] font-semibold text-slate-600">
                       Detected candidates (tap to select)
                     </p>
                     <div className="flex flex-wrap gap-1.5">
@@ -497,7 +497,7 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
                     }}
                     placeholder="e.g. KA-14-MC-4821"
                     wrapperClassName="flex-1"
-                    className="min-h-[44px] font-mono uppercase tracking-wide"
+                    className="min-h-[44px] font-mono"
                   />
                   <Button
                     type="button"

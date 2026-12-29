@@ -18,8 +18,7 @@ import {
   Select,
   Table,
   type BadgeVariant,
-  type TableColumn,
-} from '../components/ui';
+  type TableColumn, StatStrip } from '../components/ui';
 import { ROLE_LABELS } from '../config/routes';
 import { useAppStore } from '../store';
 import type { User, UserRole } from '../types';
@@ -292,18 +291,10 @@ export function AdminPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Administration"
         subtitle="Manage demo user roles and check post assignments synced across browser tabs."
-        badge={
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="amber">Demo User Administration</Badge>
-            <Badge variant="navy" dot={false}>
-              Admin Only
-            </Badge>
-          </div>
-        }
         actions={
           <Button
             variant="secondary"
@@ -352,51 +343,21 @@ export function AdminPage() {
         </div>
       )}
 
-      {/* Admin statistics */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Total Users
-          </p>
-          <p className="mt-1 text-2xl font-bold text-navy-900">{stats.totalUsers}</p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
-            Officers
-          </p>
-          <p className="mt-1 text-2xl font-bold text-emerald-800">{stats.officers}</p>
-          <p className="text-[11px] text-slate-600 mt-0.5">
-            {stats.assignedOfficers} assigned • {stats.unassignedOfficers} free
-          </p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-navy-800">
-            Supervisors
-          </p>
-          <p className="mt-1 text-2xl font-bold text-navy-900">{stats.supervisors}</p>
-        </Card>
-        <Card padding="sm">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-900">
-            Administrators
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-800">{stats.admins}</p>
-        </Card>
-        <Card padding="sm" className="col-span-2 lg:col-span-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            District Activity
-          </p>
-          <p className="mt-1 text-sm font-semibold text-navy-900">
-            {stats.activePosts}/{stats.totalPosts} posts active
-          </p>
-          <p className="text-[11px] text-slate-600 mt-0.5">
-            {stats.totalInspections} inspections • {stats.openIncidents} open incidents
-          </p>
-        </Card>
-      </div>
+      {/* Account and district figures */}
+      <StatStrip
+        label="Account and district summary"
+        items={[
+          { label: 'Users', value: stats.totalUsers },
+          { label: 'Officers', value: stats.officers, detail: `${stats.assignedOfficers} assigned, ${stats.unassignedOfficers} free` },
+          { label: 'Supervisors', value: stats.supervisors },
+          { label: 'Administrators', value: stats.admins },
+          { label: 'Active posts', value: `${stats.activePosts}/${stats.totalPosts}`, detail: `${stats.totalInspections} inspections, ${stats.openIncidents} open incidents` },
+        ]}
+      />
 
       {/* Filters */}
       <Card
-        title="Directory Filters"
+        title="Find a user"
         action={
           <Button
             variant="ghost"
@@ -454,7 +415,7 @@ export function AdminPage() {
 
       {/* User Directory: Desktop Table + Mobile Cards */}
       <Card
-        title="User Directory"
+        title="Accounts"
         subtitle={`${filteredUsers.length} account(s) shown • Assignments sync with /checkposts automatically`}
         padding="none"
       >
