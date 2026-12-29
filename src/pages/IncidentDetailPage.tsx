@@ -23,6 +23,10 @@ import {
 import { InspectionCorrectionPanel } from '../components/audit/InspectionCorrectionPanel';
 import { EvidenceGallery } from '../components/command/EvidenceGallery';
 import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
+import {
+  DocumentVerificationList,
+  MaskedSensitiveValue,
+} from '../components/field/DocumentVerificationList';
 import { SeizureCustodyPanel } from '../components/seizure/SeizureCustodyPanel';
 import { useI18n } from '../i18n';
 import {
@@ -524,9 +528,19 @@ export function IncidentDetailPage() {
                     </p>
                     <p className="text-xs text-slate-600">
                       {linkedInspection.driver.phone ?? 'No phone'}
-                      {linkedInspection.driver.idNumber
-                        ? ` • ${linkedInspection.driver.idType ?? 'ID'}: ${linkedInspection.driver.idNumber}`
-                        : ''}
+                      {linkedInspection.driver.idNumber && (
+                        <>
+                          {' • '}
+                          {linkedInspection.driver.idType ?? 'ID'}:{' '}
+                          <MaskedSensitiveValue
+                            value={linkedInspection.driver.idNumber}
+                            allowReveal={
+                              canManage ||
+                              currentUser?.checkPostId === linkedInspection.checkPostId
+                            }
+                          />
+                        </>
+                      )}
                     </p>
                   </div>
 
@@ -591,6 +605,24 @@ export function IncidentDetailPage() {
                     </div>
                   </div>
                 )}
+
+                {linkedInspection.transportDocObservation && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs">
+                    <p className="font-semibold text-slate-600">
+                      {t('inspect.transportDocObs')}
+                    </p>
+                    <p className="mt-0.5 text-slate-800 whitespace-pre-wrap break-words">
+                      {linkedInspection.transportDocObservation}
+                    </p>
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-slate-200">
+                  <DocumentVerificationList
+                    documents={linkedInspection.documents}
+                    checkPostId={linkedInspection.checkPostId}
+                  />
+                </div>
               </div>
             )}
           </Card>

@@ -7,6 +7,8 @@ export interface FrontendEnvConfig {
   realtimeUrl: string;
   realtimeProtocol: RealtimeProtocol;
   apiTimeoutMs: number;
+  /** Configurable Module 3 flag: keeps optional Relevant Document Verification panel enabled (collapsed by default) pending organizer confirmation. */
+  enableRelevantDocChecks: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -38,12 +40,28 @@ function normalizeBaseUrl(raw: string): string {
   return raw.replace(/\/+$/, '');
 }
 
+function parseBooleanFlag(raw: string, defaultValue: boolean): boolean {
+  if (!raw) return defaultValue;
+  const lower = raw.toLowerCase();
+  if (lower === 'false' || lower === '0' || lower === 'no' || lower === 'off') {
+    return false;
+  }
+  if (lower === 'true' || lower === '1' || lower === 'yes' || lower === 'on') {
+    return true;
+  }
+  return defaultValue;
+}
+
 export function getEnvConfig(): FrontendEnvConfig {
   const dataMode = parseDataMode(readRawEnv('VITE_DATA_MODE'));
   const apiBaseUrl = normalizeBaseUrl(readRawEnv('VITE_API_BASE_URL'));
   const realtimeUrl = readRawEnv('VITE_REALTIME_URL') || (apiBaseUrl ? `${apiBaseUrl}/api/events/stream` : '/api/events/stream');
   const realtimeProtocol = parseRealtimeProtocol(readRawEnv('VITE_REALTIME_PROTOCOL'));
   const apiTimeoutMs = parseTimeoutMs(readRawEnv('VITE_API_TIMEOUT_MS'));
+  const enableRelevantDocChecks = parseBooleanFlag(
+    readRawEnv('VITE_ENABLE_RELEVANT_DOC_CHECKS'),
+    true
+  );
 
   return {
     dataMode,
@@ -51,6 +69,7 @@ export function getEnvConfig(): FrontendEnvConfig {
     realtimeUrl,
     realtimeProtocol,
     apiTimeoutMs,
+    enableRelevantDocChecks,
   };
 }
 

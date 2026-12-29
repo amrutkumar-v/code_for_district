@@ -63,5 +63,7 @@
    - In Dashboard **Operational Coordination & Communications**, acknowledge urgent `msg-01` (excise liaison request) and note browser-local DEMO sync vs separate-device backend requirement.
 5. **Daily Consolidated Reports (`/reports`):**
    - Show the **Daily Consolidated** tab, **Police Station-wise**, **Seizures & Custody**, and **Supervisory & Journeys** tabs. Highlight reported cash vs authorized seized value vs confirmed violations separation, unique incident deduplication note, **Single Day** picker, **Consolidated CSV**, and **Print / Save PDF** with zero text truncation.
-6. **Module 3 Scope Clarification (`/inspect` Section 4):**
-   - Point out the honest scope note explaining routine RC/DL/insurance/permit checks remain omitted per officer feedback, while driver/passenger details, PDF evidence, and the optional **transport documentation observation** note remain available pending organizer clarification.
+6. **Module 3 Optional Relevant Document Verification (`/inspect` Section 2 → `/history` / `/incidents/inc-03`):**
+   - Show the **Relevant Document Verification** panel is **collapsed by default** (routine checks do not slow down field officers).
+   - Expand it to show all 7 document types, default **`Not Checked`** status, non-violation disclaimer, no-Vahan disclaimer, privacy masking notice, and optional Photo/PDF attachment with SHA-256 checksum.
+   - Open `/incidents/inc-03` (or `ins-03` in `/history`) to show officer-recorded document entries with masked number (`••••••••••1004`), **Show/Hide** toggle, **`Officer-recorded (not govt-verified)`** badge, and recording officer attribution.

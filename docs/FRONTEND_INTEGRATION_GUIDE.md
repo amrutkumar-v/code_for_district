@@ -21,6 +21,7 @@ Copy [.env.example](../.env.example) to `.env.local`. **Never place API keys, st
 | `VITE_REALTIME_URL` | `/api/events/stream` | Full URL for SSE (`EventSource`) or WebSocket (`ws://` / `wss://`). |
 | `VITE_REALTIME_PROTOCOL` | `sse` | `sse` or `ws`. |
 | `VITE_API_TIMEOUT_MS` | `12000` | Per-request timeout in ms (`1000`–`120000`). |
+| `VITE_ENABLE_RELEVANT_DOC_CHECKS` | `true` | Configurable Module 3 toggle enabling the collapsed-by-default **Relevant Document Verification** panel on `/inspect` (set `false` to hide without code edits). |
 
 ---
 
@@ -91,4 +92,4 @@ All new frontend adapters are wired into `src/lib/dataProvider.ts`, `src/lib/evi
 | Daily consolidated reporting | `src/pages/ReportsPage.tsx` (8 tabs, UTF-8 BOM CSV, zero-truncation print PDF) | `GET /api/reports/consolidated` |
 | Digital seizure & custody | `src/components/seizure/SeizureCustodyPanel.tsx` | `GET / POST /api/seizures`, `PATCH /api/seizures/:id` (supervisor/admin auth required for enforcement dispositions) |
 | Operational coordination | `src/components/coordination/CoordinationPanel.tsx`, `AppLayout.tsx` notification drawer, `realtimeAdapter` `onDomainEvent` | `GET / POST /api/coordination/messages`, `.../acknowledge`, `.../resolve`, SSE/WS events |
-| Module 3 optional doc observation | `Inspection.transportDocObservation?` on `/inspect` & `/history` | Persist nullable `transport_doc_observation` on `inspections` (keep `documents: []` until organizer clarifies Module 3) |
+| Module 3 optional doc verification | `RelevantDocumentsPanel.tsx`, `DocumentVerificationList.tsx`, `src/lib/documentUtils.ts`, `Inspection.documents[]` & `transportDocObservation?` | Persist additive `DocumentCheck` fields (`type`, `number`, `expiryDate?`, `status`, `remarks?`, `attachmentIds?[]`, `verifiedBy?`, `verifiedAt?`, `source?`); mask sensitive numbers; append `documents.recorded` audit entry omitting raw numbers; never auto-flag violations |

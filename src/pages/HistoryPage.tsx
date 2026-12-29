@@ -10,6 +10,10 @@ import {
   Search,
 } from 'lucide-react';
 import { InspectionCorrectionPanel } from '../components/audit/InspectionCorrectionPanel';
+import {
+  DocumentVerificationList,
+  MaskedSensitiveValue,
+} from '../components/field/DocumentVerificationList';
 import { MediaEvidenceList } from '../components/field/MediaEvidenceList';
 import { useI18n } from '../i18n';
 import {
@@ -695,13 +699,26 @@ export function HistoryPage() {
                       ID Proof
                     </p>
                     <p className="text-slate-800">
-                      {selectedInspection.driver.idType
-                        ? `${selectedInspection.driver.idType}${
-                            selectedInspection.driver.idNumber
-                              ? ` (${selectedInspection.driver.idNumber})`
-                              : ''
-                          }`
-                        : 'Not provided'}
+                      {selectedInspection.driver.idType ? (
+                        <>
+                          {selectedInspection.driver.idType}
+                          {selectedInspection.driver.idNumber && (
+                            <>
+                              {' ('}
+                              <MaskedSensitiveValue
+                                value={selectedInspection.driver.idNumber}
+                                allowReveal={
+                                  !isOfficer ||
+                                  assignedPostId === selectedInspection.checkPostId
+                                }
+                              />
+                              {')'}
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        'Not provided'
+                      )}
                     </p>
                   </div>
                 </div>
@@ -724,6 +741,13 @@ export function HistoryPage() {
                     </ul>
                   </div>
                 )}
+
+                <div className="border-t border-slate-200 pt-3">
+                  <DocumentVerificationList
+                    documents={selectedInspection.documents}
+                    checkPostId={selectedInspection.checkPostId}
+                  />
+                </div>
               </div>
             </section>
 

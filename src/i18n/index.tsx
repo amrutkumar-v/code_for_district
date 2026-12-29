@@ -5,6 +5,8 @@ export type { TranslationKey };
 import type {
   CheckPostCategory,
   CoordMessageType,
+  DocumentStatus,
+  DocumentType,
   IncidentCategory,
   IncidentStatus,
   InspectionOutcome,
@@ -73,6 +75,8 @@ export interface I18nContextValue {
   checkPostCategoryLabel: (cat: CheckPostCategory) => string;
   dispositionLabel: (disp: SeizureDisposition) => string;
   coordTypeLabel: (type: CoordMessageType) => string;
+  docTypeLabel: (type: DocumentType) => string;
+  docStatusLabel: (status: DocumentStatus) => string;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
@@ -137,6 +141,8 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       checkPostCategoryLabel: (cat) => t(`cpCategory.${cat}` as TranslationKey),
       dispositionLabel: (disp) => t(`seizure.disp.${disp}` as TranslationKey),
       coordTypeLabel: (type) => t(`coord.type.${type}` as TranslationKey),
+      docTypeLabel: (type) => t(`doc.type.${type}` as TranslationKey),
+      docStatusLabel: (status) => t(`doc.status.${status}` as TranslationKey),
     };
   }, [lang, setLang, toggleLang]);
 

@@ -413,8 +413,17 @@ All additions below are **strictly additive**; no existing field, enum value, or
   - `seizure.recorded`, `seizure.updated`
 - **Limitation:** Cross-tab sync in DEMO mode runs only inside one browser profile. Separate-device delivery requires the live backend SSE/WebSocket server.
 
-### 10.6 Phase 13 — Module 3 Scope Resolution (Discrepancy Notice)
-- **Discrepancy:** The official written PS-04 problem statement references driver, passenger, and document verification, while the police officer verbally advised removing routine RC, driving licence, insurance, and permit verification from the practical election check post workflow (`3df43fa`).
-- **Current frontend state:** Routine RC/DL/insurance/permit fields remain **removed**. Authorized driver/passenger details, supporting PDF evidence attachments, and a new **optional** `Inspection.transportDocObservation?: string` field (not a government verification check) are preserved.
-- **Status:** Mandatory document verification is classified as **BLOCKED — Requires organizer clarification**, **not** completed by assumption. No Vahan/Parivahan/government verification API is claimed or called.
-- **Backend action:** Persist optional `Inspection.transportDocObservation?` as nullable text alongside `documents: []`.
+### 10.6 Module 3 — Optional Relevant Document Verification (Additive, Configurable)
+- **Context:** Following police officer feedback, routine vehicle document verification is **not** the primary election inspection activity. To preserve official PS-04 coverage without obstructing field inspections, Module 3 is implemented as a **compact, collapsed-by-default, optional panel** inside `/inspect` Section 2 (`RelevantDocumentsPanel.tsx`), gated by `VITE_ENABLE_RELEVANT_DOC_CHECKS` (default `true`; configurable pending organizer confirmation).
+- **Additive shared contracts (`src/types.ts`):**
+  - `DocumentType`: `'identity' | 'licence' | 'rc' | 'insurance' | 'permit' | 'goods_transport' | 'other'` (preserves all legacy values).
+  - `DocumentStatus`: `'not_checked' | 'verified' | 'missing' | 'expired' | 'inconsistent' | 'mismatch' | 'not_applicable'` (defaults strictly to `'not_checked'`; legacy `'mismatch'` stays parseable and renders as `'Inconsistent'`).
+  - `DocumentCheck`: `{ type, number, expiryDate?, status, remarks?, attachmentIds?[], verifiedBy?, verifiedAt?, source?: 'officer_recorded' | 'legacy_record' }`.
+  - `Inspection.transportDocObservation?: string` remains preserved alongside `documents[]`.
+- **Mandatory server-side invariants:**
+  1. **Non-blocking & non-violation rule:** Accepting `documents: []` or rows with `missing`, `expired`, `inconsistent`, or `not_checked` **must never** block submission or automatically set `result: 'suspected'` / create an `Incident`.
+  2. **No government verification claimed:** Never label officer-recorded checks as Vahan, Parivahan, or government-verified. Reserve any future automated verification for a separate authorized proxy contract.
+  3. **Sensitive ID masking & access control:** Mask `driver.idNumber` and `DocumentCheck.number` by default in list/audit responses; restrict unmasked retrieval to authorized roles (`supervisor`, `admin`, or owning checkpost `officer`) and log unmasked access.
+  4. **Attributable audit history:** Append `audit_logs` entry (`entity_type: 'inspection'`, `action: 'documents.recorded'`) capturing actor, role, timestamp, document types, and statuses — **without writing raw sensitive document/ID numbers into audit summaries**.
+  5. **Evidence SHA-256 reuse:** Optional photo/PDF attachments in `DocumentCheck.attachmentIds[]` reuse `POST /api/media/upload-url` and `evidence_metadata` (client-computed SHA-256 remains `local_unverified` until server-verified).
+- **Pending organizer confirmation:** Final policy on whether routine RC/DL/insurance/permit checks are required, optional, or disabled (`VITE_ENABLE_RELEVANT_DOC_CHECKS=false`) remains subject to organizer/police confirmation.

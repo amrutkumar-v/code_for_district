@@ -19,6 +19,7 @@ import {
   SAMPLE_TTAD_JOURNEYS,
   SAMPLE_TRAVEL_TIME_ANOMALIES,
 } from './data/sampleRouteEstimates';
+import { isMeaningfulDocumentCheck, summarizeDocumentChecksForAudit } from './lib/documentUtils';
 import {
   evaluateArrivalOutcome,
   isActiveJourneyStatus,
@@ -2000,6 +2001,27 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         journeyOutcome = mutated.outcome;
       }
 
+      const meaningfulDocs = (inspectionRecord.documents ?? []).filter(
+        isMeaningfulDocumentCheck
+      );
+      const docAuditEntries: AuditLogEntry[] =
+        meaningfulDocs.length > 0
+          ? [
+              {
+                id: createId('aud'),
+                time: createdAt,
+                actorId,
+                actorRole: get().currentUser?.role ?? 'officer',
+                entityType: 'inspection',
+                entityId: inspectionRecord.id,
+                checkPostId: inspectionRecord.checkPostId,
+                action: 'documents.recorded',
+                summary: `Officer-recorded relevant document checks on ${inspectionRecord.refNo}: ${summarizeDocumentChecksForAudit(meaningfulDocs)} (not government-verified; raw numbers omitted from audit summary).`,
+                source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+              },
+            ]
+          : [];
+
       const next: StoredSharedData = {
         ...latest,
         inspections: [inspectionRecord, ...latest.inspections],
@@ -2012,6 +2034,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         journeyLegs,
         travelTimeAnomalies,
         recentJourneyRealtimeEvents,
+        auditLogs: [...docAuditEntries, ...latest.auditLogs].slice(0, 500),
       };
       commitSharedData(next);
       return {

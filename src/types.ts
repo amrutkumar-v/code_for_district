@@ -58,13 +58,28 @@ export interface Person {
   idNumber?: string;
 }
 
-// Vehicle document checks are outside the election check post scope. These types
-// remain only so that records saved earlier (and the existing API contract) still
-// parse. New inspections send `documents: []` and no screen shows these fields.
-/** @deprecated */
-export type DocumentType = 'licence' | 'rc' | 'insurance' | 'other';
+// Module 3 — Optional Relevant Document Verification (additive, configurable pending
+// organizer confirmation). Routine vehicle document checks are NOT the primary
+// election inspection activity; collapsed by default on /inspect. Missing or
+// expired routine documents NEVER automatically create election violations.
+export type DocumentType =
+  | 'identity'
+  | 'licence'
+  | 'rc'
+  | 'insurance'
+  | 'permit'
+  | 'goods_transport'
+  | 'other';
 
-export type DocumentStatus = 'verified' | 'missing' | 'expired' | 'mismatch';
+/** `'mismatch'` is preserved for backward compatibility with earlier records (displayed as Inconsistent). */
+export type DocumentStatus =
+  | 'not_checked'
+  | 'verified'
+  | 'missing'
+  | 'expired'
+  | 'inconsistent'
+  | 'mismatch'
+  | 'not_applicable';
 
 export interface DocumentCheck {
   type: DocumentType;
@@ -73,7 +88,32 @@ export interface DocumentCheck {
   status: DocumentStatus;
   remarks?: string;
   attachmentIds?: string[];
+  /** Recording officer ID (additive; distinguishes officer-recorded check from government verification). */
+  verifiedBy?: string;
+  /** ISO timestamp when recorded by officer. */
+  verifiedAt?: string;
+  /** Explicitly separates officer-entered entries from legacy records (never government_verified). */
+  source?: 'officer_recorded' | 'legacy_record';
 }
+
+export const RELEVANT_DOCUMENT_TYPES: DocumentType[] = [
+  'identity',
+  'licence',
+  'rc',
+  'insurance',
+  'permit',
+  'goods_transport',
+  'other',
+];
+
+export const DOCUMENT_VERIFICATION_STATUSES: Exclude<DocumentStatus, 'mismatch'>[] = [
+  'not_checked',
+  'verified',
+  'missing',
+  'expired',
+  'inconsistent',
+  'not_applicable',
+];
 
 export type VehicleType =
   | 'Car'

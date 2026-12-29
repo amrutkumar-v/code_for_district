@@ -28,7 +28,14 @@ import {
 } from '../components/journey/JourneyLookupPanel';
 import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
 import { PlateOcrPanel } from '../components/field/PlateOcrPanel';
+import {
+  RelevantDocumentsPanel,
+  type DocumentAttachmentPreview,
+  type DocumentDraftRow,
+} from '../components/field/RelevantDocumentsPanel';
+import { ENV_CONFIG } from '../config/env';
 import { useI18n } from '../i18n';
+import { isMeaningfulDocumentCheck } from '../lib/documentUtils';
 import {
   findDuplicateEvidenceInScope,
   formatShortHash,
@@ -84,6 +91,9 @@ import {
   inspectionOutcome,
   violationIssues,
   type CheckpostRouteEstimate,
+  type DocumentCheck,
+  type DocumentStatus,
+  type DocumentType,
   type EvidenceMetadataRecord,
   type Incident,
   type IncidentCategory,
@@ -154,6 +164,15 @@ interface PersistedDraft {
   goods: string;
   remarks: string;
   transportDocObservation?: string;
+  documents?: {
+    localId: string;
+    type: DocumentType;
+    number: string;
+    expiryDate: string;
+    status: DocumentStatus;
+    remarks: string;
+    attachmentIds: string[];
+  }[];
   photoIds: string[];
   videoId: string | null;
   evidenceIds?: string[];
@@ -270,6 +289,8 @@ export function InspectPage() {
   const [driverIdType, setDriverIdType] = useState<string>('Simulated ID');
   const [driverIdNumber, setDriverIdNumber] = useState<string>('');
   const [passengers, setPassengers] = useState<Person[]>([]);
+  const [docRows, setDocRows] = useState<DocumentDraftRow[]>([]);
+  const [docUploading, setDocUploading] = useState<boolean>(false);
 
   const [cashAmount, setCashAmount] = useState<string>('0');
   const [cashPurpose, setCashPurpose] = useState<string>('');
@@ -432,6 +453,21 @@ export function InspectPage() {
       const pdfMedia = await hydrateMedia(saved.evidenceIds ?? []);
       totalMissing += pdfMedia.missingCount;
 
+      const restoredDocRows: DocumentDraftRow[] = [];
+      for (const savedDoc of saved.documents ?? []) {
+        const docMedia = await hydrateMedia(savedDoc.attachmentIds ?? []);
+        totalMissing += docMedia.missingCount;
+        restoredDocRows.push({
+          localId: savedDoc.localId,
+          type: savedDoc.type,
+          number: savedDoc.number ?? '',
+          expiryDate: savedDoc.expiryDate ?? '',
+          status: savedDoc.status ?? 'not_checked',
+          remarks: savedDoc.remarks ?? '',
+          attachments: docMedia.items,
+        });
+      }
+
       if (!active) return;
 
       if (saved.checkPostId && checkPosts.some((cp) => cp.id === saved.checkPostId)) {
@@ -448,6 +484,7 @@ export function InspectPage() {
       setDriverIdType(saved.driverIdType ?? 'Simulated ID');
       setDriverIdNumber(saved.driverIdNumber ?? '');
       setPassengers(Array.isArray(saved.passengers) ? saved.passengers : []);
+      setDocRows(restoredDocRows);
       setCashAmount(saved.cashAmount ?? '0');
       setCashPurpose(saved.cashPurpose ?? '');
       setGoods(saved.goods ?? '');
@@ -498,6 +535,7 @@ export function InspectPage() {
       driverPhone.trim() !== '' ||
       driverIdNumber.trim() !== '' ||
       passengers.length > 0 ||
+      docRows.length > 0 ||
       pdfFiles.length > 0 ||
       (cashAmount.trim() !== '' && cashAmount.trim() !== '0') ||
       cashPurpose.trim() !== '' ||
@@ -524,6 +562,7 @@ export function InspectPage() {
     driverPhone,
     driverIdNumber,
     passengers,
+    docRows,
     pdfFiles,
     cashAmount,
     cashPurpose,
@@ -573,6 +612,15 @@ export function InspectPage() {
         goods,
         remarks,
         transportDocObservation,
+        documents: docRows.map((r) => ({
+          localId: r.localId,
+          type: r.type,
+          number: r.number,
+          expiryDate: r.expiryDate,
+          status: r.status,
+          remarks: r.remarks,
+          attachmentIds: r.attachments.map((a) => a.id),
+        })),
         photoIds: vehiclePhotos.map((p) => p.id),
         videoId: videoItem?.id ?? null,
         evidenceIds: pdfFiles.map((f) => f.id),
@@ -614,6 +662,7 @@ export function InspectPage() {
     driverIdType,
     driverIdNumber,
     passengers,
+    docRows,
     pdfFiles,
     cashAmount,
     cashPurpose,
@@ -657,7 +706,8 @@ export function InspectPage() {
   const activeUploadInProgress =
     photoUploading ||
     videoUploading ||
-    pdfUploading;
+    pdfUploading ||
+    docUploading;
 
   const assignedCheckPost = checkPosts.find((cp) => cp.id === checkPostId);
 
@@ -905,6 +955,7 @@ export function InspectPage() {
     if (cleanupMedia) {
       const idsToDelete: string[] = [
         ...pdfFiles.map((f) => f.id),
+        ...docRows.flatMap((r) => r.attachments.map((a) => a.id)),
         ...vehiclePhotos.map((p) => p.id),
         ...(videoItem ? [videoItem.id] : []),
       ];
@@ -940,6 +991,8 @@ export function InspectPage() {
     setDriverIdType('Simulated ID');
     setDriverIdNumber('');
     setPassengers([]);
+    setDocRows([]);
+    setDocUploading(false);
     setCashAmount('0');
     setCashPurpose('');
     setGoods('');
@@ -1406,10 +1459,28 @@ export function InspectPage() {
         };
       }
 
+      const nowIsoForDocs = new Date().toISOString();
+      const recordedOfficerId = currentUser?.id ?? 'system';
+      const cleanedDocuments: DocumentCheck[] = docRows
+        .map<DocumentCheck>((row) => ({
+          type: row.type,
+          number: row.number.trim(),
+          ...(row.expiryDate.trim() ? { expiryDate: row.expiryDate.trim() } : {}),
+          status: row.status,
+          ...(row.remarks.trim() ? { remarks: row.remarks.trim() } : {}),
+          ...(row.attachments.length > 0
+            ? { attachmentIds: row.attachments.map((a) => a.id) }
+            : {}),
+          verifiedBy: recordedOfficerId,
+          verifiedAt: nowIsoForDocs,
+          source: 'officer_recorded',
+        }))
+        .filter(isMeaningfulDocumentCheck);
+
       const { inspection, incident, journeyOutcome } = submitInspection({
         inspection: {
           checkPostId,
-          officerId: currentUser?.id ?? 'system',
+          officerId: recordedOfficerId,
           vehicleNo: cleanedVehicleNo,
           vehicleType,
           make: make.trim() || 'Not specified',
@@ -1422,7 +1493,8 @@ export function InspectPage() {
           passengers: cleanedPassengers,
           purpose: purpose.trim() || 'Routine travel',
           destination: destination.trim() || 'Not specified',
-          documents: [],
+          // Optional officer-recorded Module 3 checks; missing/expired routine docs never auto-flag violations.
+          documents: cleanedDocuments,
           cashAmount: numericCash,
           cashPurpose: cashPurpose.trim() || undefined,
           goods: goods.trim() || 'None declared',
@@ -1486,10 +1558,14 @@ export function InspectPage() {
             : []),
         ],
       });
+      const docAttachments: DocumentAttachmentPreview[] = docRows.flatMap(
+        (r) => r.attachments
+      );
       const metaRecords: EvidenceMetadataRecord[] = [
         ...vehiclePhotos.map((p) => buildMeta(p, 'vehicle_photo')),
         ...(videoItem ? [buildMeta(videoItem, 'video')] : []),
         ...pdfFiles.map((f) => buildMeta(f, 'document')),
+        ...docAttachments.map((a) => buildMeta(a, 'document')),
       ];
       if (metaRecords.length > 0) {
         registerEvidenceMetadata(metaRecords);
@@ -2453,6 +2529,19 @@ export function InspectPage() {
                   </Button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* Module 3: Compact, collapsed-by-default Relevant Document Verification (optional, configurable) */}
+          {ENV_CONFIG.enableRelevantDocChecks && (
+            <div className="pt-2 border-t border-slate-200">
+              <RelevantDocumentsPanel
+                rows={docRows}
+                onChange={setDocRows}
+                createTrackedObjectUrl={createTrackedObjectUrl}
+                revokeTrackedObjectUrl={revokeTrackedObjectUrl}
+                onUploadingChange={setDocUploading}
+              />
             </div>
           )}
         </div>
