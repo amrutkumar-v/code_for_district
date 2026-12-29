@@ -1,0 +1,47 @@
+import React from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Lock } from 'lucide-react';
+import { ROLE_HOME, ROLE_LABELS } from '../../config/routes';
+import { useAppStore } from '../../store';
+import type { UserRole } from '../../types';
+import { Button, Card } from '../ui';
+
+export interface ProtectedRouteProps {
+  allowedRoles: UserRole[];
+  children: React.ReactNode;
+}
+
+export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) {
+  const currentUser = useAppStore((s) => s.currentUser);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  if (!currentUser) {
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+
+  if (!allowedRoles.includes(currentUser.role)) {
+    const home = ROLE_HOME[currentUser.role];
+    return (
+      <div className="max-w-lg mx-auto py-12">
+        <Card>
+          <div className="flex flex-col items-center text-center gap-3 py-4">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50 border border-red-200 text-red-700">
+              <Lock className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <h1 className="text-lg font-bold text-navy-900">Access Restricted</h1>
+            <p className="text-sm text-slate-600">
+              Your current role ({ROLE_LABELS[currentUser.role]}) does not have
+              permission to open <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">{location.pathname}</code>.
+            </p>
+            <Button onClick={() => navigate(home, { replace: true })} className="mt-2">
+              Return to your workspace
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}

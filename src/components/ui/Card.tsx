@@ -1,0 +1,58 @@
+import React from 'react';
+
+export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
+
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  title?: string;
+  subtitle?: string;
+  action?: React.ReactNode;
+  padding?: CardPadding;
+}
+
+const PADDING_CLASSES: Record<CardPadding, string> = {
+  none: '',
+  sm: 'p-4',
+  md: 'p-5',
+  lg: 'p-6',
+};
+
+export function Card({
+  title,
+  subtitle,
+  action,
+  padding = 'md',
+  className = '',
+  children,
+  ...props
+}: CardProps) {
+  const hasHeader = Boolean(title || subtitle || action);
+
+  return (
+    <div
+      className={[
+        'bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden',
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      {...props}
+    >
+      {hasHeader && (
+        <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-slate-50/60">
+          <div className="min-w-0">
+            {title && (
+              <h2 className="text-sm font-semibold text-navy-900 tracking-tight">
+                {title}
+              </h2>
+            )}
+            {subtitle && (
+              <p className="mt-0.5 text-xs text-slate-600">{subtitle}</p>
+            )}
+          </div>
+          {action && <div className="shrink-0">{action}</div>}
+        </div>
+      )}
+      <div className={PADDING_CLASSES[padding]}>{children}</div>
+    </div>
+  );
+}

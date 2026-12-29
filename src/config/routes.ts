@@ -1,0 +1,100 @@
+import type { UserRole } from '../types';
+
+export const ROLE_HOME: Record<UserRole, string> = {
+  officer: '/inspect',
+  supervisor: '/dashboard',
+  admin: '/dashboard',
+};
+
+export const ROLE_LABELS: Record<UserRole, string> = {
+  officer: 'Check Post Officer',
+  supervisor: 'Senior Officer',
+  admin: 'Administrator',
+};
+
+export interface NavItemConfig {
+  path: string;
+  label: string;
+  group: 'monitoring' | 'operations';
+  roles: UserRole[];
+  icon:
+    | 'dashboard'
+    | 'map'
+    | 'incidents'
+    | 'reports'
+    | 'inspect'
+    | 'history'
+    | 'checkposts'
+    | 'admin';
+}
+
+export const NAV_ITEMS: NavItemConfig[] = [
+  {
+    path: '/dashboard',
+    label: 'Dashboard',
+    group: 'monitoring',
+    roles: ['supervisor', 'admin'],
+    icon: 'dashboard',
+  },
+  {
+    path: '/map',
+    label: 'Check Post Map',
+    group: 'monitoring',
+    roles: ['supervisor', 'admin'],
+    icon: 'map',
+  },
+  {
+    path: '/incidents',
+    label: 'Incidents',
+    group: 'monitoring',
+    roles: ['supervisor', 'admin'],
+    icon: 'incidents',
+  },
+  {
+    path: '/reports',
+    label: 'Reports',
+    group: 'monitoring',
+    roles: ['supervisor', 'admin'],
+    icon: 'reports',
+  },
+  {
+    path: '/inspect',
+    label: 'New Inspection',
+    group: 'operations',
+    roles: ['officer', 'admin'],
+    icon: 'inspect',
+  },
+  {
+    path: '/history',
+    label: 'Inspection History',
+    group: 'operations',
+    roles: ['officer', 'supervisor', 'admin'],
+    icon: 'history',
+  },
+  {
+    path: '/checkposts',
+    label: 'Check Posts',
+    group: 'operations',
+    roles: ['supervisor', 'admin'],
+    icon: 'checkposts',
+  },
+  {
+    path: '/admin',
+    label: 'Admin',
+    group: 'operations',
+    roles: ['admin'],
+    icon: 'admin',
+  },
+];
+
+export const ROUTE_ACCESS = {
+  dashboard: ['supervisor', 'admin'] as UserRole[],
+  map: ['supervisor', 'admin'] as UserRole[],
+  incidents: ['supervisor', 'admin'] as UserRole[],
+  incidentDetail: ['supervisor', 'admin', 'officer'] as UserRole[],
+  reports: ['supervisor', 'admin'] as UserRole[],
+  inspect: ['officer', 'admin'] as UserRole[],
+  history: ['officer', 'supervisor', 'admin'] as UserRole[],
+  checkposts: ['supervisor', 'admin'] as UserRole[],
+  admin: ['admin'] as UserRole[],
+};
