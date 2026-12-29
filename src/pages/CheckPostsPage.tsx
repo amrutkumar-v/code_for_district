@@ -290,14 +290,16 @@ export function CheckPostsPage() {
     {
       key: 'post',
       header: 'Check Post',
+      className: '!px-3 !py-2.5',
+      headerClassName: '!px-3',
       render: (row) => (
-        <div className="min-w-[200px]">
-          <p className="font-semibold text-navy-900">{row.post.name}</p>
-          <p className="text-xs text-slate-600 mt-0.5">
+        <div className="max-w-[210px]">
+          <p className="text-xs font-semibold text-navy-900 leading-snug">{row.post.name}</p>
+          <p className="text-[11px] text-slate-600 mt-0.5 truncate">
             {row.post.policeStation} • {row.post.category}
           </p>
-          <p className="font-mono text-[11px] text-slate-500 mt-0.5">
-            {row.post.lat.toFixed(5)}, {row.post.lng.toFixed(5)}
+          <p className="font-mono text-[10px] text-slate-500 mt-0.5">
+            {row.post.lat.toFixed(4)}, {row.post.lng.toFixed(4)}
           </p>
         </div>
       ),
@@ -305,6 +307,8 @@ export function CheckPostsPage() {
     {
       key: 'status',
       header: 'Status',
+      className: '!px-2.5 !py-2.5',
+      headerClassName: '!px-2.5',
       render: (row) => (
         <Badge variant={row.post.status === 'active' ? 'active' : 'inactive'}>
           {row.post.status === 'active' ? 'Active' : 'Inactive'}
@@ -313,10 +317,12 @@ export function CheckPostsPage() {
     },
     {
       key: 'officers',
-      header: 'Assigned Officers',
+      header: 'Officers',
+      className: '!px-2.5 !py-2.5',
+      headerClassName: '!px-2.5',
       render: (row) =>
         row.officerNames.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5 max-w-[220px]">
+          <div className="flex flex-wrap gap-1 max-w-[165px]">
             {row.officerNames.map((name) => (
               <Badge key={name} variant="navy" dot={false}>
                 {name}
@@ -332,29 +338,33 @@ export function CheckPostsPage() {
     {
       key: 'stats',
       header: 'Inspections',
+      className: '!px-2.5 !py-2.5',
+      headerClassName: '!px-2.5',
       render: (row) => (
-        <div className="flex flex-wrap items-center gap-1.5 min-w-[170px]">
+        <div className="flex flex-wrap items-center gap-1 max-w-[140px]">
           <Badge variant="neutral" dot={false}>
             {row.totalInspections} total
           </Badge>
           {row.docIssues > 0 && (
-            <Badge variant="amber">{row.docIssues} doc issue</Badge>
+            <Badge variant="amber">{row.docIssues} doc</Badge>
           )}
           {row.suspected > 0 && (
-            <Badge variant="suspected">{row.suspected} suspected</Badge>
+            <Badge variant="suspected">{row.suspected} susp.</Badge>
           )}
         </div>
       ),
     },
     {
       key: 'openIncidents',
-      header: 'Open Incidents',
+      header: 'Open',
       align: 'right',
+      className: '!px-2 !py-2.5',
+      headerClassName: '!px-2',
       render: (row) =>
         row.openIncidents > 0 ? (
-          <Badge variant="reported">{row.openIncidents} open</Badge>
+          <Badge variant="reported">{row.openIncidents}</Badge>
         ) : (
-          <span className="text-xs text-slate-500">0</span>
+          <span className="text-xs text-slate-500 tabular-nums">0</span>
         ),
     },
     ...(canEdit
@@ -363,12 +373,14 @@ export function CheckPostsPage() {
             key: 'actions',
             header: 'Actions',
             align: 'right' as const,
+            className: '!px-3 !py-2.5',
+            headerClassName: '!px-3',
             render: (row: CheckPostRow) => (
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                 <Button
                   variant="secondary"
                   size="sm"
-                  className="min-h-[38px]"
+                  className="min-h-[34px] px-2.5"
                   leftIcon={<Pencil className="h-3.5 w-3.5" />}
                   onClick={() => openEditModal(row.post)}
                 >
@@ -377,7 +389,7 @@ export function CheckPostsPage() {
                 <Button
                   variant={row.post.status === 'active' ? 'ghost' : 'success'}
                   size="sm"
-                  className="min-h-[38px]"
+                  className="min-h-[34px] px-2.5"
                   leftIcon={<Power className="h-3.5 w-3.5" />}
                   onClick={() => setToggleTarget(row.post)}
                 >

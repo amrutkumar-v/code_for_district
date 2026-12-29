@@ -1,91 +1,141 @@
-# Backend Handover — Election Check Post Management System (Field Operations & Admin)
+# Backend Handover — Election Check Post Management System (Integrated Frontend)
 
-This document describes the frontend data contracts, store integration points, device-local media limitations, and recommended backend API contracts for the **field officer and administration** frontend (`field-operations` branch).
+This document defines the frontend data contracts, store integration points, authentication/RBAC expectations, evidence storage contracts, module-level API requirements, OCR notes, and prototype limitations for the **integrated application** (`field-operations` fast-forwarded to `senior-side` at `467722b`).
 
-> **Scope note:** No backend services, Supabase SDKs, or real government vehicle/ID API integrations are implemented in this frontend. All persistence currently uses `localStorage`, `sessionStorage`, and `IndexedDB`.
+> **Scope note:** No backend services, Supabase SDKs, or real government vehicle/ID API integrations are implemented in this repository. All persistence currently runs in the browser using `localStorage`, `sessionStorage`, and `IndexedDB`. All sample locations, vehicles, document checks, and incidents are **fictional prototype data**.
 
 ---
 
 ## 1. Existing Data Contracts (`src/types.ts`)
 
-All frontend pages reuse the shared interfaces directly from `src/types.ts`:
-
 | Entity | Key Fields | Notes |
 | --- | --- | --- |
-| `User` | `id`, `name`, `role` (`officer \| supervisor \| admin`), `checkPostId?` | Roles control route access and history scoping. |
-| `CheckPost` | `id`, `name`, `lat`, `lng`, `policeStation`, `category`, `status` (`active \| inactive`), `officerIds[]` | Kept bi-directionally synced with `User.checkPostId` in `src/store.ts`. |
-| `DocumentCheck` | `type` (`licence \| rc \| insurance \| other`), `number`, `expiryDate?`, `status` (`verified \| missing \| expired \| mismatch`), `remarks?`, `attachmentIds?` | Document checks are currently labeled **Simulated**. |
-| `Inspection` | `id`, `refNo`, `checkPostId`, `officerId`, `createdAt`, `vehicleNo`, `vehicleType`, `make`, `driver`, `passengers[]`, `purpose`, `destination`, `documents[]`, `cashAmount`, `cashPurpose?`, `goods`, `photos[]`, `photoIds?`, `videoId?`, `issues?`, `issueDescription?`, `overrideReason?`, `remarks`, `result` (`cleared \| document_issue \| suspected`) | `photos[]` holds legacy inline SVG placeholders from sample data; new uploads use `photoIds[]`, `videoId`, and `documents[].attachmentIds[]`. |
-| `Incident` | `id`, `inspectionId`, `checkPostId`, `category`, `description`, `evidence[]`, `status` (`reported \| acknowledged \| investigating \| closed`), `assignedTo?`, `createdAt`, `timeline[]` | Created atomically with an inspection when any non-document issue is selected. |
+| `User` | `id`, `name`, `role` (`officer \| supervisor \| admin`), `checkPostId?` | Kept bi-directionally synced with `CheckPost.officerIds` in `src/store.ts`. |
+| `CheckPost` | `id`, `name`, `lat`, `lng`, `policeStation`, `category`, `status` (`active \| inactive`), `officerIds[]` | Coordinates are fictional Shivamogga sample positions. |
+| `DocumentCheck` | `type` (`licence \| rc \| insurance \| other`), `number`, `expiryDate?`, `status` (`verified \| missing \| expired \| mismatch`), `remarks?`, `attachmentIds?` | Document checks are labeled **Simulated**. |
+| `Inspection` | `id`, `refNo`, `checkPostId`, `officerId`, `createdAt`, `vehicleNo`, `vehicleType`, `make`, `driver`, `passengers[]`, `purpose`, `destination`, `documents[]`, `cashAmount`, `cashPurpose?`, `goods`, `photos[]`, `photoIds?`, `videoId?`, `issues?`, `issueDescription?`, `overrideReason?`, `remarks`, `result` (`cleared \| document_issue \| suspected`) | `photos[]` retains legacy inline SVG placeholders from sample data; new uploads store IndexedDB IDs in `photoIds[]`, `videoId`, and `documents[].attachmentIds[]`. |
+| `Incident` | `id`, `inspectionId`, `checkPostId`, `category` (`cash \| liquor \| drugs \| weapons \| other`), `description`, `evidence[]`, `status` (`reported \| acknowledged \| investigating \| closed`), `assignedTo?`, `createdAt`, `timeline[]` | Created atomically with an inspection when any non-document issue is selected. Currently has **no** dedicated `lat`/`lng`, `closureReason`, `findingDisposition`, or structured `evidenceItems[]`. |
 
 ---
 
-## 2. Store Integration Points (`src/store.ts`)
+## 2. Implemented Demo Functionality vs Backend-Dependent Functionality
 
-All API calls should replace the `localStorage` / `sessionStorage` helpers inside `src/store.ts` while preserving the Zustand interface so page components need minimal refactoring:
-
-| Store Method | Current Behavior | Suggested Backend Endpoint |
+| Module / Route | Implemented in Frontend Prototype (Demo) | Requires Backend Integration for Production |
 | --- | --- | --- |
-| `login(userId)` | Looks up demo user in `users`, saves to `sessionStorage` | `POST /api/auth/login` (returning JWT / HttpOnly session cookie + `User`) |
-| `logout()` | Clears `sessionStorage` | `POST /api/auth/logout` |
-| `updateUser(id, patch)` | Updates `users[]` & syncs `checkPosts[].officerIds` in `localStorage` | `PATCH /api/admin/users/:id` (atomic transaction updating user role & check post assignment + audit log) |
-| `addInspection(input)` | Prepends to `localStorage.inspections` with client-generated `refNo` | `POST /api/inspections` (server issues unique sequential `refNo` & `createdAt`) |
-| `submitInspection({ inspection, incident })` | Atomically saves inspection + optional linked incident in one `localStorage` write | `POST /api/inspections` (single DB transaction creating inspection and, if `incident` present, linked incident + initial timeline event + real-time push event) |
-| `addIncident(input)` | Prepends incident to `localStorage.incidents` | `POST /api/incidents` |
-| `updateIncident(id, patch, timelineEntry)` | Updates incident & appends timeline entry | `PATCH /api/incidents/:id` (server records authenticated actor ID & timestamp) |
-| `addCheckPost(input)` | Creates check post & syncs assigned officers | `POST /api/checkposts` (admin-only) |
-| `updateCheckPost(id, patch)` | Updates check post & syncs assigned officers | `PATCH /api/checkposts/:id` (admin-only; transactional officer reassignment) |
-| `resetDemoData()` | Reseeds `localStorage` from `sample.ts` | Demo/staging-only endpoint or remove in production |
-| `attachCrossTabSync()` | Listens to `window.storage` events | Replace with WebSocket / SSE subscription for live command-centre updates |
+| **Login** (`/login`) | Role-filtered demo account picker; per-tab session in `sessionStorage`; role-based redirect (`officer` → `/inspect`, `supervisor` → `/dashboard`, `admin` → `/admin`); demo data reset. | Credential/SSO authentication, password hashing/MFA, HttpOnly session cookie or JWT, refresh/revocation, login audit log, rate limiting. |
+| **Vehicle Inspection** (`/inspect`) | Manual form, client-side Tesseract.js OCR assist (confirm/edit/cancel), normalized repeat-vehicle history (`normalizeVehicleNo`), per-doc/photo/video upload to IndexedDB (10 MB docs/photos, 1 video ≤ 15 s & ≤ 20 MB), device-local auto-saved draft + discard modal, green `All clear` (override warning/reason for flagged docs) vs red `Problem found` (multi-issue rules), duplicate check (5-min window), atomic `submitInspection`. | Server-generated sequential `refNo` & timestamps, `Idempotency-Key` deduplication, signed object-storage upload URLs, server-side file type/size/duration verification, optional Vahan/government lookup via authorized proxy, cross-device vehicle history query, cross-device draft sync (optional). |
+| **Inspection History** (`/history`) | Officer scoped to assigned `checkPostId`; supervisor/admin district-wide; normalized plate/ref/driver search; date/post/vehicle-type/outcome filters; detail modal with `MediaEvidenceList` and repeat-vehicle summary. | Server-enforced RBAC scoping on `GET /api/inspections`, server-side pagination/sorting, signed download URLs for cross-device evidence. |
+| **Command Dashboard** (`/dashboard`) | Real-time KPI cards (`cleared`, `document_issue`, `suspected`, cash), Recharts stacked breakdowns by check post and vehicle type, unacknowledged reported alert queue with inline Acknowledge, live cross-tab arrival banners (`storage` event), full-width Check Post Summary table linking to `/map?post=...`, Live Activity Feed. | WebSocket/SSE push stream across devices, server-aggregated KPI/chart endpoints for large datasets, server-verified incident acknowledgement timestamps. |
+| **GIS Command Map** (`/map`) | Interactive Leaflet + OpenStreetMap map with `Active`/`Inactive` text-labeled check post pins, linked incident pins staggered below parent check post with dashed connectors and disclaimer, filters (status, police station, incident status, search), custom zoom/fit/reset controls, offline tile-error notice, `?post=` deep-link. | Exact optional `incidentLat`/`incidentLng` coordinates (if GPS capture is required), live WebSocket updates, optional self-hosted/cached map tiles for offline command rooms. |
+| **Incidents Queue** (`/incidents`) | Clickable status summary cards (`reported`, `acknowledged`, `investigating`, `closed`), search, multi-filter (category, status, check post, officer, date range), sortable columns, responsive mobile cards, finding badge sync (`Confirmed violation` / `Not confirmed` / `Suspected violation`) parsed from timeline. | Server-side search/filter/sort/pagination, first-class `findingDisposition` column so UI does not parse timeline text. |
+| **Incident Detail** (`/incidents/:id`) | Linked inspection summary & simulated document checks, `EvidenceGallery` (IndexedDB images/PDFs/videos + legacy inline SVGs + text log refs + missing-device fallback), supervisor/admin assignment & status transitions (read-only for `officer`), supervisory review notes, chronological timeline with sort toggle, **Closure Confirmation Modal** requiring finding disposition + closure reason. | Server-enforced RBAC, immutable append-only audit log table, first-class `findingDisposition` / `closureReason` / `supervisoryNotes[]`, signed evidence URLs, legal escalation/workflow notifications. |
+| **Reports & Export** (`/reports`) | Four views (`Checkpost-wise`, `Vehicle-wise` normalized, `Document & Suspected`, `Cash & Goods`) separating `cleared`, `document_issue`, and `suspected`; date/category/post/search/cash filters; Recharts summaries; RFC-4180 CSV export with formula-injection neutralization; print-friendly landscape PDF via `window.print()`. | Server-side aggregation endpoints for historical scale, streaming CSV export, server-generated signed/archived PDF reports, audit trail of report exports. |
+| **Check Posts** (`/checkposts`) | Admin CRUD + Activate/Deactivate + interactive Leaflet coordinate picker + officer assignment (bi-directionally synced with `users`), supervisor read-only view, filters & overview map, responsive mobile cards. | Admin-only transactional API (`POST`/`PATCH`), historical deactivation (soft delete so old inspections remain linked), district geofence validation. |
+| **Administration** (`/admin`) | User directory with search/role/assignment filters, role & check post reassignment with confirmation modal, client-side **self-demotion & last-admin protection**, demo data reset button, responsive mobile cards. | User creation/invitation/deactivation, password reset, server-enforced self-demotion & last-admin transaction guards, immutable admin audit logs; remove `resetDemoData` in production. |
 
 ---
 
-## 3. Evidence & Media Storage Contract (`src/lib/mediaDb.ts`)
+## 3. Authentication & RBAC Matrix (`src/config/routes.ts`)
 
-### Current Device-Local Limitation
-- Uploaded document photos/PDFs, vehicle photos, and inspection videos (max 1 video, 15s, 20 MB) are stored in the uploader's browser **IndexedDB** (`ecpms_media_db_v1`).
-- Only opaque media IDs (`media-doc-*`, `media-pho-*`, `media-vid-*`) are written into `localStorage`.
-- Consequently, another browser, incognito window, or device **cannot view those files** — `/history` gracefully displays a `"File not available on this device"` notice with the ID.
+| Route | `officer` | `supervisor` | `admin` | Default Home |
+| --- | :---: | :---: | :---: | --- |
+| `/login` | Public | Public | Public | — |
+| `/inspect` | Allow | Deny | Allow | `officer` |
+| `/history` | Allow (assigned post only) | Allow (all) | Allow (all) | — |
+| `/dashboard` | Deny | Allow | Allow | `supervisor` |
+| `/map` | Deny | Allow | Allow | — |
+| `/incidents` | Deny | Allow | Allow | — |
+| `/incidents/:id` | Read-only | Allow (manage) | Allow (manage) | — |
+| `/reports` | Deny | Allow | Allow | — |
+| `/checkposts` | Deny | Read-only | Allow (edit) | — |
+| `/admin` | Deny | Deny | Allow | `admin` |
 
-### Expected Backend Upload / Download Flow
-1. **Request presigned upload URL**:
-   - `POST /api/media/upload-url`
-   - Body: `{ kind: 'document' | 'vehicle_photo' | 'video', fileName, mimeType, sizeBytes, durationSec?, checksumSha256? }`
-   - Server enforces MIME allowlist, size caps (10 MB images/PDFs, 20 MB video), video duration (<= 15s), and role auth.
-   - Response: `{ mediaId, uploadUrl, expiresAt }`.
-2. **Client uploads binary directly** to object storage (`PUT uploadUrl`).
-3. **Inspection references `mediaId`s** in `documents[].attachmentIds`, `photoIds`, and `videoId` inside `POST /api/inspections`.
-4. **Authorized viewing/downloading**:
-   - `GET /api/media/:mediaId/url` (checks user role + check post scope)
-   - Response: `{ downloadUrl, mimeType, name, sizeBytes, durationSec?, expiresAt }` (short-lived signed URL).
-5. **Orphan cleanup**:
-   - Run a periodic server job deleting uploaded media objects not attached to a submitted inspection after 24 hours.
+> **Security requirement:** Route guards in `ProtectedRoute.tsx` and button hiding in pages are **UX only**. The backend must verify session identity, role, and check-post scope on every endpoint.
 
 ---
 
-## 4. Drafts & Duplicate Guard
+## 4. Store Integration Points & Recommended API Endpoints (`src/store.ts`)
 
-- **Device-local drafts**: `/inspect` stores unsubmitted drafts per user under `localStorage["ecpms_inspect_draft_v1:<userId>"]` with IndexedDB media ID references. Drafts are cleared on submit or discarded via confirmation modal. No backend sync is required for drafts unless cross-device draft handoff is added later.
-- **Duplicate submission protection**: `/inspect` currently blocks accidental double-clicks via an in-flight lock and warns if the same normalized vehicle plate (`normalizeVehicleNo`) was logged at the same check post within 5 minutes. On the backend, add an **idempotency key** header (`Idempotency-Key`) on `POST /api/inspections` to prevent retries from creating duplicates.
+Replace the `localStorage` / `sessionStorage` helpers in `src/store.ts` while preserving the Zustand hook surface so page components require minimal changes:
+
+### 4.1 Authentication
+- `POST /api/auth/login` — Replaces `login(userId)`. Accepts credentials/SSO token; sets HttpOnly session cookie (or returns short-lived JWT + refresh token) and returns `User`.
+- `POST /api/auth/logout` — Replaces `logout()`. Invalidates server session/refresh token.
+- `GET /api/auth/me` — Hydrates `currentUser` on app load (replaces `readSessionUser`).
+
+### 4.2 Inspections & Vehicle History
+- `POST /api/inspections` — Replaces `addInspection` & `submitInspection`.
+  - Support `Idempotency-Key` header to prevent duplicate submissions on retry.
+  - Execute in **one DB transaction**: insert `inspections` row (server assigns `id`, sequential `refNo`, `createdAt`, `officerId` from session) and, if `incident` payload is included, insert the single linked `incidents` row + initial `timeline` event + publish real-time event.
+  - Validate business rules server-side: `result === 'document_issue'` must not create an incident; `result === 'suspected'` requires at least one non-document issue and one linked incident whose `category` is the first non-document issue; `overrideReason` required when `result === 'cleared'` and any document is `missing | expired | mismatch`.
+- `GET /api/inspections` — Query params: `checkPostId`, `vehicleNo` (normalized), `result` (`cleared | document_issue | suspected`), `vehicleType`, `from`, `to`, `q`, `page`, `pageSize`. Server restricts `officer` role to their assigned `checkPostId`.
+- `GET /api/vehicles/:normalizedPlate/history` — Returns `{ totalInspections, checkPostCount, pastIssues[], flaggedDocCount, lastThreeVisits[] }` matching `getVehicleHistory()` ignoring spaces, hyphens, and case.
+
+### 4.3 Incidents, Supervisory Review & Closure
+- `GET /api/incidents` — Query params: `status`, `category`, `checkPostId`, `assignedTo` (supports `unassigned`), `from`, `to`, `q`, `sortBy`, `sortDir`, `page`, `pageSize`. Returns paginated rows + status summary counts (`reported`, `acknowledged`, `investigating`, `closed`).
+- `GET /api/incidents/:id` — Returns full `Incident`, linked `Inspection`, `CheckPost`, resolved officer names, and signed evidence metadata/URLs.
+- `PATCH /api/incidents/:id` — Replaces `updateIncident`. Restricted to `supervisor | admin`. Server derives actor ID and timestamp from session. Supports:
+  - Assigning/unassigning `assignedTo`
+  - Transitioning `status` (`reported → acknowledged → investigating → closed`, or reopening `closed → investigating`)
+  - Rejecting `status: 'closed'` unless `closureReason` (non-empty) and `findingDisposition` (`cleared_on_review | referred_action | confirmed_violation`) are provided.
+- `POST /api/incidents/:id/notes` — Appends an immutable supervisory review remark (`action: 'Supervisory review note'`) to the audit timeline.
+
+### 4.4 Evidence & Media Storage (`src/lib/mediaDb.ts`)
+1. `POST /api/media/upload-url` — Body: `{ kind: 'document' | 'vehicle_photo' | 'video', fileName, mimeType, sizeBytes, durationSec?, checksumSha256? }`. Server validates MIME allowlist, size caps (10 MB images/PDFs, 20 MB video), video duration (≤ 15 s), and auth. Returns `{ mediaId, uploadUrl, expiresAt }`.
+2. Direct `PUT uploadUrl` from client to object storage (S3/GCS/R2/Supabase Storage).
+3. Submit `mediaId` values in `documents[].attachmentIds`, `photoIds`, and `videoId` on `POST /api/inspections`.
+4. `GET /api/media/:mediaId/url` — Enforces RBAC + check post scope; returns short-lived signed `{ downloadUrl, name, mimeType, sizeBytes, durationSec?, expiresAt }`.
+5. Periodic cleanup job deleting orphaned media objects not linked to any submitted inspection after 24 hours.
+
+### 4.5 Reports & Exports
+- `GET /api/reports/summary` — Query params: `from`, `to`, `category` (`all | document_issue | cash | liquor | drugs | weapons | other`), `checkPostId`, `q`. Returns totals separated across `cleared`, `document_issue`, `suspected`, cash totals, and issue-category counts.
+- `GET /api/reports/checkposts`, `GET /api/reports/vehicles`, `GET /api/reports/issues`, `GET /api/reports/cash-goods` — Paginated JSON backing each tab on `/reports`.
+- `GET /api/reports/:reportType/export.csv` — Streaming RFC-4180 CSV with formula-injection neutralization (matching `escapeCsvCell`).
+- `GET /api/reports/:reportType/export.pdf` *(optional)* — Server-rendered PDF for official archival/signing; prototype currently uses `window.print()` with scoped `@media print` CSS.
+
+### 4.6 Check Posts & Administration
+- `GET /api/checkposts` — All authenticated roles (with counts for command centre views).
+- `POST /api/checkposts` / `PATCH /api/checkposts/:id` — Admin-only; transactional update keeping `CheckPost.officerIds` and `User.checkPostId` bi-directionally synchronized.
+- `GET /api/admin/users` / `PATCH /api/admin/users/:id` — Admin-only; transactional role & check post assignment update. Server **must** reject self-demotion and demoting/deactivating the last active administrator.
+- `WS /api/events` (or `GET /api/events/stream` SSE) — Replaces `attachCrossTabSync()` `window.storage` listener for real-time cross-device updates to inspections, incidents, check posts, and user assignments.
 
 ---
 
 ## 5. Number Plate OCR (`src/components/field/PlateOcrPanel.tsx`)
 
-- Runs purely client-side with lazy-loaded **Tesseract.js** (`import('tesseract.js')`), so main bundle startup is unaffected.
-- Applies grayscale + contrast canvas preprocessing, extracts normalized Indian plate candidates, and **requires explicit officer confirmation** before filling the Vehicle Number input.
-- Does **not** call Vahan or any government vehicle registration API.
-- **Deployment note**: Tesseract.js fetches language data (`eng.traineddata`) and WASM assets at runtime unless self-hosted. For offline/low-connectivity field posts, copy the worker + `eng.traineddata` into `public/ocr/` and pass explicit `workerPath`/`langPath` options.
+- **Implementation:** Lazy-loaded client-side **Tesseract.js v7** (`import('tesseract.js')`) with grayscale + contrast (`1.45×`) canvas preprocessing, Indian standard & BH-series pattern coercion, explicit officer confirmation/edit, cancel control, and always-available manual fallback.
+- **No government verification:** OCR only assists reading characters from a photo. It does **not** query Vahan or any government vehicle registration API.
+- **Observed acceptance test results (fictional generated plates, Tesseract.js v7):**
+
+| Fictional Sample | Condition | Raw OCR Text | Normalized Candidate | Result |
+| --- | --- | --- | --- | --- |
+| `plate_clear.png` | Clear daylight (`KA 14 MC 4821`) | `MW KA 14 MC 4821` | `KA-14-MC-4821` | **Pass** |
+| `plate_lowlight.png` | Low light + noise (`KA 15 EQ 7712`) | `KA 15 EQ 7712` | `KA-15-EQ-7712` | **Pass** (conf 75 vs 47 raw) |
+| `plate_tilted.png` | ~10° tilt (`KA 14 P 2041`) | `KA 14 P 2041` | `KA-14-P-2041` | **Pass** (raw misread extra `4`) |
+| `plate_blurred.png` | Slight blur r=2.2 (`KA 17 AB 3390`) | `HW KA 17 AB 3390` | `KA-17-AB-3390` | **Pass** |
+| `plate_verydark.png` | Very dark night (`KA 14 N 9085`) | `- KA 14 N 9085` | `KA-14-N-9085` | **Pass** (Node test, conf 75) |
+| `plate_blur_heavy.png` | Heavy blur r=3.5 (`KA 19 D 5541`) | `NH KA 19 D 5541` | `KA-19-D-5541` | **Pass** (Node test, conf 75) |
+| `plate_tilt18.png` | Steep ~18° tilt (`KA 14 T 6408`) | `A WA A A 1 6A00` | None matched | **Expected fail** — warning shown; manual entry worked |
+
+> Note: Dynamic percentile stretching + `PSM.AUTO` improved dark-plate confidence in isolated testing, but returned empty text on `plate_tilted.png` (10°). The existing grayscale + `1.45×` contrast preprocessing was therefore retained.
+
+- **Asset / offline limitation:** By default, Tesseract.js fetches WASM binaries and `eng.traineddata` from a CDN on first scan. For offline or low-connectivity check posts, self-host the worker, core WASM, and `eng.traineddata` under `public/ocr/` and configure `workerPath`, `corePath`, and `langPath`.
 
 ---
 
-## 6. Recommended Shared Contract Additions (Not Modified in This Branch)
+## 6. Recommended Shared Schema Additions & Known Prototype Limitations
 
-To avoid conflicting with other branches, shared files (`src/types.ts`, `src/store.ts`, `src/config/routes.ts`, `src/components/layout/AppLayout.tsx`) were **not** edited here. For backend integration, consider adding:
+### Recommended Shared Contract Additions (Not Modified in This Branch)
+1. **`Incident` review/closure fields**: Add `findingDisposition?: 'suspected' | 'cleared_on_review' | 'referred_action' | 'confirmed_violation'`, `closureReason?: string`, `closedAt?: string`, `closedBy?: string`, and `supervisoryNotes?: { id, time, userId, note }[]`. Currently stored as structured `TimelineEntry` items and parsed by `parseIncidentReviewSummary`.
+2. **Incident GPS coordinates**: Add optional `incidentLat?: number`, `incidentLng?: number` if exact incident coordinates are required independently of check post coordinates.
+3. **Structured media metadata**: Replace `Incident.evidence: string[]` ID-parsing with `evidenceItems?: MediaDescriptor[]` and return signed URLs directly from the API.
+4. **User fields**: Add `badgeNo?`, `phone?`, `isActive` (soft deactivation), and server-side `passwordHash`.
+5. **Audit & timestamps**: Add `updatedAt`, `updatedBy`, and a dedicated server-side `auditLogs` table covering logins, role changes, check post edits, `All clear` document overrides, and report exports.
 
-1. **User fields**: `badgeNo?`, `phone?`, `isActive` (soft-deactivation), `passwordHash` (server-side only).
-2. **Audit metadata**: `updatedAt`, `updatedBy`, and server-generated `auditLogs` table for role changes, check post edits, and `All clear` overrides.
-3. **Structured media descriptors**: Optionally add `mediaMeta?: Record<string, { name, mimeType, size, durationSec?, signedUrl? }>` or expand attachment IDs into objects from the API so `/history` does not need N+1 metadata lookups.
-4. **Backend-enforced officer scoping**: Enforce `checkPostId` filtering server-side for `role === 'officer'` on `GET /api/inspections` (currently filtered in `HistoryPage.tsx`).
-5. **Admin safety guards server-side**: Enforce preventing self-demotion and removing the last active administrator inside `PATCH /api/admin/users/:id` (currently enforced in `AdminPage.tsx`).
-6. **Optional vehicle registration API**: If an authorized government API becomes available post-hackathon, invoke it solely via a backend proxy and replace the **Simulated** badges on document checks.
+### Known Frontend / Prototype Limitations
+1. **Device-local media (`IndexedDB`)**: Files uploaded in `/inspect` stay in the uploader's browser IndexedDB (`ecpms_media_db_v1`). Other browsers/devices see `"Unavailable on this device"` / `"File not available on this device"` with the opaque media ID.
+2. **Device-local drafts**: Unsubmitted `/inspect` drafts persist per user under `localStorage["ecpms_inspect_draft_v1:<userId>"]` and do not roam across devices.
+3. **Same-origin cross-tab sync only**: Live updates use `window.storage` events across tabs on the same browser profile, not cross-device push.
+4. **External map tiles & OCR CDN assets**: OpenStreetMap tiles (`tile.openstreetmap.org`) and first-run Tesseract.js assets require internet access unless self-hosted.
+5. **Browser-print PDF**: `/reports` exports PDF via `window.print()` with scoped `@media print` CSS rather than a server-side PDF generator.
+6. **Global shared UI items (outside field-operations ownership)**: On `390×844` mobile, the top bar title in `src/components/layout/AppLayout.tsx` truncates sharply between the menu button and badges; `src/components/ui/Select.tsx` displays native browser `<select>` arrows alongside the custom chevron in some browsers.

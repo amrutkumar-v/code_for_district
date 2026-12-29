@@ -213,6 +213,7 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
   const [appliedNotice, setAppliedNotice] = useState('');
 
   const workerRef = useRef<OcrWorker | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
   const runIdRef = useRef(0);
 
@@ -223,11 +224,11 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
         void workerRef.current.terminate().catch(() => {});
         workerRef.current = null;
       }
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const stopWorker = async () => {
@@ -267,8 +268,11 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
     setProgress(5);
     setStage('Preparing image...');
 
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+    }
     const nextPreview = URL.createObjectURL(file);
+    previewUrlRef.current = nextPreview;
     setPreviewUrl(nextPreview);
 
     const currentRun = ++runIdRef.current;
