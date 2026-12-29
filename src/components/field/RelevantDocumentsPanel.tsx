@@ -54,11 +54,13 @@ export interface DocumentDraftRow {
   expiryDate: string;
   status: DocumentStatus;
   remarks: string;
+  notRequiredReason?: string;
   attachments: DocumentAttachmentPreview[];
 }
 
 const STATUS_BADGE_VARIANT: Record<DocumentStatus, BadgeVariant> = {
   not_checked: 'neutral',
+  not_required: 'neutral',
   verified: 'cleared',
   missing: 'amber',
   expired: 'amber',
@@ -526,6 +528,18 @@ export function RelevantDocumentsPanel({
                       }
                       className="min-h-[44px]"
                     />
+
+                    {row.status === 'not_required' && (
+                      <Input
+                        label={t('quick.notRequiredReasonLabel')}
+                        placeholder={t('quick.notRequiredReasonPlaceholder')}
+                        value={row.notRequiredReason ?? ''}
+                        onChange={(e) =>
+                          handleUpdateRow(row.localId, 'notRequiredReason', e.target.value)
+                        }
+                        className="min-h-[40px]"
+                      />
+                    )}
 
                     {/* Optional local OCR + photo/PDF evidence attachment (SHA-256 hashed via mediaDb) */}
                     <div className="space-y-2 border-t border-slate-200 pt-2.5">

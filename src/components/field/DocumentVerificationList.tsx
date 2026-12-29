@@ -13,6 +13,7 @@ import { MediaEvidenceList } from './MediaEvidenceList';
 
 const STATUS_BADGE: Record<DocumentStatus, BadgeVariant> = {
   not_checked: 'neutral',
+  not_required: 'neutral',
   verified: 'cleared',
   missing: 'amber',
   expired: 'amber',

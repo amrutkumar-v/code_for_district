@@ -270,7 +270,9 @@ export function HistoryPage() {
       align: 'right',
       render: (ins) => (
         <span className="font-medium text-slate-900 tabular-nums whitespace-nowrap text-xs">
-          {INR_FORMATTER.format(Number(ins.cashAmount) || 0)}
+          {ins.cashCheckStatus === 'not_checked' || ins.cashAmount === null
+            ? t('quick.cash.not_checked')
+            : INR_FORMATTER.format(Number(ins.cashAmount) || 0)}
         </span>
       ),
     },
@@ -543,8 +545,10 @@ export function HistoryPage() {
                   <div className="text-xs text-slate-700 space-y-0.5">
                     <p className="truncate font-medium">{cp?.name ?? ins.checkPostId}</p>
                     <p>
-                      Driver: {ins.driver.name} • Cash:{' '}
-                      {INR_FORMATTER.format(Number(ins.cashAmount) || 0)}
+                      Driver: {ins.driver.name || 'Not recorded'} • Cash:{' '}
+                      {ins.cashCheckStatus === 'not_checked' || ins.cashAmount === null
+                        ? t('quick.cash.not_checked')
+                        : INR_FORMATTER.format(Number(ins.cashAmount) || 0)}
                     </p>
                     <p className="text-slate-500 font-mono">
                       {ins.refNo} • {formatDateTime(ins.createdAt)}
@@ -742,6 +746,35 @@ export function HistoryPage() {
                   />
                 </div>
 
+                {selectedInspection.inspectionMode && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="navy" dot={false}>
+                        {selectedInspection.inspectionMode === 'quick'
+                          ? t('quick.modeQuick')
+                          : t('quick.modeDetailed')}
+                      </Badge>
+                      {selectedInspection.quickFindings?.map((f) => (
+                        <Badge key={f} variant="neutral" dot={false}>
+                          {t(`quick.finding.${f}` as const)}
+                        </Badge>
+                      ))}
+                    </div>
+                    {selectedInspection.quickFindingsNote && (
+                      <p className="text-slate-700">{selectedInspection.quickFindingsNote}</p>
+                    )}
+                    {selectedInspection.optionalFieldsStatus && (
+                      <p className="text-[11px] text-slate-600">
+                        Optional details — Driver:{' '}
+                        {selectedInspection.optionalFieldsStatus.driverProvided ? 'Provided' : 'Not recorded'}, Journey:{' '}
+                        {selectedInspection.optionalFieldsStatus.journeyProvided ? 'Provided' : 'Not recorded'}, Docs:{' '}
+                        {selectedInspection.optionalFieldsStatus.documentsProvided ? 'Provided' : 'Not checked'}, Evidence:{' '}
+                        {selectedInspection.optionalFieldsStatus.evidenceProvided ? 'Attached' : 'None'}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Phase 16: Local OCR review, consistency observations & duplicate ack history */}
                 {(selectedInspection.ocrReviews?.length ||
                   selectedInspection.consistencyObservations?.length ||
@@ -873,7 +906,11 @@ export function HistoryPage() {
                     Cash Amount
                   </p>
                   <p className="mt-0.5 font-bold text-navy-900">
-                    {INR_FORMATTER.format(Number(selectedInspection.cashAmount) || 0)}
+                    {selectedInspection.cashCheckStatus === 'not_checked' || selectedInspection.cashAmount === null
+                      ? t('quick.cash.not_checked')
+                      : selectedInspection.cashCheckStatus === 'checked_none'
+                        ? `${INR_FORMATTER.format(0)} (${t('quick.cash.checked_none')})`
+                        : INR_FORMATTER.format(Number(selectedInspection.cashAmount) || 0)}
                   </p>
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">

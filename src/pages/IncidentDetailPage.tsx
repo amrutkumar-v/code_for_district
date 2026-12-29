@@ -573,7 +573,9 @@ export function IncidentDetailPage() {
                       Cash Declared
                     </p>
                     <p className="font-semibold text-navy-900">
-                      {formatCurrency(linkedInspection.cashAmount)}
+                      {linkedInspection.cashCheckStatus === 'not_checked' || linkedInspection.cashAmount === null
+                        ? 'Not checked'
+                        : formatCurrency(linkedInspection.cashAmount)}
                     </p>
                     <p className="text-xs text-slate-600">
                       {linkedInspection.cashPurpose ?? 'No purpose noted'}

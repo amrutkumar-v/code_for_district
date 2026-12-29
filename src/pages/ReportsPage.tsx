@@ -401,17 +401,24 @@ export function ReportsPage() {
     let suspected = 0;
     let reportedCash = 0;
     let suspectedCash = 0;
+    let uncheckedCashCount = 0;
+    let checkedNoneCashCount = 0;
     const uniqueVehicles = new Set<string>();
     const issueTagMentionsByCat = new Map<IncidentCategory, number>();
     for (const c of INCIDENT_CATEGORIES) issueTagMentionsByCat.set(c.value, 0);
 
     for (const ins of filteredInspections) {
-      const cash = Number(ins.cashAmount) || 0;
-      reportedCash += cash;
+      if (ins.cashCheckStatus === 'not_checked' || ins.cashAmount === null) {
+        uncheckedCashCount += 1;
+      } else {
+        const cash = Number(ins.cashAmount) || 0;
+        if (cash === 0) checkedNoneCashCount += 1;
+        reportedCash += cash;
+        if (ins.result === 'suspected') suspectedCash += cash;
+      }
       uniqueVehicles.add(normalizeVehicleNo(ins.vehicleNo));
       if (ins.result === 'suspected') {
         suspected += 1;
-        suspectedCash += cash;
       } else {
         cleared += 1;
       }
@@ -457,6 +464,8 @@ export function ReportsPage() {
       suspected,
       reportedCash,
       suspectedCash,
+      uncheckedCashCount,
+      checkedNoneCashCount,
       uniqueVehicles: uniqueVehicles.size,
       uniqueIncidents: uniqueIncidentIds.size,
       totalTagMentions,
@@ -778,8 +787,8 @@ export function ReportsPage() {
   const exportCashGoodsCsv = () => {
     downloadCsv(
       'ecpms-cash-and-goods-report.csv',
-      ['Inspection Ref', 'Date', 'Vehicle', 'Driver', 'Check Post', 'Officer', 'Outcome', 'Declared Cash (INR)', 'Cash Purpose', 'Goods Carried'],
-      cashGoodsRows.map((r) => [r.inspection.refNo, r.inspection.createdAt, r.inspection.vehicleNo, r.inspection.driver.name, r.checkPostName, r.officerName, inspectionOutcome(r.inspection.result), r.inspection.cashAmount, r.inspection.cashPurpose ?? '', r.inspection.goods])
+      ['Inspection Ref', 'Date', 'Vehicle', 'Driver', 'Check Post', 'Officer', 'Outcome', 'Cash Status', 'Declared Cash (INR)', 'Cash Purpose', 'Goods Carried'],
+      cashGoodsRows.map((r) => [r.inspection.refNo, r.inspection.createdAt, r.inspection.vehicleNo, r.inspection.driver.name, r.checkPostName, r.officerName, inspectionOutcome(r.inspection.result), r.inspection.cashCheckStatus ?? (r.inspection.cashAmount === null ? 'not_checked' : r.inspection.cashAmount > 0 ? 'cash_found' : 'checked_none'), r.inspection.cashAmount ?? '', r.inspection.cashPurpose ?? '', r.inspection.goods])
     );
   };
 
@@ -900,7 +909,7 @@ export function ReportsPage() {
     { key: 'ref', header: 'Ref / Vehicle', render: (r) => <div><PlateNumber value={r.inspection.vehicleNo} /><p className="text-[11px] font-mono text-slate-500">{r.inspection.refNo} • {r.inspection.driver.name}</p></div> },
     { key: 'post', header: t('common.checkPost'), render: (r) => <div><p className="text-xs font-medium text-slate-900">{r.checkPostName}</p><p className="text-[11px] text-slate-500">{r.officerName}</p></div> },
     { key: 'result', header: 'Outcome', render: (r) => resultBadge(r.inspection.result) },
-    { key: 'cash', header: t('reports.kpi.reportedCash'), align: 'right', render: (r) => <span className="text-xs font-semibold text-navy-900 tabular-nums whitespace-nowrap">{formatCurrency(r.inspection.cashAmount)}</span> },
+    { key: 'cash', header: t('reports.kpi.reportedCash'), align: 'right', render: (r) => <span className="text-xs font-semibold text-navy-900 tabular-nums whitespace-nowrap">{r.inspection.cashCheckStatus === 'not_checked' || r.inspection.cashAmount === null ? t('quick.cash.not_checked') : formatCurrency(r.inspection.cashAmount)}</span> },
     {
       key: 'purpose',
       header: 'Purpose / Goods',
@@ -1145,7 +1154,7 @@ export function ReportsPage() {
           { label: t('reports.kpi.inspections'), value: summary.total, detail: `${summary.uniqueVehicles} vehicles (${summary.cleared} / ${summary.suspected})` },
           { label: t('reports.kpi.pendingIncidents'), value: summary.pendingIncidents, tone: summary.pendingIncidents > 0 ? 'amber' : 'green', detail: `${summary.closedIncidents} closed` },
           { label: t('reports.kpi.confirmedViolations'), value: summary.confirmedViolations, tone: summary.confirmedViolations > 0 ? 'red' : 'default', detail: `${summary.clearedOnReview} cleared` },
-          { label: t('reports.kpi.reportedCash'), value: formatCompactINR(summary.reportedCash), detail: `${formatCompactINR(summary.suspectedCash)} suspected` },
+          { label: t('reports.kpi.reportedCash'), value: formatCompactINR(summary.reportedCash), detail: `${formatCompactINR(summary.suspectedCash)} suspected • ${summary.uncheckedCashCount} not checked` },
           { label: t('reports.kpi.seizedValue'), value: formatCompactINR(summary.authorizedSeizedValue), tone: summary.authorizedSeizedCount > 0 ? 'red' : 'default', detail: `${summary.authorizedSeizedCount} authorized item(s)` },
           { label: t('reports.kpi.journeyDiscrepancies'), value: journeyStats.routeDiscrepancies + journeyStats.overdueAlerts, tone: 'amber', detail: `${journeyStats.earlyArrivals} early / ${journeyStats.lateArrivals} late` },
         ]}

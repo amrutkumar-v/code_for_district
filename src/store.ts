@@ -2314,6 +2314,24 @@ export const useAppStore = create<AppStoreState>((set, get) => {
           source: auditSource,
         });
       }
+      if (inspectionRecord.inspectionMode) {
+        const cashDesc = inspectionRecord.cashCheckStatus ?? (inspectionRecord.cashAmount === null ? 'not_checked' : inspectionRecord.cashAmount > 0 ? 'cash_found' : 'checked_none');
+        const findingsDesc = inspectionRecord.quickFindings?.length
+          ? inspectionRecord.quickFindings.join(', ')
+          : 'none';
+        docAuditEntries.push({
+          id: createId('aud'),
+          time: createdAt,
+          actorId,
+          actorRole,
+          entityType: 'inspection',
+          entityId: inspectionRecord.id,
+          checkPostId: inspectionRecord.checkPostId,
+          action: 'inspection.submitted',
+          summary: `Inspection ${inspectionRecord.refNo} submitted via ${inspectionRecord.inspectionMode} mode (cash=${cashDesc}; findings=${findingsDesc}; result=${inspectionRecord.result}).`,
+          source: auditSource,
+        });
+      }
 
       const next: StoredSharedData = {
         ...latest,

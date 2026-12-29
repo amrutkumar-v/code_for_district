@@ -86,6 +86,7 @@ export type DocumentType =
 /** `'mismatch'` is preserved for backward compatibility with earlier records (displayed as Inconsistent). */
 export type DocumentStatus =
   | 'not_checked'
+  | 'not_required'
   | 'verified'
   | 'missing'
   | 'expired'
@@ -99,6 +100,8 @@ export interface DocumentCheck {
   expiryDate?: string;
   status: DocumentStatus;
   remarks?: string;
+  /** Optional policy reason when marked `not_required` (Phase 19). */
+  notRequiredReason?: string;
   attachmentIds?: string[];
   /** Recording officer ID (additive; distinguishes officer-recorded check from government verification). */
   verifiedBy?: string;
@@ -120,12 +123,50 @@ export const RELEVANT_DOCUMENT_TYPES: DocumentType[] = [
 
 export const DOCUMENT_VERIFICATION_STATUSES: Exclude<DocumentStatus, 'mismatch'>[] = [
   'not_checked',
+  'not_required',
   'verified',
   'missing',
   'expired',
   'inconsistent',
   'not_applicable',
 ];
+
+// Phase 19 — Rapid Inspection Workflow & Progressive Data Entry (additive)
+export type InspectionMode = 'quick' | 'detailed';
+
+export type CashCheckStatus = 'not_checked' | 'checked_none' | 'cash_found';
+
+export type QuickFindingCode =
+  | 'nothing_found'
+  | 'commercial_goods'
+  | 'cash'
+  | 'liquor'
+  | 'drugs'
+  | 'weapons'
+  | 'campaign_materials'
+  | 'other';
+
+export const QUICK_FINDING_OPTIONS: {
+  code: QuickFindingCode;
+  label: string;
+  exclusive?: boolean;
+}[] = [
+  { code: 'nothing_found', label: 'Nothing found', exclusive: true },
+  { code: 'commercial_goods', label: 'Commercial goods' },
+  { code: 'cash', label: 'Cash' },
+  { code: 'liquor', label: 'Liquor' },
+  { code: 'drugs', label: 'Drugs' },
+  { code: 'weapons', label: 'Weapons' },
+  { code: 'campaign_materials', label: 'Campaign materials' },
+  { code: 'other', label: 'Other' },
+];
+
+export interface OptionalFieldsCompletionStatus {
+  driverProvided: boolean;
+  journeyProvided: boolean;
+  documentsProvided: boolean;
+  evidenceProvided: boolean;
+}
 
 export type VehicleType =
   | 'Car'
@@ -159,7 +200,8 @@ export interface Inspection {
   destination: string;
   /** @deprecated Always `[]` on new records. */
   documents: DocumentCheck[];
-  cashAmount: number;
+  /** Explicit null when `cashCheckStatus === 'not_checked'` (never fabricate 0 for unexamined cash). */
+  cashAmount: number | null;
   cashPurpose?: string;
   goods: string;
   photos: string[];
@@ -179,6 +221,12 @@ export interface Inspection {
   ocrReviews?: OcrReviewRecord[];
   consistencyObservations?: ConsistencyObservation[];
   duplicateReview?: DuplicateReviewAcknowledgement;
+  // Phase 19 — Rapid Inspection Workflow & Progressive Data Entry (additive, optional)
+  inspectionMode?: InspectionMode;
+  cashCheckStatus?: CashCheckStatus;
+  quickFindings?: QuickFindingCode[];
+  quickFindingsNote?: string;
+  optionalFieldsStatus?: OptionalFieldsCompletionStatus;
 }
 
 export type IncidentCategory = 'cash' | 'liquor' | 'drugs' | 'weapons' | 'other';

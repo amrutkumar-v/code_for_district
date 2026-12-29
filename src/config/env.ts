@@ -9,6 +9,10 @@ export interface FrontendEnvConfig {
   apiTimeoutMs: number;
   /** Configurable Module 3 flag: keeps optional Relevant Document Verification panel enabled (collapsed by default) pending organizer confirmation. */
   enableRelevantDocChecks: boolean;
+  /** Phase 19 policy toggle: when true, Driver Name is mandatory even in Quick Inspection mode (pending organizer confirmation). */
+  requireDriverInQuickMode: boolean;
+  /** Phase 19 policy toggle: when true, marking a document "Not required" requires a reason. */
+  requireNotRequiredDocReason: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -62,6 +66,14 @@ export function getEnvConfig(): FrontendEnvConfig {
     readRawEnv('VITE_ENABLE_RELEVANT_DOC_CHECKS'),
     true
   );
+  const requireDriverInQuickMode = parseBooleanFlag(
+    readRawEnv('VITE_REQUIRE_DRIVER_QUICK_MODE'),
+    false
+  );
+  const requireNotRequiredDocReason = parseBooleanFlag(
+    readRawEnv('VITE_REQUIRE_DOC_NOT_REQUIRED_REASON'),
+    false
+  );
 
   return {
     dataMode,
@@ -70,6 +82,8 @@ export function getEnvConfig(): FrontendEnvConfig {
     realtimeProtocol,
     apiTimeoutMs,
     enableRelevantDocChecks,
+    requireDriverInQuickMode,
+    requireNotRequiredDocReason,
   };
 }
 

@@ -617,3 +617,31 @@ All Phases 1–18 are **feature-frozen** on branch `feat/ps04-final-completion`.
 - `PUT /api/rosters/role-requirements` (`admin` only)
 - `GET / POST /api/rosters/weekly`, `POST /api/rosters/weekly/:id/assignments`, `POST /api/rosters/weekly/:id/publish` (`admin` or station-scoped `station_roster_manager`)
 - **Real-time events:** `roster.published`, `roster.updated`, `shift.assigned` (strictly scoped to authorized internal roles/stations).
+
+---
+
+## 14. Phase 19 — Rapid Inspection Workflow & Progressive Data Entry *(Final Feature Freeze)*
+
+Both **Quick Inspection** (default) and **Detailed Inspection** use the exact same `/api/inspections` endpoint, validation pipeline, SHA-256 evidence upload flow, duplicate detection, journey/TTAD engine, and append-only audit trail.
+
+### 14.1 Additive `inspections` Columns
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `inspection_mode` | `TEXT CHECK (inspection_mode IN ('quick','detailed')) NULL` | Records which UI workflow captured the inspection. |
+| `cash_check_status` | `TEXT CHECK (cash_check_status IN ('not_checked','checked_none','cash_found')) NULL` | Explicitly separates unexamined cash (`not_checked`) from verified zero (`checked_none`). |
+| `cash_amount` | `NUMERIC(14,2) NULL` | **Nullable** — MUST be `NULL` when `cash_check_status = 'not_checked'`. Never coerce unexamined cash to `0`. |
+| `quick_findings` | `TEXT[] NULL` | Subset of `nothing_found`, `commercial_goods`, `cash`, `liquor`, `drugs`, `weapons`, `campaign_materials`, `other`. Server MUST enforce mutual exclusivity of `nothing_found`. |
+| `quick_findings_note` | `TEXT NULL` | Optional factual observation note. |
+| `optional_fields_status` | `JSONB NULL` | `{ driverProvided, journeyProvided, documentsProvided, evidenceProvided }`. |
+| `documents[].notRequiredReason` | `TEXT NULL` | Additive field on `DocumentCheck` when `status = 'not_required'`. |
+
+### 14.2 Policy Defaults Pending Organizer Confirmation
+
+- **`requireDriverInQuickMode` (`VITE_REQUIRE_DRIVER_QUICK_MODE`, default `false`):** Proposed quick-inspection default allows submitting essential vehicle + cash-state + officer-decision checks without forcing driver identity entry on routine clearances; flip to `true` if Shivamogga Police / ECI requires driver names on every stop.
+- **`requireNotRequiredDocReason` (`VITE_REQUIRE_DOC_NOT_REQUIRED_REASON`, default `false`):** Set `true` when policy mandates a written reason for marking a document `not_required`.
+- **Non-violation invariant:** Selecting any finding in `quick_findings` (e.g., `cash`, `commercial_goods`, `liquor`) records an **observation only**; incident creation still requires explicit officer selection of `result = 'suspected'`.
+- **Reporting invariant:** Consolidated reports and cash summaries MUST count `cash_check_status = 'not_checked'` / `cash_amount IS NULL` separately (`uncheckedCashCount`) and never fold them into confirmed `₹0` checks.
+- **Audit trail:** Append `audit_logs` entry (`entity_type: 'inspection'`, `action: 'inspection.submitted'`) capturing `inspection_mode`, `cash_check_status`, `quick_findings`, and `result`.
+
+*(Feature development is frozen across Phases 1–19; only critical defect fixes and coordinated backend integration changes should follow.)*

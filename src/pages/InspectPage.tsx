@@ -29,6 +29,7 @@ import {
 import { OfficerMyDeploymentCard } from '../components/checkposts/OfficerMyDeploymentCard';
 import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
 import { PlateOcrPanel } from '../components/field/PlateOcrPanel';
+import { QuickInspectionView } from '../components/field/QuickInspectionView';
 import {
   RelevantDocumentsPanel,
   type DocumentAttachmentPreview,
@@ -96,6 +97,7 @@ import {
   inspectionOutcome,
   violationIssues,
   type CheckpostRouteEstimate,
+  type CashCheckStatus,
   type ConsistencyObservation,
   type DocumentCheck,
   type DocumentStatus,
@@ -105,8 +107,10 @@ import {
   type Incident,
   type IncidentCategory,
   type Inspection,
+  type InspectionMode,
   type OcrReviewRecord,
   type Person,
+  type QuickFindingCode,
   type TravelTimeExplanationCategory,
   type VehicleType,
 } from '../types';
@@ -178,6 +182,7 @@ interface PersistedDraft {
     expiryDate: string;
     status: DocumentStatus;
     remarks: string;
+    notRequiredReason?: string;
     attachmentIds: string[];
   }[];
   photoIds: string[];
@@ -186,6 +191,12 @@ interface PersistedDraft {
   decision: FinalDecision;
   selectedIssues: IncidentCategory[];
   issueDescription: string;
+  // Phase 19 — Quick Inspection draft fields (additive, backward-compatible)
+  inspectionMode?: InspectionMode;
+  cashCheckStatus?: CashCheckStatus;
+  cashNote?: string;
+  quickFindings?: QuickFindingCode[];
+  quickFindingsNote?: string;
   // Optional additive journey draft fields (backward-compatible with older drafts)
   journey?: {
     recordJourney: boolean;
@@ -302,9 +313,17 @@ export function InspectPage() {
 
   const [cashAmount, setCashAmount] = useState<string>('0');
   const [cashPurpose, setCashPurpose] = useState<string>('');
+  const [cashNote, setCashNote] = useState<string>('');
   const [goods, setGoods] = useState<string>('');
   const [remarks, setRemarks] = useState<string>('');
   const [transportDocObservation, setTransportDocObservation] = useState<string>('');
+
+  // Phase 19 — Rapid Inspection Mode & Progressive Entry state (shared form state!)
+  const [inspectionMode, setInspectionMode] = useState<InspectionMode>('quick');
+  const [cashCheckStatus, setCashCheckStatus] = useState<CashCheckStatus>('not_checked');
+  const [quickFindings, setQuickFindings] = useState<QuickFindingCode[]>([]);
+  const [quickFindingsNote, setQuickFindingsNote] = useState<string>('');
+  const [quickConfirmed, setQuickConfirmed] = useState<boolean>(false);
 
   const [vehiclePhotos, setVehiclePhotos] = useState<MediaPreviewItem[]>([]);
   const [photoError, setPhotoError] = useState<string>('');
@@ -476,6 +495,7 @@ export function InspectPage() {
           expiryDate: savedDoc.expiryDate ?? '',
           status: savedDoc.status ?? 'not_checked',
           remarks: savedDoc.remarks ?? '',
+          notRequiredReason: savedDoc.notRequiredReason ?? '',
           attachments: docMedia.items,
         });
       }
@@ -499,9 +519,14 @@ export function InspectPage() {
       setDocRows(restoredDocRows);
       setCashAmount(saved.cashAmount ?? '0');
       setCashPurpose(saved.cashPurpose ?? '');
+      setCashNote(saved.cashNote ?? '');
       setGoods(saved.goods ?? '');
       setRemarks(saved.remarks ?? '');
       setTransportDocObservation(saved.transportDocObservation ?? '');
+      if (saved.inspectionMode) setInspectionMode(saved.inspectionMode);
+      if (saved.cashCheckStatus) setCashCheckStatus(saved.cashCheckStatus);
+      if (Array.isArray(saved.quickFindings)) setQuickFindings(saved.quickFindings);
+      if (typeof saved.quickFindingsNote === 'string') setQuickFindingsNote(saved.quickFindingsNote);
       setVehiclePhotos(photoMedia.items);
       setVideoItem(restoredVideo);
       setPdfFiles(pdfMedia.items);
@@ -550,6 +575,9 @@ export function InspectPage() {
       docRows.length > 0 ||
       pdfFiles.length > 0 ||
       (cashAmount.trim() !== '' && cashAmount.trim() !== '0') ||
+      cashCheckStatus !== 'not_checked' ||
+      quickFindings.length > 0 ||
+      quickFindingsNote.trim() !== '' ||
       cashPurpose.trim() !== '' ||
       goods.trim() !== '' ||
       remarks.trim() !== '' ||
@@ -578,8 +606,13 @@ export function InspectPage() {
     pdfFiles,
     cashAmount,
     cashPurpose,
+    cashNote,
     goods,
     remarks,
+    inspectionMode,
+    cashCheckStatus,
+    quickFindings,
+    quickFindingsNote,
     vehiclePhotos,
     videoItem,
     decision,
@@ -621,9 +654,14 @@ export function InspectPage() {
         passengers,
         cashAmount,
         cashPurpose,
+        cashNote,
         goods,
         remarks,
         transportDocObservation,
+        inspectionMode,
+        cashCheckStatus,
+        quickFindings,
+        quickFindingsNote,
         documents: docRows.map((r) => ({
           localId: r.localId,
           type: r.type,
@@ -631,6 +669,7 @@ export function InspectPage() {
           expiryDate: r.expiryDate,
           status: r.status,
           remarks: r.remarks,
+          notRequiredReason: r.notRequiredReason,
           attachmentIds: r.attachments.map((a) => a.id),
         })),
         photoIds: vehiclePhotos.map((p) => p.id),
@@ -678,8 +717,13 @@ export function InspectPage() {
     pdfFiles,
     cashAmount,
     cashPurpose,
+    cashNote,
     goods,
     remarks,
+    inspectionMode,
+    cashCheckStatus,
+    quickFindings,
+    quickFindingsNote,
     vehiclePhotos,
     videoItem,
     decision,
@@ -1011,9 +1055,14 @@ export function InspectPage() {
     setDocUploading(false);
     setCashAmount('0');
     setCashPurpose('');
+    setCashNote('');
     setGoods('');
     setRemarks('');
     setTransportDocObservation('');
+    setCashCheckStatus('not_checked');
+    setQuickFindings([]);
+    setQuickFindingsNote('');
+    setQuickConfirmed(false);
     setVehiclePhotos([]);
     setPhotoError('');
     setPhotoUploading(false);
@@ -1314,7 +1363,18 @@ export function InspectPage() {
         }))
         .filter((p) => p.name.length > 0);
 
-      const numericCash = Number(cashAmount) || 0;
+      const numericCash: number | null =
+        inspectionMode === 'quick' && cashCheckStatus === 'not_checked'
+          ? null
+          : inspectionMode === 'quick' && cashCheckStatus === 'checked_none'
+            ? 0
+            : Number(cashAmount) || 0;
+      const effectiveCashStatus: CashCheckStatus =
+        inspectionMode === 'quick'
+          ? cashCheckStatus
+          : numericCash !== null && numericCash > 0
+            ? 'cash_found'
+            : 'checked_none';
 
       let result: Inspection['result'] = 'cleared';
       let savedIssues: IncidentCategory[] | undefined;
@@ -1484,6 +1544,7 @@ export function InspectPage() {
           ...(row.expiryDate.trim() ? { expiryDate: row.expiryDate.trim() } : {}),
           status: row.status,
           ...(row.remarks.trim() ? { remarks: row.remarks.trim() } : {}),
+          ...(row.notRequiredReason?.trim() ? { notRequiredReason: row.notRequiredReason.trim() } : {}),
           ...(row.attachments.length > 0
             ? { attachmentIds: row.attachments.map((a) => a.id) }
             : {}),
@@ -1512,17 +1573,34 @@ export function InspectPage() {
           // Optional officer-recorded Module 3 checks; missing/expired routine docs never auto-flag violations.
           documents: cleanedDocuments,
           cashAmount: numericCash,
-          cashPurpose: cashPurpose.trim() || undefined,
-          goods: goods.trim() || 'None declared',
+          cashPurpose:
+            effectiveCashStatus === 'cash_found'
+              ? [cashPurpose.trim(), cashNote.trim()].filter(Boolean).join(' — ') || undefined
+              : cashPurpose.trim() || undefined,
+          goods:
+            goods.trim() ||
+            (quickFindings.length > 0
+              ? quickFindings.map((f) => f.replace(/_/g, ' ')).join(', ')
+              : 'None declared'),
           photos: [],
           ...(photoIds.length > 0 ? { photoIds } : {}),
           ...(videoItem ? { videoId: videoItem.id } : {}),
           ...(evidenceIds.length > 0 ? { evidenceIds } : {}),
           ...(savedIssues ? { issues: savedIssues } : {}),
           ...(savedIssueDescription ? { issueDescription: savedIssueDescription } : {}),
-          remarks: remarks.trim() || savedIssueDescription || '',
+          remarks: remarks.trim() || quickFindingsNote.trim() || savedIssueDescription || '',
           transportDocObservation: transportDocObservation.trim() || undefined,
           result,
+          inspectionMode,
+          cashCheckStatus: effectiveCashStatus,
+          ...(quickFindings.length > 0 ? { quickFindings } : {}),
+          ...(quickFindingsNote.trim() ? { quickFindingsNote: quickFindingsNote.trim() } : {}),
+          optionalFieldsStatus: {
+            driverProvided: Boolean(driverName.trim()),
+            journeyProvided: Boolean(expectedNextCheckpostId || journeyOrigin.trim() || destination.trim()),
+            documentsProvided: cleanedDocuments.length > 0,
+            evidenceProvided: photoIds.length > 0 || Boolean(videoItem) || evidenceIds.length > 0,
+          },
           ...(ocrReviews.length > 0 ? { ocrReviews } : {}),
           ...(consistencyObservations.length > 0 ? { consistencyObservations } : {}),
           ...(duplicateResult?.classification && duplicateResult.matches.length > 0
@@ -1655,7 +1733,8 @@ export function InspectPage() {
       errors.vehicleNo =
         'Use a valid Indian plate format (e.g. KA-14-MC-4821 or 22-BH-1234-AA), or check "Temporary / non-standard plate".';
     }
-    if (!driverName.trim()) {
+    const driverRequired = inspectionMode === 'detailed' || ENV_CONFIG.requireDriverInQuickMode;
+    if (driverRequired && !driverName.trim()) {
       errors.driverName = 'Enter the driver name.';
     }
     if (driverPhone.trim()) {
@@ -1664,11 +1743,26 @@ export function InspectPage() {
         errors.driverPhone = 'Enter a valid 10–13 digit phone number or leave blank.';
       }
     }
-    if (cashAmount.trim() !== '') {
+    if (inspectionMode === 'quick' && cashCheckStatus === 'cash_found') {
+      const parsedCash = Number(cashAmount);
+      if (!cashAmount.trim() || !Number.isFinite(parsedCash) || parsedCash <= 0) {
+        errors.cashAmount = 'Enter a positive cash amount when Cash found is selected.';
+      }
+    } else if (cashAmount.trim() !== '') {
       const parsedCash = Number(cashAmount);
       if (!Number.isFinite(parsedCash) || parsedCash < 0) {
         errors.cashAmount = 'Cash amount must be 0 or higher.';
       }
+    }
+    if (ENV_CONFIG.requireNotRequiredDocReason) {
+      for (const row of docRows) {
+        if (row.status === 'not_required' && !row.notRequiredReason?.trim()) {
+          errors[`docReason_${row.type}`] = 'Reason required when marked Not required.';
+        }
+      }
+    }
+    if (inspectionMode === 'quick' && !quickConfirmed) {
+      errors.quickConfirm = 'Confirm the inspection summary before submitting.';
     }
     if (!decision) {
       errors.decision = 'Choose either "All clear" or "Problem found".';
@@ -2104,6 +2198,232 @@ export function InspectPage() {
         </div>
       )}
 
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+        <div role="tablist" aria-label={t('quick.modeSwitcherAria')} className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inspectionMode === 'quick'}
+            onClick={() => setInspectionMode('quick')}
+            className={`cursor-pointer rounded-md px-3 py-1.5 transition-colors ${
+              inspectionMode === 'quick' ? 'bg-navy-900 text-white' : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {t('quick.modeQuick')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inspectionMode === 'detailed'}
+            onClick={() => setInspectionMode('detailed')}
+            className={`cursor-pointer rounded-md px-3 py-1.5 transition-colors ${
+              inspectionMode === 'detailed' ? 'bg-navy-900 text-white' : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {t('quick.modeDetailed')}
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-500">
+          {t('quick.modePreserveHint')}
+        </p>
+      </div>
+
+      {inspectionMode === 'quick' ? (
+        <QuickInspectionView
+          vehicleNo={vehicleNo}
+          onVehicleNoChange={(v) => {
+            setVehicleNo(v);
+            if (formErrors.vehicleNo) setFormErrors((prev) => { const { vehicleNo: _c, ...rest } = prev; return rest; });
+          }}
+          allowNonStandardPlate={allowNonStandardPlate}
+          onAllowNonStandardPlateChange={setAllowNonStandardPlate}
+          vehicleType={vehicleType}
+          onVehicleTypeChange={setVehicleType}
+          plateOcrSlot={
+            <PlateOcrPanel
+              currentVehicleNo={vehicleNo}
+              onApplyPlate={(plate) => {
+                setVehicleNo(plate);
+                if (formErrors.vehicleNo) setFormErrors((prev) => { const { vehicleNo: _c, ...rest } = prev; return rest; });
+              }}
+              onReviewRecorded={(rev) => setOcrReviews((prev) => [...prev, rev])}
+            />
+          }
+          journeyAlertSlot={
+            <JourneyLookupPanel
+              intelligence={journeyIntel}
+              currentCheckpostId={checkPostId}
+              checkPosts={checkPosts}
+              graceMinutes={journeyGraceMinutes}
+              journeyMode={journeyMode}
+              onModeChange={setJourneyMode}
+              discrepancyAcknowledged={discrepancyAcknowledged}
+              onDiscrepancyAcknowledgedChange={(val) => {
+                setDiscrepancyAcknowledged(val);
+                if (formErrors.discrepancy) setFormErrors((prev) => { const { discrepancy: _c, ...rest } = prev; return rest; });
+              }}
+              driverExplanation={driverExplanation}
+              onDriverExplanationChange={setDriverExplanation}
+              flagForSupervisoryReview={flagForSupervisoryReview}
+              onFlagForSupervisoryReviewChange={setFlagForSupervisoryReview}
+              discrepancyError={formErrors.discrepancy}
+              travelTimePreview={travelTimePreview}
+              anomalyAcknowledged={anomalyAcknowledged}
+              onAnomalyAcknowledgedChange={(val) => {
+                setAnomalyAcknowledged(val);
+                if (formErrors.anomaly) setFormErrors((prev) => { const { anomaly: _c, ...rest } = prev; return rest; });
+              }}
+              anomalyExplanationCategory={anomalyExplanationCategory}
+              onAnomalyExplanationCategoryChange={setAnomalyExplanationCategory}
+              anomalyExplanationNotes={anomalyExplanationNotes}
+              onAnomalyExplanationNotesChange={setAnomalyExplanationNotes}
+              anomalyReferForReview={anomalyReferForReview}
+              onAnomalyReferForReviewChange={setAnomalyReferForReview}
+              anomalyError={formErrors.anomaly}
+            />
+          }
+          vehicleHistorySlot={
+            showVehicleHistory ? (
+              <div className="rounded-lg border border-navy-100 bg-navy-50/70 px-3 py-2 text-xs text-navy-900 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong className="font-mono">{vehicleHistory.normalizedVehicleNo}</strong> — {vehicleHistory.totalInspections} prior inspection(s) across {vehicleHistory.checkPostCount} post(s)
+                </span>
+                <Badge variant={vehicleHistory.pastIssues.length > 0 ? 'red' : 'cleared'} dot={false}>
+                  {vehicleHistory.pastIssues.length > 0 ? `${vehicleHistory.pastIssues.reduce((s, i) => s + i.count, 0)} past issue(s)` : 'No past issues'}
+                </Badge>
+              </div>
+            ) : null
+          }
+          hasJourneyWarning={Boolean(
+            (activeJourney && currentArrivalEval?.kind === 'discrepancy') ||
+              travelTimePreview?.timing.isAnomaly
+          )}
+          quickFindings={quickFindings}
+          onToggleQuickFinding={(code) => {
+            setQuickFindings((prev) => {
+              if (code === 'nothing_found') {
+                return prev.includes('nothing_found') ? [] : ['nothing_found'];
+              }
+              const withoutNothing = prev.filter((c) => c !== 'nothing_found');
+              return withoutNothing.includes(code)
+                ? withoutNothing.filter((c) => c !== code)
+                : [...withoutNothing, code];
+            });
+          }}
+          quickFindingsNote={quickFindingsNote}
+          onQuickFindingsNoteChange={setQuickFindingsNote}
+          cashCheckStatus={cashCheckStatus}
+          onCashCheckStatusChange={(st) => {
+            setCashCheckStatus(st);
+            if (st === 'not_checked') setCashAmount('');
+            else if (st === 'checked_none') setCashAmount('0');
+            if (formErrors.cashAmount) setFormErrors((prev) => { const { cashAmount: _c, ...rest } = prev; return rest; });
+          }}
+          cashAmount={cashAmount}
+          onCashAmountChange={(v) => {
+            setCashAmount(v);
+            if (formErrors.cashAmount) setFormErrors((prev) => { const { cashAmount: _c, ...rest } = prev; return rest; });
+          }}
+          cashPurpose={cashPurpose}
+          onCashPurposeChange={setCashPurpose}
+          cashNote={cashNote}
+          onCashNoteChange={setCashNote}
+          docRows={docRows}
+          onSetQuickDocStatus={(type, status) => {
+            setDocRows((prev) => {
+              const existing = prev.find((r) => r.type === type);
+              if (existing) {
+                return prev.map((r) => (r.type === type ? { ...r, status } : r));
+              }
+              return [
+                ...prev,
+                {
+                  localId: `qdoc-${type}-${Date.now()}`,
+                  type,
+                  number: '',
+                  expiryDate: '',
+                  status,
+                  remarks: '',
+                  notRequiredReason: '',
+                  attachments: [],
+                },
+              ];
+            });
+          }}
+          onSetQuickDocReason={(type, reason) => {
+            setDocRows((prev) =>
+              prev.map((r) => (r.type === type ? { ...r, notRequiredReason: reason } : r))
+            );
+            const errKey = `docReason_${type}`;
+            if (formErrors[errKey]) setFormErrors((prev) => { const next = { ...prev }; delete next[errKey]; return next; });
+          }}
+          onAddVehiclePhotos={(e) => void handleVehiclePhotoFiles(e)}
+          onAddPdfFiles={(e) => void handlePdfFiles(e)}
+          onAddVideoFile={(e) => void handleVideoFile(e)}
+          photoUploading={photoUploading}
+          pdfUploading={pdfUploading}
+          videoUploading={videoUploading}
+          mediaSummary={{ photosCount: vehiclePhotos.length, hasVideo: Boolean(videoItem), pdfCount: pdfFiles.length }}
+          mediaDetails={{
+            photos: vehiclePhotos.map((p) => ({ id: p.id, name: p.name, size: p.size })),
+            pdfs: pdfFiles.map((f) => ({ id: f.id, name: f.name, size: f.size })),
+            videoName: videoItem?.name,
+          }}
+          relevantDocsSlot={
+            <RelevantDocumentsPanel
+              rows={docRows}
+              onChange={setDocRows}
+              createTrackedObjectUrl={createTrackedObjectUrl}
+              revokeTrackedObjectUrl={revokeTrackedObjectUrl}
+              onUploadingChange={setDocUploading}
+              formVehicleNo={vehicleNo}
+              onOcrReviewRecorded={(rev, obs) => {
+                setOcrReviews((prev) => [...prev, rev]);
+                if (obs.length > 0) setConsistencyObservations((prev) => [...prev, ...obs]);
+              }}
+            />
+          }
+          make={make}
+          onMakeChange={setMake}
+          driverName={driverName}
+          onDriverNameChange={setDriverName}
+          driverPhone={driverPhone}
+          onDriverPhoneChange={setDriverPhone}
+          purpose={purpose}
+          onPurposeChange={setPurpose}
+          journeyOrigin={journeyOrigin}
+          onJourneyOriginChange={setJourneyOrigin}
+          destination={destination}
+          onDestinationChange={setDestination}
+          expectedNextCheckpostId={expectedNextCheckpostId}
+          onExpectedNextCheckpostIdChange={setExpectedNextCheckpostId}
+          checkPosts={checkPosts}
+          currentCheckPostId={checkPostId}
+          remarks={remarks}
+          onRemarksChange={setRemarks}
+          passengerCount={passengers.length}
+          onSwitchToDetailed={() => setInspectionMode('detailed')}
+          decision={decision}
+          onDecisionChange={(d) => {
+            setDecision(d);
+            setFormErrors((prev) => { const { decision: _d, issues: _i, issueDescription: _desc, ...rest } = prev; return rest; });
+          }}
+          selectedIssues={selectedIssues}
+          onToggleIssue={handleToggleIssue}
+          issueDescription={issueDescription}
+          onIssueDescriptionChange={setIssueDescription}
+          quickConfirmed={quickConfirmed}
+          onQuickConfirmedChange={(v) => {
+            setQuickConfirmed(v);
+            if (formErrors.quickConfirm) setFormErrors((prev) => { const { quickConfirm: _c, ...rest } = prev; return rest; });
+          }}
+          formErrors={formErrors}
+          draftSavedAt={draftSavedAt}
+          isSubmitting={isSubmitting}
+          activeUploadInProgress={activeUploadInProgress}
+          onReset={() => (hasUnsavedContent ? setDiscardModalOpen(true) : void resetForm(true))}
+        />
+      ) : (
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-4 [&_[id^=step-]]:scroll-mt-20">
       {/* Active check post bar */}
@@ -3522,6 +3842,7 @@ export function InspectPage() {
         </div>
       </aside>
       </div>
+      )}
 
       {/* Phone and tablet: the plate and the way to the decision stay in reach */}
       <div className="sticky bottom-14 z-[900] -mx-3 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-3 py-2 sm:-mx-6 sm:px-6 lg:bottom-0 xl:hidden">

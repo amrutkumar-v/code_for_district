@@ -324,7 +324,7 @@ export function DashboardPage() {
         timestamp: ins.createdAt,
         title: `${ins.vehicleNo} (${ins.vehicleType})`,
         detail: `${ins.refNo} • ${userNameMap.get(ins.officerId) ?? ins.officerId}${
-          ins.cashAmount > 0 ? ` • ${formatCurrency(ins.cashAmount)}` : ''
+          ins.cashAmount !== null && ins.cashAmount > 0 ? ` • ${formatCurrency(ins.cashAmount)}` : ''
         }`,
         checkPostName: cpName,
         badgeLabel: resultLabel(inspectionOutcome(ins.result)),

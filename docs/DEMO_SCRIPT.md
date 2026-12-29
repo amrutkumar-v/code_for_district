@@ -83,3 +83,7 @@
    - Switch between **Day View** (6 positions across 4 departments) and **Week Grid**, inspect `rst-draft-cp2` showing unfilled position & missing department warnings, attempt publishing without exception reason (blocked), test assigning an `on_leave` or already-assigned officer (conflict rejected!), then publish with an approved exception reason and click **Prepare next rotation** (preserving prior history).
    - Switch to **Reports → Rosters & Shifts** for CSV/print export.
    - Sign in as Officer **Raghavendra Kulkarni** (`/inspect`) to show **My Deployment** card (strictly own shift info) and submit a reinforcement request specifying a required role (`Excise`).
+10. **Rapid Quick Inspection Workflow (Phase 19 — `/inspect`):**
+    - Sign in as Officer → note **`Quick Inspection`** is the default 5-stage workflow (Vehicle, Findings, Cash, Docs/Media, Review) with live progress strip, target indicator (`≤ 60s`), and expandable **Add Details** drawer.
+    - Enter `KA-14-QK-1001`, pick `Nothing found` (verify toggling `Commercial goods` clears `Nothing found` mutually exclusively), keep Cash at **`Not checked`**, check confirmation, submit → check `/history` shows **`Not checked`** (not `₹0`!) and **`Quick Inspection`** mode badge.
+    - Toggle between **Quick** and **Detailed Inspection** mid-entry to confirm zero data loss across modes.

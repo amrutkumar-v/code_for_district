@@ -138,3 +138,14 @@ All Phase 18 contracts are wired in `src/lib/dataProvider.ts` and documented in 
 | Weekly roster calendar, validation & publish | `RosterManagementPanel.tsx`, `src/pages/ReportsPage.tsx` (`Rosters & Shifts` tab) | `GET / POST /api/rosters/weekly`, `POST .../assignments`, `POST .../publish` |
 | Personal officer shift card | `src/components/checkposts/OfficerMyDeploymentCard.tsx` (`/inspect`) | Scoped own-row view from `GET /api/rosters/weekly` |
 | Role/department reinforcement workflow | `src/components/coordination/ReinforcementRequestsView.tsx` | Extended `POST/PATCH /api/coordination/reinforcements` (`requiredRole`, `requiredDepartment`, `assignedPersonnelIds`, `tempShiftId`) |
+
+---
+
+## 10. Phase 19 Integration Points — Quick & Detailed Inspection Modes *(Final Feature Freeze)*
+
+- **Shared endpoint & state:** Both **Quick Inspection** (`QuickInspectionView.tsx`, default) and **Detailed Inspection** run inside `InspectPage.tsx` and submit via `POST /api/inspections` with the same `Idempotency-Key` header.
+- **Policy env flags:**
+  - `VITE_REQUIRE_DRIVER_QUICK_MODE` (`false` default — pending organizer confirmation)
+  - `VITE_REQUIRE_DOC_NOT_REQUIRED_REASON` (`false` default)
+- **Null-safe cash handling:** Consumers of `Inspection.cashAmount` must handle `null` alongside `cashCheckStatus: 'not_checked'` and never coerce unexamined cash to `0`.
+- **Reporting compatibility:** `ReportsPage.tsx` displays `uncheckedCashCount` separately in KPI strip details and exports `Cash Status` + nullable `Declared Cash (INR)` in CSV.
