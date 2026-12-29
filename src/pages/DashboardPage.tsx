@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   BellRing,
   Car,
   CheckCircle2,
@@ -34,91 +35,22 @@ import {
   type BadgeVariant,
   type TableColumn,
 } from '../components/ui';
+import {
+  CATEGORY_LABELS,
+  INCIDENT_STATUS_META,
+  INSPECTION_RESULT_META,
+  formatCompactINR,
+  formatCurrency,
+  formatRelativeTime,
+  shortPostLabel,
+} from '../components/command/commandUtils';
 import { useAppStore } from '../store';
-import type {
-  CheckPost,
-  IncidentCategory,
-  IncidentStatus,
-} from '../types';
-
-const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 0,
-});
-
-const SHORT_DATE_TIME = new Intl.DateTimeFormat('en-IN', {
-  day: '2-digit',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-
-const CATEGORY_LABELS: Record<IncidentCategory, string> = {
-  cash: 'Cash',
-  liquor: 'Liquor',
-  drugs: 'Drugs',
-  weapons: 'Weapons',
-  other: 'Other',
-};
-
-const INCIDENT_STATUS_META: Record<
-  IncidentStatus,
-  { label: string; variant: BadgeVariant }
-> = {
-  reported: { label: 'Reported', variant: 'reported' },
-  acknowledged: { label: 'Acknowledged', variant: 'acknowledged' },
-  investigating: { label: 'Investigating', variant: 'investigating' },
-  closed: { label: 'Closed', variant: 'closed' },
-};
-
-function formatCurrency(amount: number): string {
-  return INR_FORMATTER.format(amount);
-}
-
-function formatCompactINR(amount: number): string {
-  if (amount >= 100000) {
-    return `₹${(amount / 100000).toFixed(2)}L`;
-  }
-  if (amount >= 1000) {
-    return `₹${(amount / 1000).toFixed(1)}k`;
-  }
-  return formatCurrency(amount);
-}
-
-function formatRelativeTime(iso: string, nowMs: number): string {
-  const ts = new Date(iso).getTime();
-  if (Number.isNaN(ts)) return '—';
-  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-  if (diffSec < 60) return 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return SHORT_DATE_TIME.format(new Date(ts));
-}
-
-function shortPostLabel(post: CheckPost): string {
-  const parts = post.name.split(',');
-  if (parts.length > 1) {
-    return parts[parts.length - 1].trim();
-  }
-  return post.policeStation.replace(/\s+(Town|Rural|Old Town)?\s*PS$/i, '').trim() || post.name;
-}
-
-function getInspectionOutcome(
-  result: string
-): 'cleared' | 'document_issue' | 'suspected' {
-  if (result === 'document_issue') return 'document_issue';
-  if (result === 'suspected') return 'suspected';
-  return 'cleared';
-}
+import type { CheckPost, InspectionResult } from '../types';
 
 interface ActivityItem {
   id: string;
   kind: 'inspection' | 'incident';
-  outcome?: 'cleared' | 'document_issue' | 'suspected';
+  outcome?: InspectionResult;
   timestamp: string;
   title: string;
   detail: string;
@@ -245,11 +177,10 @@ export function DashboardPage() {
     for (const ins of inspections) {
       const cash = Number(ins.cashAmount) || 0;
       totalCash += cash;
-      const outcome = getInspectionOutcome(ins.result);
-      if (outcome === 'document_issue') {
+      if (ins.result === 'document_issue') {
         documentIssueCount += 1;
         documentIssueCash += cash;
-      } else if (outcome === 'suspected') {
+      } else if (ins.result === 'suspected') {
         suspectedCount += 1;
         suspectedCash += cash;
       } else {
@@ -281,13 +212,20 @@ export function DashboardPage() {
     };
   }, [checkPosts, inspections, incidents]);
 
-  // Unacknowledged (reported) incidents + live newly arrived incidents
+  // Unacknowledged (reported) incidents + live newly arrived records
   const newlyArrivedIncidents = useMemo(() => {
     const initialSet = initialIncidentIdsRef.current;
     return incidents
       .filter((inc) => !initialSet?.has(inc.id) && !liveToastDismissedIds.includes(inc.id))
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [incidents, liveToastDismissedIds]);
+
+  const newlyArrivedInspections = useMemo(() => {
+    const initialSet = initialInspectionIdsRef.current;
+    return inspections
+      .filter((ins) => !initialSet?.has(ins.id) && !liveToastDismissedIds.includes(ins.id))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [inspections, liveToastDismissedIds]);
 
   const unacknowledgedIncidents = useMemo(() => {
     return incidents
@@ -303,9 +241,8 @@ export function DashboardPage() {
       let documentIssue = 0;
       let suspected = 0;
       for (const ins of postInspections) {
-        const outcome = getInspectionOutcome(ins.result);
-        if (outcome === 'document_issue') documentIssue += 1;
-        else if (outcome === 'suspected') suspected += 1;
+        if (ins.result === 'document_issue') documentIssue += 1;
+        else if (ins.result === 'suspected') suspected += 1;
         else cleared += 1;
       }
       return {
@@ -330,9 +267,8 @@ export function DashboardPage() {
         documentIssue: 0,
         suspected: 0,
       };
-      const outcome = getInspectionOutcome(ins.result);
-      if (outcome === 'document_issue') current.documentIssue += 1;
-      else if (outcome === 'suspected') current.suspected += 1;
+      if (ins.result === 'document_issue') current.documentIssue += 1;
+      else if (ins.result === 'suspected') current.suspected += 1;
       else current.cleared += 1;
       counts.set(ins.vehicleType, current);
     }
@@ -358,9 +294,8 @@ export function DashboardPage() {
       let totalCash = 0;
       for (const ins of postInspections) {
         totalCash += Number(ins.cashAmount) || 0;
-        const outcome = getInspectionOutcome(ins.result);
-        if (outcome === 'document_issue') documentIssueCount += 1;
-        else if (outcome === 'suspected') suspectedCount += 1;
+        if (ins.result === 'document_issue') documentIssueCount += 1;
+        else if (ins.result === 'suspected') suspectedCount += 1;
         else clearedCount += 1;
       }
       const openIncidentsCount = incidents.filter(
@@ -379,6 +314,14 @@ export function DashboardPage() {
   }, [checkPosts, inspections, incidents]);
 
   // Unified live activity feed (inspections + incident events)
+  const incidentByInspectionMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const inc of incidents) {
+      if (!map.has(inc.inspectionId)) map.set(inc.inspectionId, inc.id);
+    }
+    return map;
+  }, [incidents]);
+
   const activityItems = useMemo<ActivityItem[]>(() => {
     const items: ActivityItem[] = [];
     const initialIns = initialInspectionIdsRef.current;
@@ -386,39 +329,29 @@ export function DashboardPage() {
 
     for (const ins of inspections) {
       const cpName = checkPostMap.get(ins.checkPostId)?.name ?? ins.checkPostId;
-      const outcome = getInspectionOutcome(ins.result);
+      const outcomeMeta = INSPECTION_RESULT_META[ins.result];
       const hasDocFlag = ins.documents.some((d) => d.status !== 'verified');
-      const badgeLabel =
-        outcome === 'document_issue'
-          ? 'Document issue'
-          : outcome === 'suspected'
-            ? 'Suspected violation'
-            : 'Cleared';
-      const badgeVariant: BadgeVariant =
-        outcome === 'document_issue'
-          ? 'amber'
-          : outcome === 'suspected'
-            ? 'suspected'
-            : 'cleared';
+      const linkedIncidentId = incidentByInspectionMap.get(ins.id);
 
       items.push({
         id: `act-ins-${ins.id}`,
         kind: 'inspection',
-        outcome,
+        outcome: ins.result,
         timestamp: ins.createdAt,
         title: `${ins.vehicleNo} (${ins.vehicleType})`,
         detail: `${ins.refNo} • ${userNameMap.get(ins.officerId) ?? ins.officerId}${
           ins.cashAmount > 0 ? ` • ${formatCurrency(ins.cashAmount)}` : ''
         }`,
         checkPostName: cpName,
-        badgeLabel,
-        badgeVariant,
+        badgeLabel: outcomeMeta.label,
+        badgeVariant: outcomeMeta.variant,
         subBadgeLabel:
-          hasDocFlag && outcome !== 'document_issue'
+          hasDocFlag && ins.result !== 'document_issue'
             ? 'Simulated doc flag'
-            : outcome === 'document_issue'
-              ? 'Simulated'
+            : ins.result === 'document_issue'
+              ? 'No incident'
               : undefined,
+        href: linkedIncidentId ? `/incidents/${linkedIncidentId}` : undefined,
         isLiveNew: !initialIns?.has(ins.id),
       });
     }
@@ -457,6 +390,7 @@ export function DashboardPage() {
     incidents,
     checkPostMap,
     inspectionMap,
+    incidentByInspectionMap,
     userNameMap,
     activityFilter,
   ]);
@@ -465,11 +399,13 @@ export function DashboardPage() {
     {
       key: 'post',
       header: 'Check Post',
+      className: 'px-3 py-2.5',
+      headerClassName: 'px-3',
       render: (row) => (
-        <div className="min-w-[190px]">
-          <p className="font-semibold text-navy-900 leading-snug">{row.post.name}</p>
-          <p className="text-xs text-slate-600 mt-0.5">
-            {row.post.policeStation} • {row.post.category}
+        <div className="min-w-[140px] max-w-[190px]">
+          <p className="font-semibold text-xs text-navy-900 leading-snug">{shortPostLabel(row.post)}</p>
+          <p className="text-[11px] text-slate-600 truncate">
+            {row.post.policeStation}
           </p>
         </div>
       ),
@@ -477,6 +413,8 @@ export function DashboardPage() {
     {
       key: 'status',
       header: 'Status',
+      className: 'px-2.5 py-2.5',
+      headerClassName: 'px-2.5',
       render: (row) => (
         <Badge variant={row.post.status === 'active' ? 'active' : 'inactive'}>
           {row.post.status === 'active' ? 'Active' : 'Inactive'}
@@ -485,64 +423,74 @@ export function DashboardPage() {
     },
     {
       key: 'inspections',
-      header: 'Inspections',
+      header: 'Total',
       align: 'right',
+      className: 'px-2.5 py-2.5',
+      headerClassName: 'px-2.5',
       render: (row) => (
-        <span className="font-semibold text-slate-900 tabular-nums">
+        <span className="text-xs font-semibold text-slate-900 tabular-nums">
           {row.inspectionsCount}
         </span>
       ),
     },
     {
-      key: 'documentIssues',
-      header: 'Doc Issues',
+      key: 'cleared',
+      header: 'Cleared',
       align: 'right',
+      className: 'px-2.5 py-2.5',
+      headerClassName: 'px-2.5',
+      render: (row) => (
+        <Badge variant="cleared">{row.clearedCount}</Badge>
+      ),
+    },
+    {
+      key: 'documentIssues',
+      header: 'Doc',
+      align: 'right',
+      className: 'px-2.5 py-2.5',
+      headerClassName: 'px-2.5',
       render: (row) =>
         row.documentIssueCount > 0 ? (
-          <Badge variant="amber">{row.documentIssueCount} doc issue</Badge>
+          <Badge variant="amber">{row.documentIssueCount}</Badge>
         ) : (
           <span className="text-xs text-slate-500 tabular-nums">0</span>
         ),
     },
     {
       key: 'suspected',
-      header: 'Suspected',
+      header: 'Susp.',
       align: 'right',
+      className: 'px-2.5 py-2.5',
+      headerClassName: 'px-2.5',
       render: (row) =>
         row.suspectedCount > 0 ? (
-          <Badge variant="suspected">{row.suspectedCount} suspected</Badge>
+          <Badge variant="suspected">{row.suspectedCount}</Badge>
         ) : (
           <span className="text-xs text-slate-500 tabular-nums">0</span>
         ),
     },
     {
       key: 'openIncidents',
-      header: 'Open Incidents',
+      header: 'Open',
       align: 'right',
+      className: 'px-2.5 py-2.5',
+      headerClassName: 'px-2.5',
       render: (row) =>
         row.openIncidentsCount > 0 ? (
-          <Badge variant="pending">{row.openIncidentsCount} open</Badge>
+          <Badge variant="pending">{row.openIncidentsCount}</Badge>
         ) : (
           <span className="text-xs text-slate-500 tabular-nums">0</span>
         ),
     },
     {
       key: 'cash',
-      header: 'Cash Recorded',
+      header: 'Cash',
       align: 'right',
+      className: 'px-3 py-2.5',
+      headerClassName: 'px-3',
       render: (row) => (
-        <span className="font-medium text-slate-900 tabular-nums whitespace-nowrap">
-          {formatCurrency(row.totalCash)}
-        </span>
-      ),
-    },
-    {
-      key: 'officers',
-      header: 'Officers',
-      align: 'right',
-      render: (row) => (
-        <span className="text-slate-700 tabular-nums">
-          {row.post.officerIds.length}
+        <span className="text-xs font-medium text-slate-900 tabular-nums whitespace-nowrap">
+          {formatCompactINR(row.totalCash)}
         </span>
       ),
     },
@@ -568,6 +516,14 @@ export function DashboardPage() {
               onClick={() => navigate('/map')}
             >
               Open Map
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<BarChart3 className="h-4 w-4" />}
+              onClick={() => navigate('/reports')}
+            >
+              Reports
             </Button>
             <Button
               size="sm"
@@ -636,8 +592,56 @@ export function DashboardPage() {
         </div>
       )}
 
+      {/* Live newly arrived inspection banner (cross-tab sync, when no new incident banner is shown) */}
+      {newlyArrivedIncidents.length === 0 && newlyArrivedInspections.length > 0 && (
+        <div
+          role="status"
+          className="rounded-xl border border-navy-200 bg-navy-50 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ClipboardCheck className="h-4 w-4 shrink-0 text-navy-800 mt-0.5" aria-hidden="true" />
+            <p className="text-xs text-navy-900">
+              <strong>
+                {newlyArrivedInspections.length === 1
+                  ? '1 new inspection synced live'
+                  : `${newlyArrivedInspections.length} new inspections synced live`}
+              </strong>{' '}
+              — latest:{' '}
+              <span className="font-mono font-semibold">
+                {newlyArrivedInspections[0].vehicleNo}
+              </span>{' '}
+              ({INSPECTION_RESULT_META[newlyArrivedInspections[0].result].label}) at{' '}
+              {checkPostMap.get(newlyArrivedInspections[0].checkPostId)?.name ??
+                newlyArrivedInspections[0].checkPostId}
+              .
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              to="/reports"
+              className="text-xs font-semibold text-navy-800 hover:underline whitespace-nowrap"
+            >
+              View reports
+            </Link>
+            <button
+              type="button"
+              aria-label="Dismiss live inspection notification"
+              onClick={() =>
+                setLiveToastDismissedIds((prev) => [
+                  ...prev,
+                  ...newlyArrivedInspections.map((i) => i.id),
+                ])
+              }
+              className="rounded p-1 text-navy-700 hover:bg-navy-100 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Unacknowledged suspected violation alerts queue */}
-      {unacknowledgedIncidents.length > 0 && (
+      {unacknowledgedIncidents.length > 0 ? (
         <section
           aria-label="New-incident alerts"
           className="rounded-xl border border-red-300 bg-white overflow-hidden shadow-xs"
@@ -716,6 +720,16 @@ export function DashboardPage() {
             </div>
           )}
         </section>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" aria-hidden="true" />
+            No unacknowledged reported incidents awaiting review.
+          </span>
+          <Link to="/incidents" className="font-semibold text-emerald-800 hover:underline">
+            Open incident queue →
+          </Link>
+        </div>
       )}
 
       {/* 4 Primary KPI Cards */}
@@ -741,9 +755,14 @@ export function DashboardPage() {
               <MapPin className="h-5 w-5" aria-hidden="true" />
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            <Badge variant="active">{kpis.activePosts} active</Badge>
-            <span>{kpis.inactivePosts} inactive</span>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span className="inline-flex items-center gap-2">
+              <Badge variant="active">{kpis.activePosts} active</Badge>
+              <span>{kpis.inactivePosts} inactive</span>
+            </span>
+            <Link to="/map" className="font-semibold text-navy-700 hover:underline">
+              Map →
+            </Link>
           </div>
         </Card>
 
@@ -761,10 +780,15 @@ export function DashboardPage() {
               <Car className="h-5 w-5" aria-hidden="true" />
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
-            <Badge variant="cleared">{kpis.clearedCount} cleared</Badge>
-            <Badge variant="amber">{kpis.documentIssueCount} doc issue</Badge>
-            <Badge variant="suspected">{kpis.suspectedCount} suspected</Badge>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="cleared">{kpis.clearedCount} cleared</Badge>
+              <Badge variant="amber">{kpis.documentIssueCount} doc issue</Badge>
+              <Badge variant="suspected">{kpis.suspectedCount} suspected</Badge>
+            </span>
+            <Link to="/history" className="font-semibold text-navy-700 hover:underline">
+              History →
+            </Link>
           </div>
         </Card>
 
@@ -791,16 +815,21 @@ export function DashboardPage() {
               <AlertTriangle className="h-5 w-5" aria-hidden="true" />
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            {kpis.reportedIncidents > 0 ? (
-              <Badge variant="reported">{kpis.reportedIncidents} reported</Badge>
-            ) : (
-              <Badge variant="cleared">0 reported</Badge>
-            )}
-            <span>
-              {kpis.acknowledgedIncidents + kpis.investigatingIncidents} in progress •{' '}
-              {kpis.closedIncidents} closed
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span className="flex flex-wrap items-center gap-2">
+              {kpis.reportedIncidents > 0 ? (
+                <Badge variant="reported">{kpis.reportedIncidents} reported</Badge>
+              ) : (
+                <Badge variant="cleared">0 reported</Badge>
+              )}
+              <span>
+                {kpis.acknowledgedIncidents + kpis.investigatingIncidents} in progress •{' '}
+                {kpis.closedIncidents} closed
+              </span>
             </span>
+            <Link to="/incidents" className="font-semibold text-navy-700 hover:underline">
+              Queue →
+            </Link>
           </div>
         </Card>
 
@@ -818,18 +847,23 @@ export function DashboardPage() {
               <IndianRupee className="h-5 w-5" aria-hidden="true" />
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
-            <span className="font-medium text-slate-800">
-              {formatCurrency(kpis.totalCash)}
-            </span>
-            {kpis.documentIssueCash > 0 && (
-              <span className="text-amber-800 font-medium">
-                • {formatCompactINR(kpis.documentIssueCash)} doc issue
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="font-medium text-slate-800">
+                {formatCurrency(kpis.totalCash)}
               </span>
-            )}
-            <span className="text-red-700 font-medium">
-              • {formatCompactINR(kpis.suspectedCash)} suspected
+              {kpis.documentIssueCash > 0 && (
+                <span className="text-amber-800 font-medium">
+                  • {formatCompactINR(kpis.documentIssueCash)} doc issue
+                </span>
+              )}
+              <span className="text-red-700 font-medium">
+                • {formatCompactINR(kpis.suspectedCash)} suspected
+              </span>
             </span>
+            <Link to="/reports" className="font-semibold text-navy-700 hover:underline">
+              Reports →
+            </Link>
           </div>
         </Card>
       </section>
@@ -837,6 +871,7 @@ export function DashboardPage() {
       {/* Charts Row */}
       <section aria-label="Inspection charts" className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         <Card
+          className="min-w-0"
           title="Inspections by Check Post"
           subtitle="Cleared (green), document issues (amber), and suspected violations (red)"
           action={<Badge variant="neutral" dot={false}>{checkPosts.length} posts</Badge>}
@@ -846,54 +881,60 @@ export function DashboardPage() {
               No check post data available.
             </p>
           ) : (
-            <div className="h-72 w-full min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={checkPostChartData}
-                  margin={{ top: 8, right: 12, left: -12, bottom: 20 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 11, fill: '#334155' }}
-                    angle={-25}
-                    textAnchor="end"
-                    height={52}
-                    interval={0}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#334155' }}
-                  />
-                  <Tooltip content={<DashboardChartTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
-                  <Bar
-                    dataKey="Cleared"
-                    stackId="a"
-                    fill="#059669"
-                    radius={[0, 0, 0, 0]}
-                  />
-                  <Bar
-                    dataKey="Document issue"
-                    stackId="a"
-                    fill="#d97706"
-                    radius={[0, 0, 0, 0]}
-                  />
-                  <Bar
-                    dataKey="Suspected violation"
-                    stackId="a"
-                    fill="#dc2626"
-                    radius={[0, 0, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="h-72 w-full min-w-0 overflow-x-auto">
+              <div className="h-full min-w-[300px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={checkPostChartData}
+                    margin={{ top: 8, right: 8, left: -20, bottom: 20 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 10, fill: '#334155' }}
+                      angle={-30}
+                      textAnchor="end"
+                      height={56}
+                      interval={0}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tick={{ fontSize: 10, fill: '#334155' }}
+                    />
+                    <Tooltip content={<DashboardChartTooltip />} />
+                    <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                    <Bar
+                      dataKey="Cleared"
+                      stackId="a"
+                      fill="#059669"
+                      isAnimationActive={false}
+                      radius={[0, 0, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="Document issue"
+                      stackId="a"
+                      fill="#d97706"
+                      isAnimationActive={false}
+                      radius={[0, 0, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="Suspected violation"
+                      stackId="a"
+                      fill="#dc2626"
+                      isAnimationActive={false}
+                      radius={[0, 0, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             </div>
           )}
         </Card>
 
         <Card
+          className="min-w-0"
           title="Inspections by Vehicle Type"
-          subtitle="Cleared, document issues (amber), and suspected violations (red)"
+          subtitle="Cleared (green), document issues (amber), and suspected violations (red)"
           action={
             <Badge variant="neutral" dot={false}>
               {vehicleTypeChartData.length} types
@@ -905,58 +946,97 @@ export function DashboardPage() {
               No inspection records available.
             </p>
           ) : (
-            <div className="h-72 w-full min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={vehicleTypeChartData}
-                  layout="vertical"
-                  margin={{ top: 8, right: 20, left: 10, bottom: 8 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
-                  <XAxis
-                    type="number"
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#334155' }}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="vehicleType"
-                    width={96}
-                    tick={{ fontSize: 11, fill: '#334155' }}
-                  />
-                  <Tooltip content={<DashboardChartTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
-                  <Bar
-                    dataKey="Cleared"
-                    stackId="v"
-                    fill="#1e3a6d"
-                    radius={[0, 0, 0, 0]}
-                  />
-                  <Bar
-                    dataKey="Document issue"
-                    stackId="v"
-                    fill="#d97706"
-                    radius={[0, 0, 0, 0]}
-                  />
-                  <Bar
-                    dataKey="Suspected violation"
-                    stackId="v"
-                    fill="#dc2626"
-                    radius={[0, 0, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="h-72 w-full min-w-0 overflow-x-auto">
+              <div className="h-full min-w-[300px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={vehicleTypeChartData}
+                    layout="vertical"
+                    margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
+                    <XAxis
+                      type="number"
+                      allowDecimals={false}
+                      tick={{ fontSize: 10, fill: '#334155' }}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="vehicleType"
+                      width={86}
+                      tick={{ fontSize: 10, fill: '#334155' }}
+                    />
+                    <Tooltip content={<DashboardChartTooltip />} />
+                    <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                    <Bar
+                      dataKey="Cleared"
+                      stackId="v"
+                      fill="#059669"
+                      isAnimationActive={false}
+                      radius={[0, 0, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="Document issue"
+                      stackId="v"
+                      fill="#d97706"
+                      isAnimationActive={false}
+                      radius={[0, 0, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="Suspected violation"
+                      stackId="v"
+                      fill="#dc2626"
+                      isAnimationActive={false}
+                      radius={[0, 0, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             </div>
           )}
         </Card>
       </section>
 
-      {/* Bottom Row: Live Activity Feed + Check Post Overview Table */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {/* Bottom Section: Check Post Overview Table (full-width for clean fit) + Live Activity Feed */}
+      <div className="space-y-5">
+        <Card
+          title="Check Post Summary"
+          subtitle="Click a row to inspect on the map; export detailed reports from /reports"
+          padding="none"
+          action={
+            <div className="flex items-center gap-3">
+              <Link
+                to="/map"
+                className="text-xs font-semibold text-navy-700 hover:text-navy-900 whitespace-nowrap"
+              >
+                Map →
+              </Link>
+              <Link
+                to="/reports"
+                className="text-xs font-semibold text-navy-700 hover:text-navy-900 whitespace-nowrap"
+              >
+                Export reports →
+              </Link>
+            </div>
+          }
+        >
+          <Table
+            columns={tableColumns}
+            data={checkPostRows}
+            keyExtractor={(row) => row.post.id}
+            onRowClick={(row) => navigate(`/map?post=${encodeURIComponent(row.post.id)}`)}
+            emptyMessage="No check posts registered."
+          />
+          <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+            Document verification badges are <strong>Simulated</strong> for this
+            prototype. Flagged items remain <strong>Suspected violations</strong>{' '}
+            until confirmed by an authorized officer.
+          </div>
+        </Card>
+
         <Card
           title="Live Activity Feed"
           subtitle="Recent inspections and incident updates synced across tabs"
-          className="xl:col-span-5"
           padding="none"
           action={
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
@@ -1065,33 +1145,6 @@ export function DashboardPage() {
             <Link to="/history" className="font-semibold text-navy-700 hover:text-navy-900">
               Full history →
             </Link>
-          </div>
-        </Card>
-
-        <Card
-          title="Check Post Summary"
-          subtitle="Operational status, volume, open incidents, and cash recorded per post"
-          className="xl:col-span-7"
-          padding="none"
-          action={
-            <Link
-              to="/reports"
-              className="text-xs font-semibold text-navy-700 hover:text-navy-900 whitespace-nowrap"
-            >
-              Export reports →
-            </Link>
-          }
-        >
-          <Table
-            columns={tableColumns}
-            data={checkPostRows}
-            keyExtractor={(row) => row.post.id}
-            emptyMessage="No check posts registered."
-          />
-          <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
-            Document verification badges are <strong>Simulated</strong> for this
-            prototype. Flagged items remain <strong>Suspected violations</strong>{' '}
-            until confirmed by an authorized officer.
           </div>
         </Card>
       </div>
