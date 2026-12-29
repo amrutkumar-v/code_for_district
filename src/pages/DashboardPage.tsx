@@ -8,6 +8,7 @@ import {
   Car,
   CheckCircle2,
   ClipboardCheck,
+  FileWarning,
   IndianRupee,
   Map as MapIcon,
   MapPin,
@@ -106,9 +107,18 @@ function shortPostLabel(post: CheckPost): string {
   return post.policeStation.replace(/\s+(Town|Rural|Old Town)?\s*PS$/i, '').trim() || post.name;
 }
 
+function getInspectionOutcome(
+  result: string
+): 'cleared' | 'document_issue' | 'suspected' {
+  if (result === 'document_issue') return 'document_issue';
+  if (result === 'suspected') return 'suspected';
+  return 'cleared';
+}
+
 interface ActivityItem {
   id: string;
   kind: 'inspection' | 'incident';
+  outcome?: 'cleared' | 'document_issue' | 'suspected';
   timestamp: string;
   title: string;
   detail: string;
@@ -124,6 +134,7 @@ interface CheckPostSummaryRow {
   post: CheckPost;
   inspectionsCount: number;
   clearedCount: number;
+  documentIssueCount: number;
   suspectedCount: number;
   openIncidentsCount: number;
   totalCash: number;
@@ -224,18 +235,32 @@ export function DashboardPage() {
   const kpis = useMemo(() => {
     const activePosts = checkPosts.filter((cp) => cp.status === 'active').length;
     const inactivePosts = checkPosts.length - activePosts;
-    const clearedCount = inspections.filter((i) => i.result === 'cleared').length;
-    const suspectedCount = inspections.length - clearedCount;
+    let clearedCount = 0;
+    let documentIssueCount = 0;
+    let suspectedCount = 0;
+    let totalCash = 0;
+    let documentIssueCash = 0;
+    let suspectedCash = 0;
+
+    for (const ins of inspections) {
+      const cash = Number(ins.cashAmount) || 0;
+      totalCash += cash;
+      const outcome = getInspectionOutcome(ins.result);
+      if (outcome === 'document_issue') {
+        documentIssueCount += 1;
+        documentIssueCash += cash;
+      } else if (outcome === 'suspected') {
+        suspectedCount += 1;
+        suspectedCash += cash;
+      } else {
+        clearedCount += 1;
+      }
+    }
 
     const reportedIncidents = incidents.filter((i) => i.status === 'reported').length;
     const acknowledgedIncidents = incidents.filter((i) => i.status === 'acknowledged').length;
     const investigatingIncidents = incidents.filter((i) => i.status === 'investigating').length;
     const openIncidents = reportedIncidents + acknowledgedIncidents + investigatingIncidents;
-
-    const totalCash = inspections.reduce((sum, i) => sum + (Number(i.cashAmount) || 0), 0);
-    const suspectedCash = inspections
-      .filter((i) => i.result === 'suspected')
-      .reduce((sum, i) => sum + (Number(i.cashAmount) || 0), 0);
 
     return {
       activePosts,
@@ -243,6 +268,7 @@ export function DashboardPage() {
       totalPosts: checkPosts.length,
       totalInspections: inspections.length,
       clearedCount,
+      documentIssueCount,
       suspectedCount,
       openIncidents,
       reportedIncidents,
@@ -250,6 +276,7 @@ export function DashboardPage() {
       investigatingIncidents,
       closedIncidents: incidents.length - openIncidents,
       totalCash,
+      documentIssueCash,
       suspectedCash,
     };
   }, [checkPosts, inspections, incidents]);
@@ -272,12 +299,20 @@ export function DashboardPage() {
   const checkPostChartData = useMemo(() => {
     return checkPosts.map((cp) => {
       const postInspections = inspections.filter((i) => i.checkPostId === cp.id);
-      const cleared = postInspections.filter((i) => i.result === 'cleared').length;
-      const suspected = postInspections.length - cleared;
+      let cleared = 0;
+      let documentIssue = 0;
+      let suspected = 0;
+      for (const ins of postInspections) {
+        const outcome = getInspectionOutcome(ins.result);
+        if (outcome === 'document_issue') documentIssue += 1;
+        else if (outcome === 'suspected') suspected += 1;
+        else cleared += 1;
+      }
       return {
         label: shortPostLabel(cp),
         fullName: cp.name,
         Cleared: cleared,
+        'Document issue': documentIssue,
         'Suspected violation': suspected,
       };
     });
@@ -285,10 +320,19 @@ export function DashboardPage() {
 
   // Chart 2: Inspections by vehicle type
   const vehicleTypeChartData = useMemo(() => {
-    const counts = new Map<string, { cleared: number; suspected: number }>();
+    const counts = new Map<
+      string,
+      { cleared: number; documentIssue: number; suspected: number }
+    >();
     for (const ins of inspections) {
-      const current = counts.get(ins.vehicleType) ?? { cleared: 0, suspected: 0 };
-      if (ins.result === 'suspected') current.suspected += 1;
+      const current = counts.get(ins.vehicleType) ?? {
+        cleared: 0,
+        documentIssue: 0,
+        suspected: 0,
+      };
+      const outcome = getInspectionOutcome(ins.result);
+      if (outcome === 'document_issue') current.documentIssue += 1;
+      else if (outcome === 'suspected') current.suspected += 1;
       else current.cleared += 1;
       counts.set(ins.vehicleType, current);
     }
@@ -297,8 +341,9 @@ export function DashboardPage() {
         vehicleType,
         fullName: vehicleType,
         Cleared: tally.cleared,
+        'Document issue': tally.documentIssue,
         'Suspected violation': tally.suspected,
-        total: tally.cleared + tally.suspected,
+        total: tally.cleared + tally.documentIssue + tally.suspected,
       }))
       .sort((a, b) => b.total - a.total);
   }, [inspections]);
@@ -307,19 +352,25 @@ export function DashboardPage() {
   const checkPostRows = useMemo<CheckPostSummaryRow[]>(() => {
     return checkPosts.map((post) => {
       const postInspections = inspections.filter((i) => i.checkPostId === post.id);
-      const clearedCount = postInspections.filter((i) => i.result === 'cleared').length;
-      const suspectedCount = postInspections.length - clearedCount;
+      let clearedCount = 0;
+      let documentIssueCount = 0;
+      let suspectedCount = 0;
+      let totalCash = 0;
+      for (const ins of postInspections) {
+        totalCash += Number(ins.cashAmount) || 0;
+        const outcome = getInspectionOutcome(ins.result);
+        if (outcome === 'document_issue') documentIssueCount += 1;
+        else if (outcome === 'suspected') suspectedCount += 1;
+        else clearedCount += 1;
+      }
       const openIncidentsCount = incidents.filter(
         (inc) => inc.checkPostId === post.id && inc.status !== 'closed'
       ).length;
-      const totalCash = postInspections.reduce(
-        (sum, i) => sum + (Number(i.cashAmount) || 0),
-        0
-      );
       return {
         post,
         inspectionsCount: postInspections.length,
         clearedCount,
+        documentIssueCount,
         suspectedCount,
         openIncidentsCount,
         totalCash,
@@ -335,19 +386,39 @@ export function DashboardPage() {
 
     for (const ins of inspections) {
       const cpName = checkPostMap.get(ins.checkPostId)?.name ?? ins.checkPostId;
+      const outcome = getInspectionOutcome(ins.result);
       const hasDocFlag = ins.documents.some((d) => d.status !== 'verified');
+      const badgeLabel =
+        outcome === 'document_issue'
+          ? 'Document issue'
+          : outcome === 'suspected'
+            ? 'Suspected violation'
+            : 'Cleared';
+      const badgeVariant: BadgeVariant =
+        outcome === 'document_issue'
+          ? 'amber'
+          : outcome === 'suspected'
+            ? 'suspected'
+            : 'cleared';
+
       items.push({
         id: `act-ins-${ins.id}`,
         kind: 'inspection',
+        outcome,
         timestamp: ins.createdAt,
         title: `${ins.vehicleNo} (${ins.vehicleType})`,
         detail: `${ins.refNo} • ${userNameMap.get(ins.officerId) ?? ins.officerId}${
           ins.cashAmount > 0 ? ` • ${formatCurrency(ins.cashAmount)}` : ''
         }`,
         checkPostName: cpName,
-        badgeLabel: ins.result === 'suspected' ? 'Suspected violation' : 'Cleared',
-        badgeVariant: ins.result === 'suspected' ? 'suspected' : 'cleared',
-        subBadgeLabel: hasDocFlag ? 'Simulated doc flag' : undefined,
+        badgeLabel,
+        badgeVariant,
+        subBadgeLabel:
+          hasDocFlag && outcome !== 'document_issue'
+            ? 'Simulated doc flag'
+            : outcome === 'document_issue'
+              ? 'Simulated'
+              : undefined,
         isLiveNew: !initialIns?.has(ins.id),
       });
     }
@@ -421,6 +492,17 @@ export function DashboardPage() {
           {row.inspectionsCount}
         </span>
       ),
+    },
+    {
+      key: 'documentIssues',
+      header: 'Doc Issues',
+      align: 'right',
+      render: (row) =>
+        row.documentIssueCount > 0 ? (
+          <Badge variant="amber">{row.documentIssueCount} doc issue</Badge>
+        ) : (
+          <span className="text-xs text-slate-500 tabular-nums">0</span>
+        ),
     },
     {
       key: 'suspected',
@@ -679,8 +761,9 @@ export function DashboardPage() {
               <Car className="h-5 w-5" aria-hidden="true" />
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
             <Badge variant="cleared">{kpis.clearedCount} cleared</Badge>
+            <Badge variant="amber">{kpis.documentIssueCount} doc issue</Badge>
             <Badge variant="suspected">{kpis.suspectedCount} suspected</Badge>
           </div>
         </Card>
@@ -735,11 +818,18 @@ export function DashboardPage() {
               <IndianRupee className="h-5 w-5" aria-hidden="true" />
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
             <span className="font-medium text-slate-800">
               {formatCurrency(kpis.totalCash)}
             </span>
-            <span>• {formatCompactINR(kpis.suspectedCash)} suspected</span>
+            {kpis.documentIssueCash > 0 && (
+              <span className="text-amber-800 font-medium">
+                • {formatCompactINR(kpis.documentIssueCash)} doc issue
+              </span>
+            )}
+            <span className="text-red-700 font-medium">
+              • {formatCompactINR(kpis.suspectedCash)} suspected
+            </span>
           </div>
         </Card>
       </section>
@@ -748,7 +838,7 @@ export function DashboardPage() {
       <section aria-label="Inspection charts" className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         <Card
           title="Inspections by Check Post"
-          subtitle="Cleared vehicles vs suspected violations across Shivamogga district posts"
+          subtitle="Cleared (green), document issues (amber), and suspected violations (red)"
           action={<Badge variant="neutral" dot={false}>{checkPosts.length} posts</Badge>}
         >
           {checkPostChartData.length === 0 ? (
@@ -784,10 +874,16 @@ export function DashboardPage() {
                     radius={[0, 0, 0, 0]}
                   />
                   <Bar
+                    dataKey="Document issue"
+                    stackId="a"
+                    fill="#d97706"
+                    radius={[0, 0, 0, 0]}
+                  />
+                  <Bar
                     dataKey="Suspected violation"
                     stackId="a"
                     fill="#dc2626"
-                    radius={[4, 4, 0, 0]}
+                    radius={[0, 0, 0, 0]}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -797,7 +893,7 @@ export function DashboardPage() {
 
         <Card
           title="Inspections by Vehicle Type"
-          subtitle="Breakdown of vehicle categories inspected and flagged for review"
+          subtitle="Cleared, document issues (amber), and suspected violations (red)"
           action={
             <Badge variant="neutral" dot={false}>
               {vehicleTypeChartData.length} types
@@ -837,10 +933,16 @@ export function DashboardPage() {
                     radius={[0, 0, 0, 0]}
                   />
                   <Bar
+                    dataKey="Document issue"
+                    stackId="v"
+                    fill="#d97706"
+                    radius={[0, 0, 0, 0]}
+                  />
+                  <Bar
                     dataKey="Suspected violation"
                     stackId="v"
                     fill="#dc2626"
-                    radius={[0, 4, 4, 0]}
+                    radius={[0, 0, 0, 0]}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -894,13 +996,17 @@ export function DashboardPage() {
                     <div
                       className={[
                         'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border',
-                        item.kind === 'incident'
+                        item.kind === 'incident' || item.outcome === 'suspected'
                           ? 'bg-red-50 border-red-200 text-red-700'
-                          : 'bg-navy-50 border-navy-100 text-navy-800',
+                          : item.outcome === 'document_issue'
+                            ? 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-navy-50 border-navy-100 text-navy-800',
                       ].join(' ')}
                     >
-                      {item.kind === 'incident' ? (
+                      {item.kind === 'incident' || item.outcome === 'suspected' ? (
                         <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                      ) : item.outcome === 'document_issue' ? (
+                        <FileWarning className="h-4 w-4" aria-hidden="true" />
                       ) : (
                         <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
                       )}
