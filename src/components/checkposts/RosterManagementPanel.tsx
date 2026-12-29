@@ -13,6 +13,7 @@ import {
 import { useI18n } from '../../i18n';
 import { getLocalTodayIso } from '../../lib/deploymentEngine';
 import {
+  findReplacementCandidates,
   getRequiredRoleCounts,
   getRosterDates,
   getShiftWindow,
@@ -242,6 +243,28 @@ export function RosterManagementPanel() {
       showMsg(false, err instanceof Error ? err.message : 'Unable to create roster.');
     }
   };
+
+  const eligibleReplacements = useMemo(() => {
+    if (!slotModal || !activeRoster) return [];
+    const currentAssigneeId = slotModal.replaceAssignmentId
+      ? rosterAssignments.find((a) => a.id === slotModal.replaceAssignmentId)?.personnelId
+      : undefined;
+    return findReplacementCandidates({
+      targetSlot: {
+        checkPostId: activeRoster.checkPostId,
+        policeStation: activeRoster.policeStation,
+        date: slotModal.date,
+        shiftId: slotModal.shiftId,
+        roleCode: slotModal.roleCode,
+      },
+      personnel: personnelRecords,
+      checkPosts,
+      shifts: shiftDefinitions,
+      existingAssignments: rosterAssignments,
+      excludePersonnelIds: currentAssigneeId ? [currentAssigneeId] : [],
+      authorizedStations: stationScope,
+    });
+  }, [slotModal, activeRoster, rosterAssignments, personnelRecords, checkPosts, shiftDefinitions, stationScope]);
 
   const handleAssignSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -873,6 +896,32 @@ export function RosterManagementPanel() {
               {slotError}
             </p>
           )}
+          {slotModal?.replaceAssignmentId && eligibleReplacements.length > 0 && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 space-y-1.5">
+              <p className="text-[11px] font-semibold text-emerald-900">
+                Eligible replacement candidates ({eligibleReplacements.length}) — zero shift conflicts
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {eligibleReplacements.slice(0, 6).map((cand) => (
+                  <button
+                    key={cand.id}
+                    type="button"
+                    onClick={() => {
+                      setAssignPersonId(cand.id);
+                      setSlotError('');
+                    }}
+                    className={`cursor-pointer rounded border px-2 py-1 text-[11px] font-medium transition-colors ${
+                      assignPersonId === cand.id
+                        ? 'border-emerald-700 bg-emerald-700 text-white'
+                        : 'border-emerald-300 bg-white text-emerald-950 hover:bg-emerald-100'
+                    }`}
+                  >
+                    {cand.name} ({STAFF_ROLE_META[cand.designation].shortLabel})
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <Select
             label="Select Personnel"
             value={assignPersonId}
@@ -954,7 +1003,7 @@ export function RosterManagementPanel() {
             </p>
           )}
           <p className="text-xs text-slate-700">
-            Conflicts must be resolved before publishing. If unfilled roles or department gaps remain, provide an authorized exception reason below.
+            Conflicts must be resolved before publishing. Incomplete rosters with unfilled roles or department gaps are blocked by default unless policy explicitly enables administrator exception overrides (`VITE_ALLOW_ROSTER_EXCEPTIONS=true`).
           </p>
           {validation && validation.warnings.length > 0 && (
             <Input

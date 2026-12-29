@@ -38,10 +38,16 @@ export function InspectionCorrectionPanel({ inspection }: InspectionCorrectionPa
   const currentUser = useAppStore((s) => s.currentUser);
   const users = useAppStore((s) => s.users);
   const inspectionCorrections = useAppStore((s) => s.inspectionCorrections);
+  const auditLogs = useAppStore((s) => s.auditLogs);
   const requestInspectionCorrection = useAppStore((s) => s.requestInspectionCorrection);
   const reviewInspectionCorrection = useAppStore((s) => s.reviewInspectionCorrection);
+  const addInspectionAmendment = useAppStore((s) => s.addInspectionAmendment);
 
   const [requestOpen, setRequestOpen] = useState(false);
+  const [amendOpen, setAmendOpen] = useState(false);
+  const [amendNote, setAmendNote] = useState('');
+  const [amendEvidenceRef, setAmendEvidenceRef] = useState('');
+  const [amendError, setAmendError] = useState('');
   const [field, setField] = useState<CorrectableInspectionField>('remarks');
   const [correctedValue, setCorrectedValue] = useState('');
   const [reason, setReason] = useState('');
@@ -64,6 +70,41 @@ export function InspectionCorrectionPanel({ inspection }: InspectionCorrectionPa
         ),
     [inspectionCorrections, inspection.id]
   );
+
+  const amendments = useMemo(
+    () =>
+      auditLogs
+        .filter(
+          (a) =>
+            a.entityType === 'inspection' &&
+            a.entityId === inspection.id &&
+            a.action === 'inspection.amended'
+        )
+        .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime()),
+    [auditLogs, inspection.id]
+  );
+
+  const handleSubmitAmendment = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const refs = amendEvidenceRef
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean);
+      addInspectionAmendment({
+        inspectionId: inspection.id,
+        note: amendNote,
+        evidenceIds: refs,
+      });
+      setAmendOpen(false);
+      setAmendNote('');
+      setAmendEvidenceRef('');
+      setAmendError('');
+      setFeedback('Supplementary amendment appended (original record preserved).');
+    } catch (err) {
+      setAmendError(err instanceof Error ? err.message : 'Unable to save amendment.');
+    }
+  };
 
   const canReview =
     currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
@@ -275,6 +316,100 @@ export function InspectionCorrectionPanel({ inspection }: InspectionCorrectionPa
           </ul>
         )}
       </div>
+
+      {/* Phase 21: Append-only post-submission supplementary amendments */}
+      <div className="mt-4 pt-3 border-t border-slate-200 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-navy-900">
+            Supplementary Amendments ({amendments.length})
+          </p>
+          {canRequest && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setAmendError('');
+                setAmendOpen(true);
+              }}
+            >
+              Add amendment
+            </Button>
+          )}
+        </div>
+        {amendments.length === 0 ? (
+          <p className="text-xs text-slate-600">
+            No post-submission amendments recorded. Original inspection details remain immutable.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {amendments.map((am) => (
+              <li
+                key={am.id}
+                className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs space-y-1"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-navy-900">
+                    {userNameMap.get(am.actorId) ?? am.actorId}
+                  </span>
+                  <span className="text-slate-600">{formatDateTime(am.time)}</span>
+                </div>
+                <p className="text-slate-800 whitespace-pre-wrap break-words">
+                  {am.newValue || am.reason}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <Modal
+        open={amendOpen}
+        onClose={() => setAmendOpen(false)}
+        title="Add Supplementary Amendment"
+        description={`${inspection.refNo} — appended without altering original inspection values.`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAmendOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" form="amendment-form">
+              Append amendment
+            </Button>
+          </>
+        }
+      >
+        <form id="amendment-form" onSubmit={handleSubmitAmendment} className="space-y-3">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="amend-note" className="text-xs font-semibold text-slate-800">
+              Supplementary details / remarks *
+            </label>
+            <textarea
+              id="amend-note"
+              rows={3}
+              value={amendNote}
+              onChange={(e) => {
+                setAmendNote(e.target.value);
+                setAmendError('');
+              }}
+              placeholder="e.g. Follow-up receipt verified after shift handover"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            />
+          </div>
+          <Input
+            label="Additional evidence ref IDs (optional, comma-separated)"
+            placeholder="e.g. media-doc-12ab, media-pho-34cd"
+            value={amendEvidenceRef}
+            onChange={(e) => setAmendEvidenceRef(e.target.value)}
+          />
+          {amendError && (
+            <p role="alert" className="text-xs font-medium text-red-700">
+              {amendError}
+            </p>
+          )}
+        </form>
+      </Modal>
 
       <Modal
         open={requestOpen}

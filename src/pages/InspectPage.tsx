@@ -2128,11 +2128,15 @@ export function InspectPage() {
         subtitle={t('inspect.subtitle')}
         badge={
           <div className="flex flex-wrap gap-2">
-            {draftSavedAt && (
-              <Badge variant="pending" dot={false}>
-                Device-local draft
+            {isSubmitting ? (
+              <Badge variant="navy" dot={false}>
+                {t('sync.state.saving')}
               </Badge>
-            )}
+            ) : draftSavedAt ? (
+              <Badge variant="pending" dot={false}>
+                {t('sync.state.draft')}
+              </Badge>
+            ) : null}
           </div>
         }
         actions={

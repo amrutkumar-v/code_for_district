@@ -32,7 +32,8 @@ import {
   formatCompactINR,
   formatCurrency,
   formatDateTime,
-  isWithinDateRange,
+  formatKolkataDateTime,
+  isWithinKolkataDateRange,
   parseIncidentReviewSummary,
   presetToDateRange,
   shortPostLabel,
@@ -309,7 +310,7 @@ export function ReportsPage() {
   const filteredInspections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return inspections.filter((ins) => {
-      if (!isWithinDateRange(ins.createdAt, effectiveFrom, effectiveTo)) return false;
+      if (!isWithinKolkataDateRange(ins.createdAt, effectiveFrom, effectiveTo)) return false;
       if (!allowedPostIds.has(ins.checkPostId)) return false;
       if (categoryFilter !== 'all') {
         const linked = incidentsByInspection.get(ins.id) ?? [];
@@ -338,7 +339,7 @@ export function ReportsPage() {
   // Filtered Incidents (deduplicated strictly by incident.id)
   const filteredIncidents = useMemo(() => {
     return incidents.filter((inc) => {
-      if (!isWithinDateRange(inc.createdAt, effectiveFrom, effectiveTo)) return false;
+      if (!isWithinKolkataDateRange(inc.createdAt, effectiveFrom, effectiveTo)) return false;
       if (!allowedPostIds.has(inc.checkPostId)) return false;
       if (categoryFilter !== 'all' && inc.category !== categoryFilter) return false;
       return true;
@@ -348,7 +349,7 @@ export function ReportsPage() {
   // Filtered Seizure Items (strictly separate from reported inspection cash!)
   const filteredSeizures = useMemo(() => {
     return seizureItems.filter((sz) => {
-      if (!isWithinDateRange(sz.recordedAt, effectiveFrom, effectiveTo)) return false;
+      if (!isWithinKolkataDateRange(sz.recordedAt, effectiveFrom, effectiveTo)) return false;
       if (!allowedPostIds.has(sz.checkPostId)) return false;
       if (categoryFilter !== 'all' && sz.itemCategory !== categoryFilter) return false;
       return true;
@@ -359,7 +360,7 @@ export function ReportsPage() {
   const filteredAuditLogs = useMemo(() => {
     return auditLogs
       .filter((a) => {
-        if (!isWithinDateRange(a.time, effectiveFrom, effectiveTo)) return false;
+        if (!isWithinKolkataDateRange(a.time, effectiveFrom, effectiveTo)) return false;
         if (a.checkPostId && !allowedPostIds.has(a.checkPostId)) return false;
         return true;
       })
@@ -369,19 +370,19 @@ export function ReportsPage() {
   // Journey discrepancy statistics
   const journeyStats = useMemo(() => {
     const scopedJourneys = journeys.filter((j) => {
-      if (!isWithinDateRange(j.startedAt, effectiveFrom, effectiveTo)) return false;
+      if (!isWithinKolkataDateRange(j.startedAt, effectiveFrom, effectiveTo)) return false;
       return (
         allowedPostIds.has(j.originCheckpostId) ||
         allowedPostIds.has(j.lastSeenCheckpostId)
       );
     });
     const scopedAlerts = journeyAlerts.filter((a) => {
-      if (!isWithinDateRange(a.observedAt, effectiveFrom, effectiveTo)) return false;
+      if (!isWithinKolkataDateRange(a.observedAt, effectiveFrom, effectiveTo)) return false;
       const cp = a.actualCheckpostId ?? a.expectedCheckpostId;
       return !cp || allowedPostIds.has(cp);
     });
     const scopedTtad = travelTimeAnomalies.filter((a) => {
-      if (!isWithinDateRange(a.actualArrivalAt, effectiveFrom, effectiveTo)) return false;
+      if (!isWithinKolkataDateRange(a.actualArrivalAt, effectiveFrom, effectiveTo)) return false;
       return allowedPostIds.has(a.actualCheckpostId) || allowedPostIds.has(a.originCheckpostId);
     });
     return {
@@ -713,7 +714,7 @@ export function ReportsPage() {
       'ecpms-consolidated-report.csv',
       ['Section', 'Metric / Category', 'Value', 'Notes'],
       [
-        ['Metadata', 'Generated At', new Date().toISOString(), isBackendMode() ? 'Backend' : 'Local sample data'],
+        ['Metadata', 'Generated At', formatKolkataDateTime(new Date().toISOString()), isBackendMode() ? 'Backend' : 'Local sample data'],
         ['Metadata', 'Date Range', `${effectiveFrom || 'Any'} to ${effectiveTo || 'Any'}`, ''],
         ['Metadata', 'Police Station', stationFilter, ''],
         ['Metadata', 'Check Post', checkPostFilter, ''],
@@ -986,7 +987,7 @@ export function ReportsPage() {
         <p className="text-xs text-slate-700 mt-0.5">
           {t('reports.printSub', { tab: tabs.find((tb) => tb.id === activeTab)?.label ?? activeTab })} •{' '}
           {isBackendMode() ? t('reports.dataProvenance.backend') : t('reports.dataProvenance.demo')} •{' '}
-          {t('common.generatedAt')}: {formatDateTime(generatedAtIso)}
+          {t('common.generatedAt')}: {formatKolkataDateTime(generatedAtIso)}
         </p>
         <p className="text-xs text-slate-600 mt-0.5">
           {t('reports.printMeta', {
@@ -1142,7 +1143,7 @@ export function ReportsPage() {
               )}
             </div>
             <p className="text-[11px] text-slate-500">
-              {t('common.generatedAt')}: {formatDateTime(generatedAtIso)}
+              {t('common.generatedAt')}: {formatKolkataDateTime(generatedAtIso)}
             </p>
           </div>
         </div>
