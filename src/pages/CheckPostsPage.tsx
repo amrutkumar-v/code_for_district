@@ -15,6 +15,7 @@ import {
   Search,
   Users,
 } from 'lucide-react';
+import { RosterManagementPanel } from '../components/checkposts/RosterManagementPanel';
 import { WeeklyDeploymentPanel } from '../components/checkposts/WeeklyDeploymentPanel';
 import {
   CheckPostLocationPicker,
@@ -52,7 +53,7 @@ import {
   type CheckPostVerificationStatus,
 } from '../types';
 
-type CheckPostsTab = 'registry' | 'weekly' | 'audit';
+type CheckPostsTab = 'registry' | 'weekly' | 'rosters' | 'audit';
 
 interface CheckPostFormState {
   name: string;
@@ -128,6 +129,7 @@ export function CheckPostsPage() {
   const inspections = useAppStore((s) => s.inspections);
   const incidents = useAppStore((s) => s.incidents);
   const officerAssignments = useAppStore((s) => s.officerAssignments);
+  const weeklyRosters = useAppStore((s) => s.weeklyRosters);
   const reinforcementRequests = useAppStore((s) => s.reinforcementRequests);
   const auditLogs = useAppStore((s) => s.auditLogs);
   const addCheckPost = useAppStore((s) => s.addCheckPost);
@@ -138,7 +140,7 @@ export function CheckPostsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab');
   const activeTab: CheckPostsTab =
-    rawTab === 'weekly' || rawTab === 'audit' ? rawTab : 'registry';
+    rawTab === 'weekly' || rawTab === 'rosters' || rawTab === 'audit' ? rawTab : 'registry';
   const setActiveTab = (next: CheckPostsTab) => {
     const nextParams = new URLSearchParams(searchParams);
     if (next === 'registry') nextParams.delete('tab');
@@ -200,7 +202,11 @@ export function CheckPostsPage() {
         (entry) =>
           entry.entityType === 'check_post' ||
           entry.entityType === 'officer_assignment' ||
-          entry.entityType === 'reinforcement_request'
+          entry.entityType === 'reinforcement_request' ||
+          entry.entityType === 'personnel' ||
+          entry.entityType === 'shift_definition' ||
+          entry.entityType === 'weekly_roster' ||
+          entry.entityType === 'roster_assignment'
       ),
     [auditLogs]
   );
@@ -760,6 +766,20 @@ export function CheckPostsPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'rosters'}
+          onClick={() => setActiveTab('rosters')}
+          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            activeTab === 'rosters'
+              ? 'bg-navy-900 text-white'
+              : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('roster.tabLabel')} ({weeklyRosters.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'audit'}
           onClick={() => setActiveTab('audit')}
           className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
@@ -774,6 +794,8 @@ export function CheckPostsPage() {
       </div>
 
       {activeTab === 'weekly' && <WeeklyDeploymentPanel />}
+
+      {activeTab === 'rosters' && <RosterManagementPanel />}
 
       {activeTab === 'audit' && (
         <Card

@@ -54,9 +54,12 @@ export const KN_MESSAGES: Record<TranslationKey, string> = {
 
   // Roles
   'role.officer': 'ತಪಾಸಣಾ ಕೇಂದ್ರ ಅಧಿಕಾರಿ',
+  'login.roleDesc.station_roster_manager': 'ಅಧಿಕೃತ ಪೊಲೀಸ್ ಠಾಣೆಗಳ ಸಾಪ್ತಾಹಿಕ ಪಾಳಿ ಮತ್ತು ರೋಸ್ಟರ್ ನಿರ್ವಹಿಸಿ',
+  'role.station_roster_manager': 'ಠಾಣಾ ರೋಸ್ಟರ್ ವ್ಯವಸ್ಥಾಪಕರು',
   'role.supervisor': 'ಹಿರಿಯ ಅಧಿಕಾರಿ',
   'role.admin': 'ಆಡಳಿತಾಧಿಕಾರಿ',
   'role.short.officer': 'ಅಧಿಕಾರಿ',
+  'role.short.station_roster_manager': 'ರೋಸ್ಟರ್',
   'role.short.supervisor': 'ಮೇಲ್ವಿಚಾರಕರು',
   'role.short.admin': 'ನಿರ್ವಹಣೆ',
 
@@ -666,6 +669,24 @@ export const KN_MESSAGES: Record<TranslationKey, string> = {
   'insights.cat.dataReview': 'ಡೇಟಾ ಪರಿಶೀಲನೆ ಅಗತ್ಯ',
   'insights.emptyTitle': 'ಈ ಅವಧಿಗೆ ಯಾವುದೇ ಕಾರ್ಯಾಚರಣಾ ಅವಲೋಕನಗಳಿಲ್ಲ',
   'insights.emptySub': 'ಸಾಮಾನ್ಯ ಚಟುವಟಿಕೆ ಅಥವಾ ಕಡಿಮೆ ಐತಿಹಾಸಿಕ ಆಧಾರ (ಕನಿಷ್ಠ ಮಾದರಿ ಮಿತಿಗಿಂತ ಕಡಿಮೆ ಇದ್ದಾಗ ಎಚ್ಚರಿಕೆ ತಡೆಹಿಡಿಯಲಾಗುತ್ತದೆ).',
+
+  // Phase 18 — Multi-Department Shift, Weekly Rotation & Personnel Management
+  'roster.tabLabel': 'ರೋಸ್ಟರ್ ಮತ್ತು ಪಾಳಿಗಳು',
+  'roster.title': 'ಬಹು-ಇಲಾಖಾ ಸಾಪ್ತಾಹಿಕ ರೋಸ್ಟರ್ ಮತ್ತು 8-ಗಂಟೆ ಪಾಳಿಗಳು',
+  'roster.subtitle': '6 ಹುದ್ದೆಗಳೊಂದಿಗೆ (ASI, ಹೆಡ್ ಕಾನ್‌ಸ್ಟೇಬಲ್, ಕಾನ್‌ಸ್ಟೇಬಲ್, ಗೃಹರಕ್ಷಕ, ಕಂದಾಯ, ಅಬಕಾರಿ) ದಿನಕ್ಕೆ 3 ಪಾಳಿಗಳ 24-ಗಂಟೆಗಳ ವ್ಯವಸ್ಥೆ.',
+  'roster.currentShift': 'ಪ್ರಸ್ತುತ ಪಾಳಿ',
+  'roster.upcomingShift': 'ಮುಂಬರುವ ಪಾಳಿ',
+  'roster.personnelBtn': 'ಸಿಬ್ಬಂದಿ',
+  'roster.configBtn': 'ಪಾಳಿಗಳು ಮತ್ತು ಹುದ್ದೆಗಳು',
+  'roster.newDraftBtn': 'ಹೊಸ ಕರಡು ರೋಸ್ಟರ್',
+  'roster.publishBtn': 'ರೋಸ್ಟರ್ ಪ್ರಕಟಿಸಿ',
+  'roster.prepareNextBtn': 'ಮುಂದಿನ ಆವರ್ತನ ಸಿದ್ಧಪಡಿಸಿ',
+  'roster.status.draft': 'ಕರಡು',
+  'roster.status.published': 'ಪ್ರಕಟಿಸಲಾಗಿದೆ',
+  'roster.status.active': 'ಸಕ್ರಿಯ',
+  'roster.status.completed': 'ಪೂರ್ಣಗೊಂಡಿದೆ',
+  'roster.status.archived': 'ಸಂಗ್ರಹಿಸಲಾಗಿದೆ',
+  'reports.tab.rosters': 'ರೋಸ್ಟರ್ ಮತ್ತು ಪಾಳಿಗಳು',
 };
 
 /**

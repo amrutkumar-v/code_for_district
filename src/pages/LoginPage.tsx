@@ -22,7 +22,7 @@ import type { User, UserRole } from '../types';
 import { Badge, Button, Input, Select } from '../components/ui';
 import { DISTRICT_PATH, DISTRICT_POSTS, DISTRICT_VIEWBOX, TALUK_PATH } from '../data/districtOutline';
 
-const ROLE_ORDER: UserRole[] = ['officer', 'supervisor', 'admin'];
+const ROLE_ORDER: UserRole[] = ['officer', 'station_roster_manager', 'supervisor', 'admin'];
 
 const ROLE_META: Record<
   UserRole,
@@ -35,6 +35,11 @@ const ROLE_META: Record<
   officer: {
     badgeVariant: 'active',
     description: 'Record vehicle inspections and report suspected violations',
+    icon: ClipboardCheck,
+  },
+  station_roster_manager: {
+    badgeVariant: 'navy',
+    description: 'Manage weekly shifts and rosters for authorized police stations',
     icon: ClipboardCheck,
   },
   supervisor: {

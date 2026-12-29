@@ -3,10 +3,13 @@ import { CheckCircle2, Info, Plus, UserPlus } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { computeWeeklyEndDate, getLocalTodayIso } from '../../lib/deploymentEngine';
 import { useAppStore } from '../../store';
-import type {
-  ReinforcementRequest,
-  ReinforcementRequestStatus,
-  ReinforcementUrgency,
+import {
+  ALL_STAFF_ROLES,
+  STAFF_ROLE_META,
+  type ReinforcementRequest,
+  type ReinforcementRequestStatus,
+  type ReinforcementUrgency,
+  type StaffRoleCode,
 } from '../../types';
 import { formatDateTime } from '../command/commandUtils';
 import { Badge, Button, Input, Modal, Select, type BadgeVariant } from '../ui';
@@ -31,6 +34,8 @@ export function ReinforcementRequestsView() {
   const currentUser = useAppStore((s) => s.currentUser);
   const users = useAppStore((s) => s.users);
   const checkPosts = useAppStore((s) => s.checkPosts);
+  const personnelRecords = useAppStore((s) => s.personnelRecords);
+  const shiftDefinitions = useAppStore((s) => s.shiftDefinitions);
   const reinforcementRequests = useAppStore((s) => s.reinforcementRequests);
   const submitReinforcementRequest = useAppStore((s) => s.submitReinforcementRequest);
   const updateReinforcementRequestStatus = useAppStore(
@@ -48,6 +53,7 @@ export function ReinforcementRequestsView() {
     () => currentUser?.checkPostId ?? checkPosts[0]?.id ?? ''
   );
   const [countNeeded, setCountNeeded] = useState('1');
+  const [requiredRole, setRequiredRole] = useState<'' | StaffRoleCode>('');
   const [reason, setReason] = useState('');
   const [urgency, setUrgency] = useState<ReinforcementUrgency>('high');
   const [expectedDuration, setExpectedDuration] = useState('8 hours');
@@ -60,6 +66,8 @@ export function ReinforcementRequestsView() {
   const [targetNextStatus, setTargetNextStatus] = useState<ReinforcementRequestStatus>('acknowledged');
   const [actionNote, setActionNote] = useState('');
   const [selectedOfficerIds, setSelectedOfficerIds] = useState<string[]>([]);
+  const [selectedPersonnelIds, setSelectedPersonnelIds] = useState<string[]>([]);
+  const [tempShiftId, setTempShiftId] = useState<string>(() => shiftDefinitions[0]?.id ?? 'shift-a');
   const [tempStartDate, setTempStartDate] = useState(todayIso);
   const [tempEndDate, setTempEndDate] = useState(() => computeWeeklyEndDate(todayIso, 2));
   const [actionError, setActionError] = useState('');
@@ -99,6 +107,8 @@ export function ReinforcementRequestsView() {
       submitReinforcementRequest({
         checkPostId: isOfficer && currentUser?.checkPostId ? currentUser.checkPostId : reqPostId,
         additionalOfficersNeeded: Number(countNeeded) || 1,
+        requiredRole: requiredRole || undefined,
+        requiredDepartment: requiredRole ? STAFF_ROLE_META[requiredRole].department : undefined,
         reason,
         urgency,
         expectedDuration,
@@ -107,6 +117,7 @@ export function ReinforcementRequestsView() {
       setComposeOpen(false);
       setReason('');
       setRemarks('');
+      setRequiredRole('');
       setCountNeeded('1');
       setFeedback('Reinforcement request submitted for supervisory review.');
       window.setTimeout(() => setFeedback(''), 4500);
@@ -120,6 +131,8 @@ export function ReinforcementRequestsView() {
     setTargetNextStatus(next);
     setActionNote('');
     setSelectedOfficerIds(req.assignedOfficerIds ?? []);
+    setSelectedPersonnelIds(req.assignedPersonnelIds ?? []);
+    setTempShiftId(req.tempShiftId ?? shiftDefinitions[0]?.id ?? 'shift-a');
     setTempStartDate(todayIso);
     setTempEndDate(computeWeeklyEndDate(todayIso, 2));
     setActionError('');
@@ -144,8 +157,13 @@ export function ReinforcementRequestsView() {
           targetNextStatus === 'approved' || targetNextStatus === 'fulfilled'
             ? selectedOfficerIds
             : undefined,
+        assignedPersonnelIds:
+          targetNextStatus === 'approved' || targetNextStatus === 'fulfilled'
+            ? selectedPersonnelIds
+            : undefined,
         tempStartDate,
         tempEndDate,
+        tempShiftId,
       });
       setActionTarget(null);
       setFeedback(`Request updated to ${targetNextStatus}.`);
@@ -226,6 +244,18 @@ export function ReinforcementRequestsView() {
               value={expectedDuration}
               onChange={(e) => setExpectedDuration(e.target.value)}
             />
+            <Select
+              label="Required Role / Dept (optional)"
+              value={requiredRole}
+              onChange={(e) => setRequiredRole(e.target.value as '' | StaffRoleCode)}
+              options={[
+                { value: '', label: 'Any department / role' },
+                ...ALL_STAFF_ROLES.map((r) => ({
+                  value: r,
+                  label: `${STAFF_ROLE_META[r].shortLabel} — ${STAFF_ROLE_META[r].department.replace('_', ' ')}`,
+                })),
+              ]}
+            />
           </div>
           <Input
             label={t('rf.reason')}
@@ -301,6 +331,11 @@ export function ReinforcementRequestsView() {
                   <Badge variant="navy" dot={false}>
                     +{req.additionalOfficersNeeded} officer(s) • {req.expectedDuration}
                   </Badge>
+                  {req.requiredRole && (
+                    <Badge variant="neutral" dot={false}>
+                      Role: {STAFF_ROLE_META[req.requiredRole].shortLabel} ({req.requiredDepartment?.replace('_', ' ') ?? STAFF_ROLE_META[req.requiredRole].department})
+                    </Badge>
+                  )}
                 </div>
                 <span className="text-[11px] text-slate-500">
                   {formatDateTime(req.requestedAt)}
@@ -450,6 +485,43 @@ export function ReinforcementRequestsView() {
                     onChange={(e) => setTempEndDate(e.target.value)}
                   />
                 </div>
+                {personnelRecords.length > 0 && (
+                  <div className="space-y-1.5 border-t border-slate-200 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-navy-900">
+                        Multi-department roster personnel (availability & shift overlap checked)
+                      </span>
+                      <select
+                        value={tempShiftId}
+                        onChange={(e) => setTempShiftId(e.target.value)}
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]"
+                      >
+                        {shiftDefinitions.map((sh) => (
+                          <option key={sh.id} value={sh.id}>{sh.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 max-h-32 overflow-y-auto">
+                      {personnelRecords
+                        .filter((p) => p.active && p.availability === 'available')
+                        .map((p) => (
+                          <label key={p.id} className="flex items-center gap-1.5 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={selectedPersonnelIds.includes(p.id)}
+                              onChange={() =>
+                                setSelectedPersonnelIds((prev) =>
+                                  prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]
+                                )
+                              }
+                              className="h-3.5 w-3.5 accent-navy-800"
+                            />
+                            <span className="truncate">{p.name} ({STAFF_ROLE_META[p.designation].shortLabel})</span>
+                          </label>
+                        ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

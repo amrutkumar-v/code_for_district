@@ -63,6 +63,7 @@ type ReportTab =
   | 'issues'
   | 'cash'
   | 'seizures'
+  | 'rosters'
   | 'audit';
 
 type CategoryFilter = 'all' | IncidentCategory;
@@ -209,6 +210,9 @@ export function ReportsPage() {
   const journeys = useAppStore((s) => s.journeys);
   const journeyAlerts = useAppStore((s) => s.journeyAlerts);
   const travelTimeAnomalies = useAppStore((s) => s.travelTimeAnomalies);
+  const weeklyRosters = useAppStore((s) => s.weeklyRosters);
+  const rosterAssignments = useAppStore((s) => s.rosterAssignments);
+  const currentUser = useAppStore((s) => s.currentUser);
   const auditLogs = useAppStore((s) => s.auditLogs);
 
   const [searchParams] = useSearchParams();
@@ -231,6 +235,16 @@ export function ReportsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [cashOnlyPositive, setCashOnlyPositive] = useState(false);
   const [generatedAtIso, setGeneratedAtIso] = useState(() => new Date().toISOString());
+
+  const scopedRosters = useMemo(() => {
+    const scope = currentUser?.role === 'station_roster_manager' ? currentUser.stationScope ?? [] : null;
+    return weeklyRosters.filter((r) => {
+      if (scope && !scope.includes(r.policeStation)) return false;
+      if (checkPostFilter !== 'all' && r.checkPostId !== checkPostFilter) return false;
+      if (stationFilter !== 'all' && r.policeStation !== stationFilter) return false;
+      return true;
+    });
+  }, [weeklyRosters, currentUser, checkPostFilter, stationFilter]);
 
   const printing = usePrinting();
   const chartSize = printing
@@ -785,6 +799,25 @@ export function ReportsPage() {
     );
   };
 
+  const exportRostersCsv = () => {
+    downloadCsv(
+      'ecpms-weekly-rosters-report.csv',
+      ['Roster ID', 'Week Start', 'Week End', 'Police Station', 'Check Post', 'Status', 'Active Assignments', 'Superseded History', 'Published At', 'Exception Reason'],
+      scopedRosters.map((r) => [
+        r.id,
+        r.weekStartDate,
+        r.weekEndDate,
+        r.policeStation,
+        checkPostMap.get(r.checkPostId)?.name ?? r.checkPostId,
+        r.status,
+        rosterAssignments.filter((a) => a.rosterId === r.id && a.status !== 'superseded').length,
+        rosterAssignments.filter((a) => a.rosterId === r.id && a.status === 'superseded').length,
+        r.publishedAt ?? '',
+        r.exceptionReason ?? '',
+      ])
+    );
+  };
+
   const exportActiveTabCsv = () => {
     if (activeTab === 'consolidated') exportConsolidatedCsv();
     else if (activeTab === 'checkposts') exportCheckPostsCsv();
@@ -793,6 +826,7 @@ export function ReportsPage() {
     else if (activeTab === 'issues') exportIssuesCsv();
     else if (activeTab === 'cash') exportCashGoodsCsv();
     else if (activeTab === 'seizures') exportSeizuresCsv();
+    else if (activeTab === 'rosters') exportRostersCsv();
     else exportAuditCsv();
   };
 
@@ -907,6 +941,7 @@ export function ReportsPage() {
     { id: 'issues', label: t('reports.tab.issues'), count: issueRows.length },
     { id: 'cash', label: t('reports.tab.cash'), count: cashGoodsRows.length },
     { id: 'seizures', label: t('reports.tab.seizures'), count: filteredSeizures.length },
+    { id: 'rosters', label: t('reports.tab.rosters'), count: scopedRosters.length },
     { id: 'audit', label: t('reports.tab.audit'), count: filteredAuditLogs.length },
   ];
 
@@ -1288,6 +1323,24 @@ export function ReportsPage() {
       {activeTab === 'seizures' && (
         <Card title={t('reports.tab.seizures')} subtitle={t('seizure.disclaimer')} padding="none" action={<Button variant="secondary" size="sm" className="no-print" onClick={exportSeizuresCsv}>CSV</Button>}>
           <Table columns={seizureColumns} data={filteredSeizures} keyExtractor={(s) => s.id} emptyMessage={t('seizure.empty')} />
+        </Card>
+      )}
+
+      {activeTab === 'rosters' && (
+        <Card title={t('reports.tab.rosters')} subtitle="Historical and active weekly multi-department shift rosters." padding="none" action={<Button variant="secondary" size="sm" className="no-print" onClick={exportRostersCsv}>CSV</Button>}>
+          <Table
+            columns={[
+              { key: 'week', header: 'Rotation Week', render: (r) => <span className="font-mono text-xs whitespace-nowrap">{r.weekStartDate} → {r.weekEndDate}</span> },
+              { key: 'post', header: t('common.checkPost'), render: (r) => <div className="text-xs"><p className="font-semibold text-navy-900">{checkPostMap.get(r.checkPostId)?.name ?? r.checkPostId}</p><p className="text-[11px] text-slate-500">{r.policeStation}</p></div> },
+              { key: 'status', header: t('common.status'), render: (r) => <Badge variant={r.status === 'active' ? 'cleared' : r.status === 'draft' ? 'amber' : r.status === 'published' ? 'navy' : 'neutral'}>{t(`roster.status.${r.status}`)}</Badge> },
+              { key: 'assigned', header: 'Assigned', align: 'right', render: (r) => <span className="text-xs font-semibold tabular-nums">{rosterAssignments.filter((a) => a.rosterId === r.id && a.status !== 'superseded').length}</span> },
+              { key: 'history', header: 'Superseded', align: 'right', render: (r) => <span className="text-xs tabular-nums text-slate-600">{rosterAssignments.filter((a) => a.rosterId === r.id && a.status === 'superseded').length}</span> },
+              { key: 'pub', header: 'Published / Note', render: (r) => <div className="text-[11px] text-slate-600 max-w-[260px] print-full-text">{r.publishedAt ? formatDateTime(r.publishedAt) : 'Draft'}{r.exceptionReason ? ` • Exception: ${r.exceptionReason}` : ''}</div> },
+            ]}
+            data={scopedRosters}
+            keyExtractor={(r) => r.id}
+            emptyMessage="No weekly rosters found for the selected filters."
+          />
         </Card>
       )}
 

@@ -583,3 +583,37 @@ All additions below are **strictly additive** and preserve every prior contract 
   - `GET /api/analytics/insights?periodDays=7|14|30&from=&to=&taluk=&checkPostId=` → `{ insights: OperationalInsight[], reviews: Record<string, InsightReviewRecord> }`.
   - `POST /api/analytics/insights/:dedupKey/review` → validates non-empty `dismissalReason` when `status === 'dismissed'`, appends `operational_insight_review_history` & `audit_logs` (`entity_type: 'operational_insight'`).
 - **Real-time event types:** `ocr.reviewed`, `insight.reviewed` (scoped strictly to authorized `supervisor`/`admin` channels for insights).
+
+---
+
+## 13. Phase 18 — Multi-Department Shift, Weekly Rotation & Personnel Management *(Feature Freeze Baseline)*
+
+All Phases 1–18 are **feature-frozen** on branch `feat/ps04-final-completion`. Subsequent work should be strictly critical defect fixes and coordinated live backend integration.
+
+### 13.1 Additive Schema Contracts
+
+| Table | Key Columns & Constraints |
+| --- | --- |
+| `personnel_records` | `id PK`, `name`, `department` (`police \| home_guard \| revenue \| excise`), `designation` (`asi \| head_constable \| constable \| home_guard \| revenue_rep \| excise_rep`), `police_station`, `badge_ref NULL`, `active BOOLEAN`, `availability` (`available \| on_leave \| unavailable`), `user_id NULL FK` (minimal operational fields — no unnecessary PII) |
+| `shift_definitions` | `id PK`, `code` (`morning \| afternoon \| night`), `name`, `start_time TIME`, `duration_hours NUMERIC(4,2)` — exactly 3 active shifts summing to `24h` |
+| `role_requirements_config` | `scope_id PK`, `counts JSONB` (`asi, head_constable, constable, home_guard, revenue_rep, excise_rep` integer requirements per shift; optional `check_posts.required_roles_by_shift JSONB` override) |
+| `weekly_rosters` | `id PK`, `week_start_date DATE`, `week_end_date DATE` (`+6d`), `police_station`, `check_post_id FK`, `status` (`draft \| published \| active \| completed \| archived`), `created_by`, `created_at`, `published_by`, `published_at`, `archived_at`, `exception_reason`, `exception_approved_by`, `notes` |
+| `roster_shift_assignments` | `id PK`, `roster_id FK`, `check_post_id FK`, `police_station`, `date DATE`, `shift_id FK`, `role_code`, `personnel_id FK`, `status` (`assigned \| superseded \| reinforcement_temporary`), `originating_request_id NULL FK`, `assigned_by`, `assigned_at`, `modification_reason`, `previous_personnel_id`, `superseded_by_id` |
+| `reinforcement_requests` *(extended)* | Additive columns: `required_role`, `required_department`, `assigned_personnel_ids TEXT[]`, `temp_start_date`, `temp_end_date`, `temp_shift_id` |
+
+### 13.2 Server-Side Invariants & Transactional Rules
+
+1. **Station-scoped RBAC (`station_roster_manager`):** Add `station_scope TEXT[]` on `users`. Server MUST reject any read/write outside `station_scope` with HTTP `403`. `admin` manages district-wide checkposts, personnel, shift/role configs, and rosters; `supervisor` has district-wide read-only roster visibility and supervisory reinforcement review; `officer` sees ONLY own personal assignment + assigned checkpost and may submit reinforcement requests.
+2. **Midnight-safe overlap exclusion:** Convert `(date, start_time, duration_hours)` into `tstzrange` in district timezone (`Asia/Kolkata`) and enforce GiST exclusion across `personnel_id` where `status <> 'superseded'`, preventing both overlapping shifts (including overnight crossings `22:00 → 06:00+1`) and simultaneous multi-checkpost double-booking (`409 Conflict`).
+3. **Transactional roster publication:** `POST /api/rosters/weekly/:id/publish` runs in a single serializable transaction checking all 7 rules (overlaps, multi-post simultaneous, unfilled positions, missing departments, station jurisdiction, checkpost operational dates, inactive/unavailable personnel). Hard conflicts always block; staffing/department gaps require explicit `exceptionReason` + audit record.
+4. **Immutable historical rosters & rotations:** Completed/archived rosters cannot be mutated; editing published/active rosters requires non-empty `modificationReason` and marks old rows `superseded` with `superseded_by_id` (never DELETE). Preparing next week creates a fresh `draft` row preserving prior history.
+5. **No automated redeployment:** Personnel are never auto-rotated or redeployed from traffic or anomaly metrics.
+6. **Non-public operational confidentiality:** Never expose roster schedules, unfilled roles, or department shortages on unauthenticated endpoints.
+
+### 13.3 Endpoints & Real-Time Events
+
+- `GET / POST /api/rosters/personnel`, `PATCH /api/rosters/personnel/:id` (`admin` write; scoped read)
+- `GET / PUT /api/rosters/shifts` (`admin` write, must sum to `24h`)
+- `PUT /api/rosters/role-requirements` (`admin` only)
+- `GET / POST /api/rosters/weekly`, `POST /api/rosters/weekly/:id/assignments`, `POST /api/rosters/weekly/:id/publish` (`admin` or station-scoped `station_roster_manager`)
+- **Real-time events:** `roster.published`, `roster.updated`, `shift.assigned` (strictly scoped to authorized internal roles/stations).

@@ -2,12 +2,14 @@ import type { UserRole } from '../types';
 
 export const ROLE_HOME: Record<UserRole, string> = {
   officer: '/inspect',
+  station_roster_manager: '/checkposts?tab=rosters',
   supervisor: '/dashboard',
   admin: '/admin',
 };
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   officer: 'Check Post Officer',
+  station_roster_manager: 'Station Roster Manager',
   supervisor: 'Senior Officer',
   admin: 'Administrator',
 };
@@ -54,7 +56,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/reports',
     label: 'Reports',
     group: 'monitoring',
-    roles: ['supervisor', 'admin'],
+    roles: ['supervisor', 'admin', 'station_roster_manager'],
     icon: 'reports',
   },
   {
@@ -75,7 +77,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/checkposts',
     label: 'Check Posts',
     group: 'operations',
-    roles: ['supervisor', 'admin'],
+    roles: ['supervisor', 'admin', 'station_roster_manager'],
     icon: 'checkposts',
   },
   {
@@ -92,9 +94,9 @@ export const ROUTE_ACCESS = {
   map: ['supervisor', 'admin'] as UserRole[],
   incidents: ['supervisor', 'admin'] as UserRole[],
   incidentDetail: ['supervisor', 'admin', 'officer'] as UserRole[],
-  reports: ['supervisor', 'admin'] as UserRole[],
+  reports: ['supervisor', 'admin', 'station_roster_manager'] as UserRole[],
   inspect: ['officer', 'admin'] as UserRole[],
   history: ['officer', 'supervisor', 'admin'] as UserRole[],
-  checkposts: ['supervisor', 'admin'] as UserRole[],
+  checkposts: ['supervisor', 'admin', 'station_roster_manager'] as UserRole[],
   admin: ['admin'] as UserRole[],
 };

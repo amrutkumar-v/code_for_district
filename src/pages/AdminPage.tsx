@@ -27,6 +27,7 @@ import type { User, UserRole } from '../types';
 
 const ROLE_BADGE_VARIANT: Record<UserRole, BadgeVariant> = {
   officer: 'active',
+  station_roster_manager: 'navy',
   supervisor: 'navy',
   admin: 'amber',
 };
@@ -389,6 +390,7 @@ export function AdminPage() {
             options={[
               { value: 'all', label: 'All roles' },
               { value: 'officer', label: ROLE_LABELS.officer },
+              { value: 'station_roster_manager', label: ROLE_LABELS.station_roster_manager },
               { value: 'supervisor', label: ROLE_LABELS.supervisor },
               { value: 'admin', label: ROLE_LABELS.admin },
             ]}
@@ -562,6 +564,7 @@ export function AdminPage() {
                 className="min-h-[44px]"
                 options={[
                   { value: 'officer', label: ROLE_LABELS.officer },
+                  { value: 'station_roster_manager', label: ROLE_LABELS.station_roster_manager },
                   { value: 'supervisor', label: ROLE_LABELS.supervisor },
                   { value: 'admin', label: ROLE_LABELS.admin },
                 ]}

@@ -25,11 +25,17 @@ import type {
   OfficerAssignment,
   OfficerAssignmentKind,
   OperationalInsight,
+  PersonnelRecord,
   ReinforcementRequest,
   ReinforcementRequestStatus,
   ReinforcementUrgency,
+  RoleRequirementsConfig,
+  RosterShiftAssignment,
   SeizureDisposition,
   SeizureItemRecord,
+  ShiftDefinition,
+  StaffDepartment,
+  StaffRoleCode,
   TravelTimeAnomaly,
   TravelTimeExplanationCategory,
   TravelTimeReviewStatus,
@@ -37,6 +43,7 @@ import type {
   UserRole,
   VehicleJourney,
   VehicleType,
+  WeeklyRoster,
 } from '../types';
 import type { ClosureDisposition } from '../components/command/commandUtils';
 import type { DistrictGeoAnalyticsResult, GeoEventCategory } from './gisAnalytics';
@@ -78,6 +85,11 @@ export interface HydratedWorkspaceSnapshot {
   officerAssignments?: OfficerAssignment[];
   reinforcementRequests?: ReinforcementRequest[];
   insightReviews?: Record<string, InsightReviewRecord>;
+  personnelRecords?: PersonnelRecord[];
+  shiftDefinitions?: ShiftDefinition[];
+  roleRequirements?: RoleRequirementsConfig;
+  weeklyRosters?: WeeklyRoster[];
+  rosterAssignments?: RosterShiftAssignment[];
 }
 
 export interface SubmitOcrReviewRequest {
@@ -110,6 +122,8 @@ export interface CreateOfficerAssignmentRequest {
 export interface CreateReinforcementRequestPayload {
   checkPostId: string;
   additionalOfficersNeeded: number;
+  requiredRole?: StaffRoleCode;
+  requiredDepartment?: StaffDepartment;
   reason: string;
   urgency: ReinforcementUrgency;
   expectedDuration: string;
@@ -120,8 +134,10 @@ export interface UpdateReinforcementRequestPayload {
   nextStatus: ReinforcementRequestStatus;
   note: string;
   assignedOfficerIds?: string[];
+  assignedPersonnelIds?: string[];
   tempStartDate?: string;
   tempEndDate?: string;
+  tempShiftId?: string;
   allowEarlyReassignment?: boolean;
   earlyReassignmentReason?: string;
 }
@@ -300,6 +316,16 @@ export interface DataProvider {
   acknowledgeDuplicateInspection(inspectionId: string, ack: DuplicateReviewAcknowledgement): Promise<DuplicateReviewAcknowledgement>;
   fetchOperationalInsights(params: { periodDays?: 7 | 14 | 30; from?: string; to?: string; taluk?: string; checkPostId?: string }, signal?: AbortSignal): Promise<{ insights: OperationalInsight[]; reviews: Record<string, InsightReviewRecord> }>;
   reviewOperationalInsight(req: ReviewOperationalInsightRequest): Promise<InsightReviewRecord>;
+  // Phase 18 — Multi-department personnel, 8-hour shifts & weekly roster management
+  fetchPersonnel(params?: { policeStation?: string; department?: StaffDepartment }): Promise<PersonnelRecord[]>;
+  upsertPersonnel(record: Omit<PersonnelRecord, 'id'> & { id?: string }): Promise<PersonnelRecord>;
+  fetchShiftDefinitions(): Promise<ShiftDefinition[]>;
+  updateShiftDefinitions(shifts: ShiftDefinition[]): Promise<ShiftDefinition[]>;
+  updateRoleRequirements(config: RoleRequirementsConfig): Promise<RoleRequirementsConfig>;
+  fetchWeeklyRosters(params?: { policeStation?: string; checkPostId?: string }): Promise<{ rosters: WeeklyRoster[]; assignments: RosterShiftAssignment[] }>;
+  createWeeklyRoster(payload: { checkPostId: string; weekStartDate: string; notes?: string }): Promise<WeeklyRoster>;
+  assignRosterShift(payload: Omit<RosterShiftAssignment, 'id' | 'status' | 'assignedBy' | 'assignedAt'> & { replaceAssignmentId?: string }): Promise<RosterShiftAssignment>;
+  publishWeeklyRoster(rosterId: string, exceptionReason?: string): Promise<WeeklyRoster>;
 }
 
 /**
@@ -617,6 +643,61 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
       return client.post<InsightReviewRecord>(
         `/api/analytics/insights/${encodeURIComponent(req.dedupKey)}/review`,
         req
+      );
+    },
+
+    async fetchPersonnel(params) {
+      const res = await client.get<PersonnelRecord[] | { items: PersonnelRecord[] }>(
+        '/api/rosters/personnel',
+        { query: params }
+      );
+      return unwrapList(res);
+    },
+
+    upsertPersonnel(record) {
+      return record.id
+        ? client.patch<PersonnelRecord>(`/api/rosters/personnel/${encodeURIComponent(record.id)}`, record)
+        : client.post<PersonnelRecord>('/api/rosters/personnel', record);
+    },
+
+    async fetchShiftDefinitions() {
+      const res = await client.get<ShiftDefinition[] | { items: ShiftDefinition[] }>('/api/rosters/shifts');
+      return unwrapList(res);
+    },
+
+    updateShiftDefinitions(shifts) {
+      return client.put<ShiftDefinition[]>('/api/rosters/shifts', { shifts });
+    },
+
+    updateRoleRequirements(config) {
+      return client.put<RoleRequirementsConfig>('/api/rosters/role-requirements', config);
+    },
+
+    fetchWeeklyRosters(params) {
+      return client.get<{ rosters: WeeklyRoster[]; assignments: RosterShiftAssignment[] }>(
+        '/api/rosters/weekly',
+        { query: params }
+      );
+    },
+
+    createWeeklyRoster(payload) {
+      return client.post<WeeklyRoster>('/api/rosters/weekly', payload, {
+        idempotencyKey: generateIdempotencyKey('rst'),
+      });
+    },
+
+    assignRosterShift(payload) {
+      return client.post<RosterShiftAssignment>(
+        `/api/rosters/weekly/${encodeURIComponent(payload.rosterId)}/assignments`,
+        payload,
+        { idempotencyKey: generateIdempotencyKey('ra') }
+      );
+    },
+
+    publishWeeklyRoster(rosterId, exceptionReason) {
+      return client.post<WeeklyRoster>(
+        `/api/rosters/weekly/${encodeURIComponent(rosterId)}/publish`,
+        { exceptionReason }
       );
     },
   };

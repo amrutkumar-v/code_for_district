@@ -1,10 +1,12 @@
-export type UserRole = 'officer' | 'supervisor' | 'admin';
+export type UserRole = 'officer' | 'station_roster_manager' | 'supervisor' | 'admin';
 
 export interface User {
   id: string;
   name: string;
   role: UserRole;
   checkPostId?: string;
+  /** Authorized police stations for `station_roster_manager` (Phase 18 RBAC). */
+  stationScope?: string[];
 }
 
 export type CheckPostStatus = 'active' | 'inactive';
@@ -55,6 +57,8 @@ export interface CheckPost {
   operationalStartDate?: string; // YYYY-MM-DD
   operationalEndDate?: string;   // YYYY-MM-DD
   requiredPersonnelStrength?: number;
+  // Phase 18 — Optional per-checkpost override of required roles per 8-hour shift
+  requiredRolesByShift?: Partial<Record<StaffRoleCode, number>>;
 }
 
 export type CheckPostDeploymentType = 'permanent' | 'temporary';
@@ -639,7 +643,11 @@ export type AuditEntityType =
   | 'officer_assignment'
   | 'reinforcement_request'
   | 'ocr_review'
-  | 'operational_insight';
+  | 'operational_insight'
+  | 'personnel'
+  | 'shift_definition'
+  | 'weekly_roster'
+  | 'roster_assignment';
 
 export interface AuditLogEntry {
   id: string;
@@ -769,7 +777,10 @@ export type CoordinationRealtimeEventType =
   | 'reinforcement.created'
   | 'reinforcement.updated'
   | 'ocr.reviewed'
-  | 'insight.reviewed';
+  | 'insight.reviewed'
+  | 'roster.published'
+  | 'roster.updated'
+  | 'shift.assigned';
 
 export interface AppLanguagePreference {
   language: 'en' | 'kn';
@@ -831,6 +842,9 @@ export interface ReinforcementRequest {
   requestedBy: string;
   requestedAt: string;
   additionalOfficersNeeded: number;
+  /** Phase 18 — Optional requested role & department for multi-department reinforcement. */
+  requiredRole?: StaffRoleCode;
+  requiredDepartment?: StaffDepartment;
   reason: string;
   urgency: ReinforcementUrgency;
   expectedDuration: string;
@@ -843,7 +857,11 @@ export interface ReinforcementRequest {
   approvedAt?: string;
   approvalNote?: string;
   assignedOfficerIds?: string[];
+  assignedPersonnelIds?: string[];
   temporaryAssignmentIds?: string[];
+  tempStartDate?: string;
+  tempEndDate?: string;
+  tempShiftId?: string;
   history: ReinforcementHistoryEntry[];
   updatedAt: string;
 }
@@ -1037,5 +1055,116 @@ export interface OperationalInsight {
   supportingData: Record<string, string | number>;
   periodSeries: InsightPeriodSeriesPoint[];
   suggestedReportLink: string;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 18 — Multi-Department Shift, Weekly Rotation & Personnel Management
+// ---------------------------------------------------------------------------
+export type StaffDepartment = 'police' | 'home_guard' | 'revenue' | 'excise';
+
+export type StaffRoleCode =
+  | 'asi'
+  | 'head_constable'
+  | 'constable'
+  | 'home_guard'
+  | 'revenue_rep'
+  | 'excise_rep';
+
+export const STAFF_ROLE_META: Record<
+  StaffRoleCode,
+  { label: string; shortLabel: string; department: StaffDepartment }
+> = {
+  asi: { label: 'Assistant Sub-Inspector (ASI)', shortLabel: 'ASI', department: 'police' },
+  head_constable: { label: 'Head Constable', shortLabel: 'HC', department: 'police' },
+  constable: { label: 'Constable', shortLabel: 'PC', department: 'police' },
+  home_guard: { label: 'Home Guard', shortLabel: 'HG', department: 'home_guard' },
+  revenue_rep: { label: 'Revenue Dept. Representative', shortLabel: 'Revenue', department: 'revenue' },
+  excise_rep: { label: 'Excise Dept. Representative', shortLabel: 'Excise', department: 'excise' },
+};
+
+export const ALL_STAFF_ROLES: StaffRoleCode[] = [
+  'asi',
+  'head_constable',
+  'constable',
+  'home_guard',
+  'revenue_rep',
+  'excise_rep',
+];
+
+export const ALL_DEPARTMENTS: StaffDepartment[] = [
+  'police',
+  'home_guard',
+  'revenue',
+  'excise',
+];
+
+export type PersonnelAvailability = 'available' | 'on_leave' | 'unavailable';
+
+export interface PersonnelRecord {
+  id: string;
+  name: string;
+  department: StaffDepartment;
+  designation: StaffRoleCode;
+  policeStation: string;
+  badgeRef?: string;
+  active: boolean;
+  availability: PersonnelAvailability;
+  /** Optional link to login account (`User.id`). Minimal fields only — no unnecessary PII. */
+  userId?: string;
+}
+
+export interface ShiftDefinition {
+  id: string;
+  code: 'morning' | 'afternoon' | 'night';
+  name: string;
+  /** 24-hour HH:MM local time */
+  startTime: string;
+  durationHours: number;
+}
+
+export type RosterStatus = 'draft' | 'published' | 'active' | 'completed' | 'archived';
+
+export interface WeeklyRoster {
+  id: string;
+  weekStartDate: string; // YYYY-MM-DD (inclusive)
+  weekEndDate: string;   // YYYY-MM-DD (inclusive; start + 6 days)
+  policeStation: string;
+  checkPostId: string;
+  status: RosterStatus;
+  createdBy: string;
+  createdAt: string;
+  publishedBy?: string;
+  publishedAt?: string;
+  archivedAt?: string;
+  exceptionReason?: string;
+  exceptionApprovedBy?: string;
+  notes?: string;
+}
+
+export type RosterAssignmentStatus =
+  | 'assigned'
+  | 'superseded'
+  | 'reinforcement_temporary';
+
+export interface RosterShiftAssignment {
+  id: string;
+  rosterId: string;
+  checkPostId: string;
+  policeStation: string;
+  date: string; // YYYY-MM-DD (shift start calendar date)
+  shiftId: string;
+  roleCode: StaffRoleCode;
+  personnelId: string;
+  status: RosterAssignmentStatus;
+  originatingRequestId?: string;
+  assignedBy: string;
+  assignedAt: string;
+  modificationReason?: string;
+  previousPersonnelId?: string;
+  supersededById?: string;
+}
+
+export interface RoleRequirementsConfig {
+  counts: Record<StaffRoleCode, number>;
 }
 

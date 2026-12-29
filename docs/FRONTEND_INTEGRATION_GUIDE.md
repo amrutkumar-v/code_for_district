@@ -124,3 +124,17 @@ All Phase 15 methods are already declared on `DataProvider` and wired in `backen
 | Configurable duplicate detection | `src/lib/duplicateDetection.ts`, `InspectPage.tsx` duplicate modal | `POST /api/inspections/:id/duplicate-acknowledgement` |
 | Explainable operational insights | `src/lib/anomalyAnalytics.ts`, `OperationalInsightsPanel.tsx` (`DashboardPage.tsx`), `AppLayout.tsx` notification bell, `DistrictAnalyticsPanel.tsx` | `GET /api/analytics/insights`, `POST /api/analytics/insights/:dedupKey/review` (`supervisor`/`admin` only) |
 | Filtered report deep links | `ReportsPage.tsx` reads `?from=&to=&checkPostId=&category=` | `GET /api/reports/consolidated` |
+
+---
+
+## 9. Phase 18 Integration Points — Multi-Department Shifts & Weekly Rosters *(Feature Freeze)*
+
+All Phase 18 contracts are wired in `src/lib/dataProvider.ts` and documented in [BACKEND_HANDOVER.md](BACKEND_HANDOVER.md) §13.
+
+| Feature | Frontend Module / Component | Backend Endpoint Contract |
+| --- | --- | --- |
+| Multi-department personnel (6 roles / 4 depts) | `RosterManagementPanel.tsx` (`CheckPostsPage.tsx?tab=rosters`) | `GET / POST /api/rosters/personnel`, `PATCH /api/rosters/personnel/:id` |
+| 24-hour shift & 6-role config | `RosterManagementPanel.tsx` (`Shifts & roles` modal), `src/lib/rosterEngine.ts` | `GET / PUT /api/rosters/shifts`, `PUT /api/rosters/role-requirements` |
+| Weekly roster calendar, validation & publish | `RosterManagementPanel.tsx`, `src/pages/ReportsPage.tsx` (`Rosters & Shifts` tab) | `GET / POST /api/rosters/weekly`, `POST .../assignments`, `POST .../publish` |
+| Personal officer shift card | `src/components/checkposts/OfficerMyDeploymentCard.tsx` (`/inspect`) | Scoped own-row view from `GET /api/rosters/weekly` |
+| Role/department reinforcement workflow | `src/components/coordination/ReinforcementRequestsView.tsx` | Extended `POST/PATCH /api/coordination/reinforcements` (`requiredRole`, `requiredDepartment`, `assignedPersonnelIds`, `tempShiftId`) |

@@ -21,6 +21,18 @@ import {
 } from './data/sampleRouteEstimates';
 import { DEFAULT_ANOMALY_CONFIG } from './lib/anomalyAnalytics';
 import { DEFAULT_DUPLICATE_WINDOW_MINUTES } from './lib/duplicateDetection';
+import {
+  DEFAULT_ROLE_REQUIREMENTS,
+  DEFAULT_SHIFT_DEFINITIONS,
+  validateRosterForPublication,
+  validateSingleShiftAssignment,
+} from './lib/rosterEngine';
+import {
+  SAMPLE_PERSONNEL_RECORDS,
+  SAMPLE_ROSTER_ASSIGNMENTS,
+  SAMPLE_ROSTER_MANAGER_USER,
+  SAMPLE_WEEKLY_ROSTERS,
+} from './data/sampleRosters';
 import { isMeaningfulDocumentCheck, summarizeDocumentChecksForAudit } from './lib/documentUtils';
 import {
   evaluateArrivalOutcome,
@@ -63,6 +75,13 @@ import {
   type CheckpostRouteEstimate,
   type InsightReviewRecord,
   type InsightReviewStatus,
+  type PersonnelRecord,
+  type RoleRequirementsConfig,
+  type RosterShiftAssignment,
+  type ShiftDefinition,
+  type StaffDepartment,
+  type StaffRoleCode,
+  type WeeklyRoster,
   type CoordinationMessage,
   type CoordMessagePriority,
   type CoordMessageType,
@@ -250,6 +269,12 @@ interface StoredSharedData extends SharedData {
   duplicateWindowMinutes: number;
   anomalyConfig: AnomalyRuleConfig;
   insightReviews: Record<string, InsightReviewRecord>;
+  // Phase 18
+  personnelRecords: PersonnelRecord[];
+  shiftDefinitions: ShiftDefinition[];
+  roleRequirements: RoleRequirementsConfig;
+  weeklyRosters: WeeklyRoster[];
+  rosterAssignments: RosterShiftAssignment[];
 }
 
 function mergeSeedJourneys(): {
@@ -276,7 +301,7 @@ function mergeSeedJourneys(): {
 function buildSeedData(): StoredSharedData {
   const merged = mergeSeedJourneys();
   return {
-    users: structuredClone(SAMPLE_USERS),
+    users: [...structuredClone(SAMPLE_USERS), structuredClone(SAMPLE_ROSTER_MANAGER_USER)],
     checkPosts: structuredClone(SAMPLE_CHECK_POSTS).map((cp) => ({
       ...CHECKPOST_LIFECYCLE_DEFAULTS[cp.id],
       ...cp,
@@ -300,6 +325,11 @@ function buildSeedData(): StoredSharedData {
     duplicateWindowMinutes: DEFAULT_DUPLICATE_WINDOW_MINUTES,
     anomalyConfig: { ...DEFAULT_ANOMALY_CONFIG },
     insightReviews: {},
+    personnelRecords: structuredClone(SAMPLE_PERSONNEL_RECORDS),
+    shiftDefinitions: structuredClone(DEFAULT_SHIFT_DEFINITIONS),
+    roleRequirements: structuredClone(DEFAULT_ROLE_REQUIREMENTS),
+    weeklyRosters: structuredClone(SAMPLE_WEEKLY_ROSTERS),
+    rosterAssignments: structuredClone(SAMPLE_ROSTER_ASSIGNMENTS),
   };
 }
 
@@ -368,10 +398,13 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
     };
     return enriched;
   });
-  const users =
+  const rawUsers =
     candidate.users !== undefined
       ? (candidate.users as User[])
       : reconcileLegacyUsers(checkPosts);
+  const users = rawUsers.some((u) => u.id === SAMPLE_ROSTER_MANAGER_USER.id)
+    ? rawUsers
+    : [...rawUsers, structuredClone(SAMPLE_ROSTER_MANAGER_USER)];
 
   const sampleRouteMap = new Map(
     SAMPLE_ROUTE_ESTIMATES.map((r) => [`${r.originCheckpostId}->${r.destinationCheckpostId}`, r])
@@ -486,6 +519,22 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
     candidate.insightReviews && typeof candidate.insightReviews === 'object'
       ? (candidate.insightReviews as Record<string, InsightReviewRecord>)
       : {};
+  const personnelRecords = Array.isArray(candidate.personnelRecords)
+    ? (candidate.personnelRecords as PersonnelRecord[])
+    : structuredClone(SAMPLE_PERSONNEL_RECORDS);
+  const shiftDefinitions = Array.isArray(candidate.shiftDefinitions) && candidate.shiftDefinitions.length > 0
+    ? (candidate.shiftDefinitions as ShiftDefinition[])
+    : structuredClone(DEFAULT_SHIFT_DEFINITIONS);
+  const roleRequirements: RoleRequirementsConfig =
+    candidate.roleRequirements && typeof candidate.roleRequirements === 'object'
+      ? (candidate.roleRequirements as RoleRequirementsConfig)
+      : structuredClone(DEFAULT_ROLE_REQUIREMENTS);
+  const weeklyRosters = Array.isArray(candidate.weeklyRosters)
+    ? (candidate.weeklyRosters as WeeklyRoster[])
+    : structuredClone(SAMPLE_WEEKLY_ROSTERS);
+  const rosterAssignments = Array.isArray(candidate.rosterAssignments)
+    ? (candidate.rosterAssignments as RosterShiftAssignment[])
+    : structuredClone(SAMPLE_ROSTER_ASSIGNMENTS);
 
   return {
     users,
@@ -511,6 +560,11 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
     duplicateWindowMinutes,
     anomalyConfig,
     insightReviews,
+    personnelRecords,
+    shiftDefinitions,
+    roleRequirements,
+    weeklyRosters,
+    rosterAssignments,
   };
 }
 
@@ -565,6 +619,11 @@ function buildEmptyBackendData(): StoredSharedData {
     duplicateWindowMinutes: DEFAULT_DUPLICATE_WINDOW_MINUTES,
     anomalyConfig: { ...DEFAULT_ANOMALY_CONFIG },
     insightReviews: {},
+    personnelRecords: [],
+    shiftDefinitions: structuredClone(DEFAULT_SHIFT_DEFINITIONS),
+    roleRequirements: structuredClone(DEFAULT_ROLE_REQUIREMENTS),
+    weeklyRosters: [],
+    rosterAssignments: [],
   };
 }
 
@@ -901,6 +960,12 @@ export interface AppStoreState {
   duplicateWindowMinutes: number;
   anomalyConfig: AnomalyRuleConfig;
   insightReviews: Record<string, InsightReviewRecord>;
+  // Phase 18
+  personnelRecords: PersonnelRecord[];
+  shiftDefinitions: ShiftDefinition[];
+  roleRequirements: RoleRequirementsConfig;
+  weeklyRosters: WeeklyRoster[];
+  rosterAssignments: RosterShiftAssignment[];
 
   // Integration & Auth lifecycle actions
   setSessionStatus: (status: SessionStatus) => void;
@@ -1065,6 +1130,8 @@ export interface AppStoreState {
   submitReinforcementRequest: (input: {
     checkPostId: string;
     additionalOfficersNeeded: number;
+    requiredRole?: StaffRoleCode;
+    requiredDepartment?: StaffDepartment;
     reason: string;
     urgency: ReinforcementUrgency;
     expectedDuration: string;
@@ -1075,11 +1142,42 @@ export interface AppStoreState {
     nextStatus: ReinforcementRequestStatus;
     note: string;
     assignedOfficerIds?: string[];
+    assignedPersonnelIds?: string[];
     tempStartDate?: string;
     tempEndDate?: string;
+    tempShiftId?: string;
     allowEarlyReassignment?: boolean;
     earlyReassignmentReason?: string;
   }) => ReinforcementRequest | null;
+
+  // Phase 18 — Multi-Department Shift, Weekly Rotation & Personnel Management
+  upsertPersonnelRecord: (input: Omit<PersonnelRecord, 'id'> & { id?: string }) => PersonnelRecord;
+  updateShiftDefinitions: (shifts: ShiftDefinition[]) => void;
+  updateRoleRequirements: (counts: Record<StaffRoleCode, number>) => void;
+  createWeeklyRoster: (input: {
+    checkPostId: string;
+    weekStartDate: string;
+    notes?: string;
+  }) => WeeklyRoster;
+  assignRosterShift: (input: {
+    rosterId: string;
+    date: string;
+    shiftId: string;
+    roleCode: StaffRoleCode;
+    personnelId: string;
+    modificationReason?: string;
+    replaceAssignmentId?: string;
+  }) => RosterShiftAssignment;
+  removeRosterShiftAssignment: (input: {
+    assignmentId: string;
+    reason: string;
+  }) => void;
+  publishWeeklyRoster: (input: {
+    rosterId: string;
+    exceptionReason?: string;
+  }) => WeeklyRoster;
+  prepareNextRotationRoster: (sourceRosterId: string) => WeeklyRoster;
+  archiveWeeklyRoster: (rosterId: string, reason?: string) => WeeklyRoster | null;
 
   // Phase 16 & 17 — Duplicate window, anomaly thresholds & insight review
   setDuplicateWindowMinutes: (minutes: number) => void;
@@ -1957,6 +2055,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     duplicateWindowMinutes: initialShared.duplicateWindowMinutes,
     anomalyConfig: initialShared.anomalyConfig,
     insightReviews: initialShared.insightReviews,
+    personnelRecords: initialShared.personnelRecords,
+    shiftDefinitions: initialShared.shiftDefinitions,
+    roleRequirements: initialShared.roleRequirements,
+    weeklyRosters: initialShared.weeklyRosters,
+    rosterAssignments: initialShared.rosterAssignments,
 
     setSessionStatus: (sessionStatus) => set({ sessionStatus }),
     setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
@@ -1998,6 +2101,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         officerAssignments: snapshot.officerAssignments ?? [],
         reinforcementRequests: snapshot.reinforcementRequests ?? [],
         insightReviews: snapshot.insightReviews ?? {},
+        personnelRecords: snapshot.personnelRecords ?? [],
+        shiftDefinitions: snapshot.shiftDefinitions ?? DEFAULT_SHIFT_DEFINITIONS,
+        roleRequirements: snapshot.roleRequirements ?? DEFAULT_ROLE_REQUIREMENTS,
+        weeklyRosters: snapshot.weeklyRosters ?? [],
+        rosterAssignments: snapshot.rosterAssignments ?? [],
         lastSyncError: null,
       });
     },
@@ -3874,6 +3982,8 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         requestedBy: actor.id,
         requestedAt: now,
         additionalOfficersNeeded: count,
+        requiredRole: input.requiredRole,
+        requiredDepartment: input.requiredDepartment,
         reason: cleanReason,
         urgency: input.urgency,
         expectedDuration: cleanDuration,
@@ -3936,6 +4046,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       const todayIso = getLocalTodayIso();
 
       let nextAssignments = [...latest.officerAssignments];
+      let nextRosterAssignments = [...latest.rosterAssignments];
       const tempIds: string[] = [...(existing.temporaryAssignmentIds ?? [])];
       const assignedIds: string[] = Array.from(
         new Set([
@@ -3943,6 +4054,62 @@ export const useAppStore = create<AppStoreState>((set, get) => {
           ...(input.assignedOfficerIds ?? []),
         ])
       );
+      const assignedPerIds: string[] = Array.from(
+        new Set([
+          ...(existing.assignedPersonnelIds ?? []),
+          ...(input.assignedPersonnelIds ?? []),
+        ])
+      );
+
+      // Atomic creation of temporary reinforcement assignments when approving/fulfilling
+      if (
+        (input.nextStatus === 'approved' || input.nextStatus === 'fulfilled') &&
+        input.assignedPersonnelIds &&
+        input.assignedPersonnelIds.length > 0
+      ) {
+        const startDate = input.tempStartDate?.trim() || todayIso;
+        const shiftId = input.tempShiftId?.trim() || latest.shiftDefinitions[0]?.id || 'shift-a';
+        const post = latest.checkPosts.find((cp) => cp.id === existing.checkPostId);
+        for (const personnelId of input.assignedPersonnelIds) {
+          const issues = validateSingleShiftAssignment({
+            candidate: {
+              checkPostId: existing.checkPostId,
+              policeStation: post?.policeStation ?? '',
+              date: startDate,
+              shiftId,
+              roleCode: existing.requiredRole ?? 'constable',
+              personnelId,
+            },
+            personnel: latest.personnelRecords,
+            checkPosts: latest.checkPosts,
+            shifts: latest.shiftDefinitions,
+            existingAssignments: nextRosterAssignments,
+          });
+          if (issues.length > 0) {
+            throw new Error(issues[0].message);
+          }
+          const raId = createId('ra');
+          tempIds.push(raId);
+          nextRosterAssignments = [
+            {
+              id: raId,
+              rosterId: `reinforce-${existing.id}`,
+              checkPostId: existing.checkPostId,
+              policeStation: post?.policeStation ?? '',
+              date: startDate,
+              shiftId,
+              roleCode: existing.requiredRole ?? 'constable',
+              personnelId,
+              status: 'reinforcement_temporary',
+              originatingRequestId: existing.id,
+              assignedBy: actor.id,
+              assignedAt: now,
+              modificationReason: `Temporary reinforcement for ${existing.id} (weekly roster preserved). ${cleanNote}`,
+            },
+            ...nextRosterAssignments,
+          ];
+        }
+      }
 
       // Atomic creation of temporary reinforcement assignments when approving/fulfilling
       if (
@@ -4010,7 +4177,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         approvedAt: needsAdmin ? now : existing.approvedAt,
         approvalNote: needsAdmin ? cleanNote : existing.approvalNote,
         assignedOfficerIds: assignedIds.length > 0 ? assignedIds : undefined,
+        assignedPersonnelIds: assignedPerIds.length > 0 ? assignedPerIds : undefined,
         temporaryAssignmentIds: tempIds.length > 0 ? tempIds : undefined,
+        tempStartDate: input.tempStartDate ?? existing.tempStartDate,
+        tempEndDate: input.tempEndDate ?? existing.tempEndDate,
+        tempShiftId: input.tempShiftId ?? existing.tempShiftId,
         history: [
           ...existing.history,
           {
@@ -4049,6 +4220,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       commitSharedData({
         ...latest,
         officerAssignments: nextAssignments,
+        rosterAssignments: nextRosterAssignments,
         reinforcementRequests: nextRequests,
         auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
       });
@@ -4152,6 +4324,415 @@ export const useAppStore = create<AppStoreState>((set, get) => {
           ...latest.insightReviews,
           [input.dedupKey]: updated,
         },
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return updated;
+    },
+
+    // Phase 18 — Multi-Department Shift, Weekly Rotation & Personnel Management
+    upsertPersonnelRecord: (input) => {
+      const actor = get().currentUser;
+      if (actor?.role !== 'admin') {
+        throw new Error('Unauthorized: Only administrators can manage personnel records.');
+      }
+      const latest = readSharedData();
+      const now = new Date().toISOString();
+      const isEdit = Boolean(input.id);
+      const record: PersonnelRecord = {
+        ...input,
+        id: input.id ?? createId('per'),
+        name: input.name.trim(),
+        policeStation: input.policeStation.trim(),
+        badgeRef: input.badgeRef?.trim() || undefined,
+      };
+      if (!record.name || !record.policeStation) {
+        throw new Error('Personnel name and assigned police station are required.');
+      }
+      const existing = isEdit ? latest.personnelRecords.find((p) => p.id === record.id) : undefined;
+      const nextPersonnel = existing
+        ? latest.personnelRecords.map((p) => (p.id === record.id ? record : p))
+        : [record, ...latest.personnelRecords];
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'personnel',
+        entityId: record.id,
+        action: existing ? 'personnel.updated' : 'personnel.created',
+        summary: `${existing ? 'Updated' : 'Added'} ${record.name} (${record.department} / ${record.designation}, ${record.policeStation}, ${record.active ? record.availability : 'inactive'}).`,
+        previousValue: existing ? `${existing.designation}:${existing.policeStation}:${existing.availability}` : undefined,
+        newValue: `${record.designation}:${record.policeStation}:${record.availability}`,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        personnelRecords: nextPersonnel,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return record;
+    },
+
+    updateShiftDefinitions: (shifts) => {
+      const actor = get().currentUser;
+      if (actor?.role !== 'admin') {
+        throw new Error('Unauthorized: Only administrators can configure shift definitions.');
+      }
+      if (!shifts || shifts.length !== 3) {
+        throw new Error('Exactly three daily shifts covering 24 hours are required.');
+      }
+      const totalHours = shifts.reduce((s, sh) => s + (Number(sh.durationHours) || 0), 0);
+      if (Math.abs(totalHours - 24) > 0.01) {
+        throw new Error(`Daily shift durations must total 24 hours (got ${totalHours}h).`);
+      }
+      const latest = readSharedData();
+      const now = new Date().toISOString();
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'shift_definition',
+        entityId: 'daily-shifts',
+        action: 'shifts.updated',
+        summary: `Updated shift schedule: ${shifts.map((s) => `${s.name} ${s.startTime} (${s.durationHours}h)`).join(', ')}.`,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        shiftDefinitions: shifts,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+    },
+
+    updateRoleRequirements: (counts) => {
+      const actor = get().currentUser;
+      if (actor?.role !== 'admin') {
+        throw new Error('Unauthorized: Only administrators can configure required staffing positions.');
+      }
+      const latest = readSharedData();
+      const now = new Date().toISOString();
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'shift_definition',
+        entityId: 'role-requirements',
+        action: 'roles.requirements_updated',
+        summary: `Updated default roles per shift: ${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(', ')}.`,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        roleRequirements: { counts },
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+    },
+
+    createWeeklyRoster: ({ checkPostId, weekStartDate, notes }) => {
+      const actor = get().currentUser;
+      if (!actor || (actor.role !== 'admin' && actor.role !== 'station_roster_manager')) {
+        throw new Error('Unauthorized: Only administrators or authorized station roster managers can create rosters.');
+      }
+      const latest = readSharedData();
+      const post = latest.checkPosts.find((cp) => cp.id === checkPostId);
+      if (!post) throw new Error('Checkpost not found.');
+      if (
+        actor.role === 'station_roster_manager' &&
+        (!actor.stationScope || !actor.stationScope.includes(post.policeStation))
+      ) {
+        throw new Error(`Unauthorized: Station "${post.policeStation}" is outside your authorized scope.`);
+      }
+      const roster: WeeklyRoster = {
+        id: createId('rst'),
+        weekStartDate,
+        weekEndDate: computeWeeklyEndDate(weekStartDate),
+        policeStation: post.policeStation,
+        checkPostId,
+        status: 'draft',
+        createdBy: actor.id,
+        createdAt: new Date().toISOString(),
+        notes: notes?.trim() || undefined,
+      };
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: roster.createdAt,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'weekly_roster',
+        entityId: roster.id,
+        checkPostId,
+        action: 'roster.created',
+        summary: `Created draft weekly roster ${roster.id} for ${post.name} (${roster.weekStartDate}..${roster.weekEndDate}).`,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        weeklyRosters: [roster, ...latest.weeklyRosters],
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return roster;
+    },
+
+    assignRosterShift: (input) => {
+      const actor = get().currentUser;
+      if (!actor || (actor.role !== 'admin' && actor.role !== 'station_roster_manager')) {
+        throw new Error('Unauthorized: Only administrators or station roster managers can modify roster assignments.');
+      }
+      const latest = readSharedData();
+      const roster = latest.weeklyRosters.find((r) => r.id === input.rosterId);
+      if (!roster) throw new Error('Roster not found.');
+      const stationScope = actor.role === 'station_roster_manager' ? actor.stationScope ?? [] : null;
+      if (stationScope && !stationScope.includes(roster.policeStation)) {
+        throw new Error(`Unauthorized: Station "${roster.policeStation}" is outside your authorized scope.`);
+      }
+      if (roster.status === 'archived' || roster.status === 'completed') {
+        throw new Error('Historical completed/archived rosters are immutable.');
+      }
+      if ((roster.status === 'published' || roster.status === 'active') && !input.modificationReason?.trim()) {
+        throw new Error('A mandatory modification reason is required to change a published/active roster.');
+      }
+
+      const issues = validateSingleShiftAssignment({
+        candidate: {
+          checkPostId: roster.checkPostId,
+          policeStation: roster.policeStation,
+          date: input.date,
+          shiftId: input.shiftId,
+          roleCode: input.roleCode,
+          personnelId: input.personnelId,
+        },
+        personnel: latest.personnelRecords,
+        checkPosts: latest.checkPosts,
+        shifts: latest.shiftDefinitions,
+        existingAssignments: latest.rosterAssignments,
+        excludeAssignmentId: input.replaceAssignmentId,
+        authorizedStations: stationScope,
+      });
+      if (issues.length > 0) {
+        throw new Error(issues.map((i) => i.message).join(' '));
+      }
+
+      const now = new Date().toISOString();
+      const newId = createId('ra');
+      const replaced = input.replaceAssignmentId
+        ? latest.rosterAssignments.find((a) => a.id === input.replaceAssignmentId)
+        : undefined;
+      const record: RosterShiftAssignment = {
+        id: newId,
+        rosterId: roster.id,
+        checkPostId: roster.checkPostId,
+        policeStation: roster.policeStation,
+        date: input.date,
+        shiftId: input.shiftId,
+        roleCode: input.roleCode,
+        personnelId: input.personnelId,
+        status: 'assigned',
+        assignedBy: actor.id,
+        assignedAt: now,
+        modificationReason: input.modificationReason?.trim() || undefined,
+        previousPersonnelId: replaced?.personnelId,
+      };
+      const nextAssignments = [
+        record,
+        ...latest.rosterAssignments.map((a) =>
+          replaced && a.id === replaced.id
+            ? { ...a, status: 'superseded' as const, supersededById: newId, modificationReason: input.modificationReason?.trim() || a.modificationReason }
+            : a
+        ),
+      ];
+      const personName = latest.personnelRecords.find((p) => p.id === input.personnelId)?.name ?? input.personnelId;
+      const prevName = replaced
+        ? latest.personnelRecords.find((p) => p.id === replaced.personnelId)?.name ?? replaced.personnelId
+        : undefined;
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'roster_assignment',
+        entityId: newId,
+        checkPostId: roster.checkPostId,
+        action: replaced ? 'roster_assignment.replaced' : 'roster_assignment.assigned',
+        summary: `${replaced ? 'Reassigned' : 'Assigned'} ${input.roleCode} on ${input.date} (${input.shiftId}) → ${personName}.`,
+        previousValue: prevName,
+        newValue: personName,
+        reason: input.modificationReason?.trim(),
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        rosterAssignments: nextAssignments,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return record;
+    },
+
+    removeRosterShiftAssignment: ({ assignmentId, reason }) => {
+      const actor = get().currentUser;
+      if (!actor || (actor.role !== 'admin' && actor.role !== 'station_roster_manager')) {
+        throw new Error('Unauthorized.');
+      }
+      if (!reason.trim()) throw new Error('A mandatory reason is required to unassign a shift entry.');
+      const latest = readSharedData();
+      const target = latest.rosterAssignments.find((a) => a.id === assignmentId);
+      if (!target) return;
+      const roster = latest.weeklyRosters.find((r) => r.id === target.rosterId);
+      if (roster && (roster.status === 'archived' || roster.status === 'completed')) {
+        throw new Error('Historical rosters are immutable.');
+      }
+      if (
+        actor.role === 'station_roster_manager' &&
+        (!actor.stationScope || !actor.stationScope.includes(target.policeStation))
+      ) {
+        throw new Error('Outside authorized station scope.');
+      }
+      const now = new Date().toISOString();
+      const nextAssignments = latest.rosterAssignments.map((a) =>
+        a.id === assignmentId
+          ? { ...a, status: 'superseded' as const, modificationReason: reason.trim() }
+          : a
+      );
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'roster_assignment',
+        entityId: assignmentId,
+        checkPostId: target.checkPostId,
+        action: 'roster_assignment.superseded',
+        summary: `Superseded ${target.roleCode} assignment (${target.date} ${target.shiftId}) preserving history.`,
+        previousValue: target.personnelId,
+        reason: reason.trim(),
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        rosterAssignments: nextAssignments,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+    },
+
+    publishWeeklyRoster: ({ rosterId, exceptionReason }) => {
+      const actor = get().currentUser;
+      if (!actor || (actor.role !== 'admin' && actor.role !== 'station_roster_manager')) {
+        throw new Error('Unauthorized: Only administrators or authorized station roster managers can publish rosters.');
+      }
+      const latest = readSharedData();
+      const idx = latest.weeklyRosters.findIndex((r) => r.id === rosterId);
+      if (idx === -1) throw new Error('Roster not found.');
+      const roster = latest.weeklyRosters[idx];
+      const stationScope = actor.role === 'station_roster_manager' ? actor.stationScope ?? [] : null;
+      if (stationScope && !stationScope.includes(roster.policeStation)) {
+        throw new Error('Outside authorized station scope.');
+      }
+      const report = validateRosterForPublication({
+        roster,
+        allAssignments: latest.rosterAssignments,
+        personnel: latest.personnelRecords,
+        checkPosts: latest.checkPosts,
+        shifts: latest.shiftDefinitions,
+        districtDefaults: latest.roleRequirements,
+        authorizedStations: stationScope,
+      });
+      if (report.conflicts.length > 0) {
+        throw new Error(
+          `Cannot publish: ${report.conflicts.length} conflict(s) must be corrected first (${report.conflicts[0].message}).`
+        );
+      }
+      if (report.warnings.length > 0 && !exceptionReason?.trim()) {
+        throw new Error(
+          `Roster has ${report.unfilledSlotCount} unfilled slot(s) / department gap(s). Fill required roles or record an approved exception reason to publish.`
+        );
+      }
+      const now = new Date().toISOString();
+      const todayIso = getLocalTodayIso();
+      const nextStatus: WeeklyRoster['status'] =
+        roster.weekStartDate <= todayIso && roster.weekEndDate >= todayIso
+          ? 'active'
+          : 'published';
+      const updated: WeeklyRoster = {
+        ...roster,
+        status: nextStatus,
+        publishedBy: actor.id,
+        publishedAt: now,
+        exceptionReason: exceptionReason?.trim() || undefined,
+        exceptionApprovedBy: exceptionReason?.trim() ? actor.id : undefined,
+      };
+      const nextRosters = [...latest.weeklyRosters];
+      nextRosters[idx] = updated;
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'weekly_roster',
+        entityId: roster.id,
+        checkPostId: roster.checkPostId,
+        action: 'roster.published',
+        summary: `Published weekly roster ${roster.id} (${roster.weekStartDate}..${roster.weekEndDate}) as ${nextStatus}${exceptionReason?.trim() ? ' with approved exception' : ''}.`,
+        previousValue: roster.status,
+        newValue: nextStatus,
+        reason: exceptionReason?.trim(),
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        weeklyRosters: nextRosters,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return updated;
+    },
+
+    prepareNextRotationRoster: (sourceRosterId) => {
+      const actor = get().currentUser;
+      if (!actor || (actor.role !== 'admin' && actor.role !== 'station_roster_manager')) {
+        throw new Error('Unauthorized.');
+      }
+      const latest = readSharedData();
+      const source = latest.weeklyRosters.find((r) => r.id === sourceRosterId);
+      if (!source) throw new Error('Source roster not found.');
+      const nextStart = computeWeeklyEndDate(source.weekEndDate, 2); // weekEnd + 1 day
+      return get().createWeeklyRoster({
+        checkPostId: source.checkPostId,
+        weekStartDate: nextStart,
+        notes: `Next rotation draft prepared from ${source.id} (${source.weekStartDate}..${source.weekEndDate}); original history preserved.`,
+      });
+    },
+
+    archiveWeeklyRoster: (rosterId, reason) => {
+      const actor = get().currentUser;
+      if (actor?.role !== 'admin') {
+        throw new Error('Unauthorized: Only administrators can archive rosters.');
+      }
+      const latest = readSharedData();
+      const idx = latest.weeklyRosters.findIndex((r) => r.id === rosterId);
+      if (idx === -1) return null;
+      const roster = latest.weeklyRosters[idx];
+      const now = new Date().toISOString();
+      const updated: WeeklyRoster = { ...roster, status: 'archived', archivedAt: now };
+      const nextRosters = [...latest.weeklyRosters];
+      nextRosters[idx] = updated;
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'weekly_roster',
+        entityId: roster.id,
+        checkPostId: roster.checkPostId,
+        action: 'roster.archived',
+        summary: `Archived roster ${roster.id} (${roster.weekStartDate}..${roster.weekEndDate}); history preserved.`,
+        previousValue: roster.status,
+        newValue: 'archived',
+        reason: reason?.trim(),
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        weeklyRosters: nextRosters,
         auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
       });
       return updated;

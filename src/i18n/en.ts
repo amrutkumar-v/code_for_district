@@ -43,9 +43,11 @@ export const EN_MESSAGES = {
 
   // Roles
   'role.officer': 'Check Post Officer',
+  'role.station_roster_manager': 'Station Roster Manager',
   'role.supervisor': 'Senior Officer',
   'role.admin': 'Administrator',
   'role.short.officer': 'Officer',
+  'role.short.station_roster_manager': 'Roster Mgr',
   'role.short.supervisor': 'Supervisor',
   'role.short.admin': 'Admin',
 
@@ -145,6 +147,7 @@ export const EN_MESSAGES = {
   'login.demoTitle': 'Sign in',
   'login.demoSubtitle': 'Pick a role to open its workspace.',
   'login.roleDesc.officer': 'Record vehicle inspections and report suspected violations',
+  'login.roleDesc.station_roster_manager': 'Manage weekly shifts and rosters for authorized police stations',
   'login.roleDesc.supervisor': 'Monitor check posts, incidents, map view, and reports',
   'login.roleDesc.admin': 'Manage user roles, check posts, and system settings',
   'login.specificAccount': 'Or choose a specific account',
@@ -655,6 +658,24 @@ export const EN_MESSAGES = {
   'insights.cat.dataReview': 'Data requires review',
   'insights.emptyTitle': 'No operational observations triggered for this window',
   'insights.emptySub': 'Normal comparable activity or insufficient historical baseline (alerts are suppressed below minimum sample thresholds).',
+
+  // Phase 18 — Multi-Department Shift, Weekly Rotation & Personnel Management
+  'roster.tabLabel': 'Rosters & Shifts',
+  'roster.title': 'Multi-Department Weekly Rosters & 8-Hour Shifts',
+  'roster.subtitle': 'Three daily shifts covering 24 hours with 6 configurable positions (ASI, Head Constable, Constable, Home Guard, Revenue, Excise).',
+  'roster.currentShift': 'Current shift',
+  'roster.upcomingShift': 'Upcoming shift',
+  'roster.personnelBtn': 'Personnel',
+  'roster.configBtn': 'Shifts & roles',
+  'roster.newDraftBtn': 'New draft roster',
+  'roster.publishBtn': 'Publish roster',
+  'roster.prepareNextBtn': 'Prepare next rotation',
+  'roster.status.draft': 'Draft',
+  'roster.status.published': 'Published',
+  'roster.status.active': 'Active',
+  'roster.status.completed': 'Completed',
+  'roster.status.archived': 'Archived',
+  'reports.tab.rosters': 'Rosters & Shifts',
 } as const;
 
 export type TranslationKey = keyof typeof EN_MESSAGES;

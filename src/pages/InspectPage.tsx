@@ -26,6 +26,7 @@ import {
   type InspectJourneyMode,
   type TravelTimePreview,
 } from '../components/journey/JourneyLookupPanel';
+import { OfficerMyDeploymentCard } from '../components/checkposts/OfficerMyDeploymentCard';
 import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
 import { PlateOcrPanel } from '../components/field/PlateOcrPanel';
 import {
@@ -2022,6 +2023,7 @@ export function InspectPage() {
 
   return (
     <div className="space-y-6">
+    <OfficerMyDeploymentCard />
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       <PageHeader
         title={t('inspect.title')}
