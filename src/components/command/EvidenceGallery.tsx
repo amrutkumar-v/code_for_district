@@ -223,7 +223,7 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
               {missingCount} evidence file{missingCount === 1 ? ' is' : 's are'} unavailable on this device
             </p>
             <p className="mt-0.5 text-amber-900">
-              In this frontend prototype, uploaded files are stored in the uploader&apos;s browser IndexedDB. Only file IDs sync across tabs; backend object storage is required for cross-device evidence access.
+              Uploaded files are stored in the uploader&apos;s browser IndexedDB. Only file IDs sync across tabs; backend object storage is required for cross-device evidence access.
             </p>
           </div>
         </div>

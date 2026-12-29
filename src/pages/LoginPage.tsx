@@ -163,7 +163,7 @@ export function LoginPage() {
     try {
       resetDemoData();
       setError('');
-      setResetMessage('Sample check posts, inspections, and incidents were restored.');
+      setResetMessage('Fictional demo records were restored.');
       window.setTimeout(() => setResetMessage(''), 4000);
     } catch (err) {
       setError(
@@ -191,7 +191,7 @@ export function LoginPage() {
                 Election Check Post Management System
               </h1>
               <p className="text-sm text-slate-600">
-                Shivamogga District Police — Prototype Console
+                Shivamogga District Police — Command Console
               </p>
             </div>
           </div>
@@ -308,7 +308,7 @@ export function LoginPage() {
           ) : (
           <Card
             title="Demo login"
-            subtitle="Pick a role and account to enter the prototype without a password."
+            subtitle="Choose a role and account to sign in without a password."
             action={<Badge variant="navy" dot={false}>No password</Badge>}
             className="lg:col-span-5"
           >
@@ -597,7 +597,7 @@ export function LoginPage() {
                 ? 'Centralized backend mode enabled — no fictional fallback records loaded.'
                 : (
                   <>
-                    Hackathon prototype using fictional names, vehicles, and records.
+                    DEMO mode: all names, vehicles, and records are fictional.
                     All document checks are <strong>Simulated</strong>.
                   </>
                 )}

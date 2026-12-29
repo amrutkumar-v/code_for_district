@@ -1032,8 +1032,7 @@ export function DashboardPage() {
             emptyMessage="No check posts registered."
           />
           <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
-            Document verification badges are <strong>Simulated</strong> for this
-            prototype. Flagged items remain <strong>Suspected violations</strong>{' '}
+            Document verification badges are <strong>Simulated</strong> in DEMO mode. Flagged items remain <strong>Suspected violations</strong>{' '}
             until confirmed by an authorized officer.
           </div>
         </Card>

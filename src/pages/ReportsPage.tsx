@@ -42,6 +42,7 @@ import {
   type DateRangePreset,
 } from '../components/command/commandUtils';
 import { normalizeVehicleNo, useAppStore } from '../store';
+import { isBackendMode } from '../config/env';
 import {
   INSPECTION_ISSUE_TYPES,
   type CheckPost,
@@ -935,7 +936,7 @@ export function ReportsPage() {
           Election Check Post Management System — Shivamogga District Police
         </h1>
         <p className="text-xs text-slate-600 mt-0.5">
-          Command Centre Report ({tabs.find((t) => t.id === activeTab)?.label}) • Simulated Prototype Data • Printed{' '}
+          Command Centre Report ({tabs.find((t) => t.id === activeTab)?.label}) • {isBackendMode() ? 'Backend data' : 'Fictional demo data'} • Printed{' '}
           {formatDateTime(new Date().toISOString())}
         </p>
         <p className="text-xs text-slate-600 mt-0.5">
@@ -1405,7 +1406,7 @@ export function ReportsPage() {
       )}
 
       <p className="text-xs text-slate-500">
-        All records are simulated prototype data. Document issues and suspected violations remain distinct from confirmed legal violations unless confirmed by an authorized officer.
+        In DEMO mode, all records are fictional. Document issues and suspected violations remain distinct from confirmed legal violations unless confirmed by an authorized officer.
       </p>
     </div>
   );

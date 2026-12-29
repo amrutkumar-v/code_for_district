@@ -132,7 +132,7 @@ export function MediaEvidenceList({
               type="button"
               onClick={() =>
                 setPreview({
-                  title: `Sample Attachment ${idx + 1} (Simulated)`,
+                  title: `Attachment ${idx + 1} (Simulated)`,
                   url,
                 })
               }
@@ -140,7 +140,7 @@ export function MediaEvidenceList({
             >
               <img
                 src={url}
-                alt={`Sample attachment ${idx + 1}`}
+                alt={`Attachment ${idx + 1}`}
                 className={compact ? 'h-16 w-28 object-cover' : 'aspect-video w-full object-cover'}
               />
               {!compact && (
