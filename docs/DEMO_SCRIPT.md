@@ -47,3 +47,21 @@
 - Start `npx vite preview --port 4173 --strictPort` locally before entering the judging room (no external runtime dependency needed).
 - On `/map`, click **Switch to Offline Vector** if venue Wi-Fi drops.
 - Skip external OCR CDN fetches during offline demos — use manual registration entry.
+
+---
+
+## Final PS-04 Features Walkthrough (90 Seconds)
+
+1. **Kannada / English toggle (`EN | ಕನ್ನಡ`):** Click **ಕನ್ನಡ** in the top header or `/login`. Point out crisp self-hosted **Noto Sans Kannada** typography across navigation, KPIs, alerts, and reports while officer-entered remarks, plates (`KA-14-MC-4821`), and identifiers stay verbatim. Switch back to `EN` (or stay in Kannada) and note preference persists across reload.
+2. **Evidence SHA-256 & Inspection Corrections (`/inspect` → `/incidents/inc-02`):**
+   - Attach a photo or PDF on `/inspect` → note local SHA-256 digest and duplicate-attachment detection if re-uploaded.
+   - Open `/incidents/inc-02` as Supervisor **Anand Rao** → inspect **Inspection Correction History** (`cor-01`: original `"18 unmarked boxes resembling liquor cartons..."` preserved beside proposed clarification) and approve/reject with note. Point out legal disclaimer: hashing alone does not prove authenticity or legal admissibility.
+3. **Digital Seizure & Custody (`/incidents/inc-01`, `/incidents/inc-04`):**
+   - Compare `inc-01` (`sz-01`: **Reported / Pending human authorization** — suspected cash is NOT automatically seized) vs `inc-04` (`sz-03`: **Seized / Authorized by Meenakshi Iyer**). Mention configurable prototype disclaimer requiring police approval.
+4. **Operational Coordination & Notification Bell (`/dashboard`, header bell, `/inspect`):**
+   - Open the header **Notifications** bell showing pending coordination messages + unacknowledged incidents + open journey alerts.
+   - In Dashboard **Operational Coordination & Communications**, acknowledge urgent `msg-01` (excise liaison request) and note browser-local DEMO sync vs separate-device backend requirement.
+5. **Daily Consolidated Reports (`/reports`):**
+   - Show the **Daily Consolidated** tab, **Police Station-wise**, **Seizures & Custody**, and **Supervisory & Journeys** tabs. Highlight reported cash vs authorized seized value vs confirmed violations separation, unique incident deduplication note, **Single Day** picker, **Consolidated CSV**, and **Print / Save PDF** with zero text truncation.
+6. **Module 3 Scope Clarification (`/inspect` Section 4):**
+   - Point out the honest scope note explaining routine RC/DL/insurance/permit checks remain omitted per officer feedback, while driver/passenger details, PDF evidence, and the optional **transport documentation observation** note remain available pending organizer clarification.

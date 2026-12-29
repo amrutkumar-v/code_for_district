@@ -39,6 +39,7 @@ import {
 } from '../components/ui';
 import { MarkerDeclutter } from '../components/gis/MarkerDeclutter';
 import { PageHeader } from '../components/ui/PageHeader';
+import { useI18n } from '../i18n';
 import {
   CATEGORY_LABELS,
   INCIDENT_STATUS_META,
@@ -338,6 +339,7 @@ function AdminRepositionClickHandler({
 }
 
 export function MapPage() {
+  const { t } = useI18n();
   const currentUser = useAppStore((s) => s.currentUser);
   const checkPosts = useAppStore((s) => s.checkPosts);
   const inspections = useAppStore((s) => s.inspections);
@@ -844,8 +846,8 @@ export function MapPage() {
     <div className="space-y-3">
       <PageHeader
         className="!mb-1"
-        title="District map"
-        subtitle="Check posts, open incidents and recorded journeys across Shivamogga district."
+        title={t('map.title')}
+        subtitle={t('map.subtitle')}
         badge={
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="amber">Demo checkposts • Real geography</Badge>
@@ -862,7 +864,7 @@ export function MapPage() {
               leftIcon={<MapIcon className="h-3.5 w-3.5" />}
               onClick={() => setBasemapMode((m) => (m === 'osm' ? 'vector' : 'osm'))}
             >
-              {basemapMode === 'osm' ? 'Switch to Offline Vector' : 'Use OSM Tiles'}
+              {basemapMode === 'osm' ? t('map.offlineVector') : t('map.onlineOsm')}
             </Button>
             <Button
               variant="secondary"

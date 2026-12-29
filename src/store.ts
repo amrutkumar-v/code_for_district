@@ -34,14 +34,29 @@ import {
   isEstimateStale,
 } from './lib/travelTimeEngine';
 import {
+  SAMPLE_AUDIT_LOGS,
+  SAMPLE_COORDINATION_MESSAGES,
+  SAMPLE_INSPECTION_CORRECTIONS,
+  SAMPLE_SEIZURE_ITEMS,
+} from './data/sampleExtensions';
+import {
   DEFAULT_OVERDUE_GRACE_MINUTES,
   INCIDENT_CATEGORIES,
+  AUTHORIZATION_REQUIRED_DISPOSITIONS,
   violationIssues,
+  type AuditLogEntry,
   type CheckPost,
   type CheckpostRouteEstimate,
+  type CoordinationMessage,
+  type CoordMessagePriority,
+  type CoordMessageType,
+  type CorrectableInspectionField,
+  type EvidenceMetadataRecord,
+  type EvidenceVerificationStatus,
   type Incident,
   type Inspection,
   type IncidentCategory,
+  type InspectionCorrection,
   type JourneyAlert,
   type JourneyAlertStatus,
   type JourneyEvent,
@@ -49,6 +64,8 @@ import {
   type JourneyRealtimeEvent,
   type JourneyRealtimeEventType,
   type RouteEstimateAuditEntry,
+  type SeizureDisposition,
+  type SeizureItemRecord,
   type SharedData,
   type TimelineEntry,
   type TravelTimeAnomaly,
@@ -201,6 +218,11 @@ interface StoredSharedData extends SharedData {
   routeEstimateAudit: RouteEstimateAuditEntry[];
   journeyLegs: JourneyLeg[];
   travelTimeAnomalies: TravelTimeAnomaly[];
+  evidenceRecords: EvidenceMetadataRecord[];
+  inspectionCorrections: InspectionCorrection[];
+  seizureItems: SeizureItemRecord[];
+  coordMessages: CoordinationMessage[];
+  auditLogs: AuditLogEntry[];
 }
 
 function mergeSeedJourneys(): {
@@ -238,6 +260,11 @@ function buildSeedData(): StoredSharedData {
     routeEstimateAudit: structuredClone(SAMPLE_ROUTE_ESTIMATE_AUDIT),
     journeyLegs: structuredClone(SAMPLE_JOURNEY_LEGS),
     travelTimeAnomalies: structuredClone(SAMPLE_TRAVEL_TIME_ANOMALIES),
+    evidenceRecords: [],
+    inspectionCorrections: structuredClone(SAMPLE_INSPECTION_CORRECTIONS),
+    seizureItems: structuredClone(SAMPLE_SEIZURE_ITEMS),
+    coordMessages: structuredClone(SAMPLE_COORDINATION_MESSAGES),
+    auditLogs: structuredClone(SAMPLE_AUDIT_LOGS),
   };
 }
 
@@ -387,6 +414,22 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
     ? (candidate.recentJourneyRealtimeEvents as JourneyRealtimeEvent[]).slice(0, 30)
     : [];
 
+  const evidenceRecords = Array.isArray(candidate.evidenceRecords)
+    ? (candidate.evidenceRecords as EvidenceMetadataRecord[])
+    : [];
+  const inspectionCorrections = Array.isArray(candidate.inspectionCorrections)
+    ? (candidate.inspectionCorrections as InspectionCorrection[])
+    : structuredClone(SAMPLE_INSPECTION_CORRECTIONS);
+  const seizureItems = Array.isArray(candidate.seizureItems)
+    ? (candidate.seizureItems as SeizureItemRecord[])
+    : structuredClone(SAMPLE_SEIZURE_ITEMS);
+  const coordMessages = Array.isArray(candidate.coordMessages)
+    ? (candidate.coordMessages as CoordinationMessage[])
+    : structuredClone(SAMPLE_COORDINATION_MESSAGES);
+  const auditLogs = Array.isArray(candidate.auditLogs)
+    ? (candidate.auditLogs as AuditLogEntry[])
+    : structuredClone(SAMPLE_AUDIT_LOGS);
+
   return {
     users,
     checkPosts,
@@ -401,6 +444,11 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
     routeEstimateAudit,
     journeyLegs,
     travelTimeAnomalies,
+    evidenceRecords,
+    inspectionCorrections,
+    seizureItems,
+    coordMessages,
+    auditLogs,
   };
 }
 
@@ -445,6 +493,11 @@ function buildEmptyBackendData(): StoredSharedData {
     routeEstimateAudit: [],
     journeyLegs: [],
     travelTimeAnomalies: [],
+    evidenceRecords: [],
+    inspectionCorrections: [],
+    seizureItems: [],
+    coordMessages: [],
+    auditLogs: [],
   };
 }
 
@@ -770,6 +823,11 @@ export interface AppStoreState {
   routeEstimateAudit: RouteEstimateAuditEntry[];
   journeyLegs: JourneyLeg[];
   travelTimeAnomalies: TravelTimeAnomaly[];
+  evidenceRecords: EvidenceMetadataRecord[];
+  inspectionCorrections: InspectionCorrection[];
+  seizureItems: SeizureItemRecord[];
+  coordMessages: CoordinationMessage[];
+  auditLogs: AuditLogEntry[];
 
   // Integration & Auth lifecycle actions
   setSessionStatus: (status: SessionStatus) => void;
@@ -845,6 +903,68 @@ export interface AppStoreState {
     reviewStatus: Extract<TravelTimeReviewStatus, 'ACKNOWLEDGED' | 'RESOLVED'>;
     resolutionNotes: string;
   }) => TravelTimeAnomaly | null;
+
+  // Phase 9, 11 & 12 — Evidence Integrity, Corrections, Seizures, Coordination & Audit
+  registerEvidenceMetadata: (records: EvidenceMetadataRecord[]) => void;
+  recordEvidenceCheck: (input: {
+    mediaId: string;
+    action: EvidenceMetadataRecord['history'][number]['action'];
+    verificationStatus?: EvidenceVerificationStatus;
+    note: string;
+  }) => EvidenceMetadataRecord | null;
+  requestInspectionCorrection: (input: {
+    inspectionId: string;
+    field: CorrectableInspectionField;
+    correctedValue: string;
+    reason: string;
+  }) => InspectionCorrection;
+  reviewInspectionCorrection: (input: {
+    correctionId: string;
+    decision: 'approved' | 'rejected';
+    approvalNote: string;
+  }) => InspectionCorrection | null;
+  addSeizureItem: (input: {
+    incidentId: string;
+    itemCategory: IncidentCategory;
+    description: string;
+    quantity: number;
+    unit: string;
+    reportedAmountOrValue?: number;
+    disposition: 'reported' | 'referred_for_examination';
+    evidenceIds: string[];
+    custodyLocation?: string;
+    receiptRefNo?: string;
+    note?: string;
+  }) => SeizureItemRecord;
+  updateSeizureDisposition: (input: {
+    seizureId: string;
+    nextDisposition: SeizureDisposition;
+    note: string;
+    location?: string;
+    referenceNo?: string;
+    subsequentAction?: string;
+    finalDisposition?: string;
+    closureNotes?: string;
+    authorize?: boolean;
+    rejectAuthorization?: boolean;
+  }) => SeizureItemRecord | null;
+  sendCoordMessage: (input: {
+    type: CoordMessageType;
+    priority: CoordMessagePriority;
+    targetCheckPostId?: string;
+    incidentId?: string;
+    subject: string;
+    body: string;
+    requiresAcknowledgement: boolean;
+  }) => CoordinationMessage;
+  acknowledgeCoordMessage: (input: {
+    messageId: string;
+    responseNote?: string;
+  }) => CoordinationMessage | null;
+  resolveCoordMessage: (input: {
+    messageId: string;
+    resolutionNote: string;
+  }) => CoordinationMessage | null;
 
   // Utility
   resetDemoData: () => void;
@@ -1699,6 +1819,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     routeEstimateAudit: initialShared.routeEstimateAudit,
     journeyLegs: initialShared.journeyLegs,
     travelTimeAnomalies: initialShared.travelTimeAnomalies,
+    evidenceRecords: initialShared.evidenceRecords,
+    inspectionCorrections: initialShared.inspectionCorrections,
+    seizureItems: initialShared.seizureItems,
+    coordMessages: initialShared.coordMessages,
+    auditLogs: initialShared.auditLogs,
 
     setSessionStatus: (sessionStatus) => set({ sessionStatus }),
     setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
@@ -1732,6 +1857,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         journeyLegs: snapshot.journeyLegs,
         travelTimeAnomalies: snapshot.travelTimeAnomalies,
         routeEstimates: snapshot.routeEstimates,
+        evidenceRecords: snapshot.evidenceRecords ?? [],
+        inspectionCorrections: snapshot.inspectionCorrections ?? [],
+        seizureItems: snapshot.seizureItems ?? [],
+        coordMessages: snapshot.coordMessages ?? [],
+        auditLogs: snapshot.auditLogs ?? [],
         lastSyncError: null,
       });
     },
@@ -1971,9 +2101,37 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       const nextIncidents = [...latest.incidents];
       nextIncidents[idx] = updated;
 
+      const auditAdditions: AuditLogEntry[] = appendedEntries.map((ev) => ({
+        id: createId('aud'),
+        time: ev.time,
+        actorId: ev.userId,
+        actorRole: get().currentUser?.role ?? 'system',
+        entityType: 'incident',
+        entityId: updated.id,
+        checkPostId: updated.checkPostId,
+        action:
+          ev.action.toLowerCase().includes('closed')
+            ? 'incident.closed'
+            : ev.action.toLowerCase().includes('supervisory')
+              ? 'incident.supervisory_note'
+              : 'incident.updated',
+        summary: `${updated.id}: ${ev.action}`,
+        previousValue:
+          patch.status !== undefined && patch.status !== existing.status
+            ? existing.status
+            : undefined,
+        newValue:
+          patch.status !== undefined && patch.status !== existing.status
+            ? patch.status
+            : undefined,
+        reason: ev.note,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      }));
+
       const next: StoredSharedData = {
         ...latest,
         incidents: nextIncidents,
+        auditLogs: [...auditAdditions, ...latest.auditLogs].slice(0, 500),
       };
       commitSharedData(next);
       return updated;
@@ -2728,6 +2886,529 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       return updated;
     },
 
+    registerEvidenceMetadata: (records) => {
+      if (records.length === 0) return;
+      const latest = readSharedData();
+      const map = new Map<string, EvidenceMetadataRecord>(
+        latest.evidenceRecords.map((r) => [r.mediaId, r])
+      );
+      const newAudits: AuditLogEntry[] = [];
+      for (const rec of records) {
+        if (!map.has(rec.mediaId)) {
+          map.set(rec.mediaId, rec);
+          newAudits.push({
+            id: createId('aud'),
+            time: rec.uploadedAt,
+            actorId: rec.uploadedBy,
+            actorRole: get().currentUser?.role ?? 'officer',
+            entityType: 'evidence',
+            entityId: rec.mediaId,
+            checkPostId: rec.checkPostId,
+            action: rec.duplicateOfMediaId
+              ? 'evidence.duplicate_flagged'
+              : 'evidence.uploaded',
+            summary: `${rec.originalFilename} attached (${rec.hashSource === 'client_local' ? 'local SHA-256' : 'server SHA-256'}: ${rec.sha256.slice(0, 12)}…)${
+              rec.duplicateOfRef ? ` — duplicate match: ${rec.duplicateOfRef}` : ''
+            }`,
+            newValue: rec.sha256,
+            source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+          });
+        }
+      }
+      commitSharedData({
+        ...latest,
+        evidenceRecords: Array.from(map.values()),
+        auditLogs: [...newAudits, ...latest.auditLogs].slice(0, 500),
+      });
+    },
+
+    recordEvidenceCheck: ({ mediaId, action, verificationStatus, note }) => {
+      const latest = readSharedData();
+      const idx = latest.evidenceRecords.findIndex((r) => r.mediaId === mediaId);
+      if (idx === -1) return null;
+      const existing = latest.evidenceRecords[idx];
+      const now = new Date().toISOString();
+      const actor = get().currentUser;
+      const actorId = actor?.id ?? 'system';
+      const updated: EvidenceMetadataRecord = {
+        ...existing,
+        verificationStatus: verificationStatus ?? existing.verificationStatus,
+        lastVerifiedAt:
+          action === 'verified_local_match' ||
+          action === 'verified_local_mismatch' ||
+          action === 'server_verified'
+            ? now
+            : existing.lastVerifiedAt,
+        lastVerifiedBy:
+          action === 'verified_local_match' ||
+          action === 'verified_local_mismatch' ||
+          action === 'server_verified'
+            ? actorId
+            : existing.lastVerifiedBy,
+        history: [
+          ...existing.history,
+          { id: createId('evh'), time: now, actorId, action, note },
+        ],
+      };
+      const nextRecords = [...latest.evidenceRecords];
+      nextRecords[idx] = updated;
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId,
+        actorRole: actor?.role ?? 'system',
+        entityType: 'evidence',
+        entityId: mediaId,
+        checkPostId: existing.checkPostId,
+        action: `evidence.${action}`,
+        summary: `${existing.originalFilename}: ${note}`,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        evidenceRecords: nextRecords,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return updated;
+    },
+
+    requestInspectionCorrection: ({ inspectionId, field, correctedValue, reason }) => {
+      const cleanReason = reason.trim();
+      if (!cleanReason) {
+        throw new Error('Mandatory correction reason is required.');
+      }
+      const latest = readSharedData();
+      const inspection = latest.inspections.find((i) => i.id === inspectionId);
+      if (!inspection) {
+        throw new Error(`Inspection ${inspectionId} not found.`);
+      }
+      const actor = get().currentUser;
+      // Officers can only propose corrections for their own assigned check post.
+      if (actor?.role === 'officer' && actor.checkPostId && actor.checkPostId !== inspection.checkPostId) {
+        throw new Error('Unauthorized: Officer scope is limited to the assigned check post.');
+      }
+      const rawOrig = inspection[field];
+      const originalValue = rawOrig === undefined || rawOrig === null ? '' : String(rawOrig);
+      if (originalValue === correctedValue.trim()) {
+        throw new Error('Proposed corrected value must differ from the original value.');
+      }
+      const now = new Date().toISOString();
+      const actorId = actor?.id ?? 'system';
+      const correction: InspectionCorrection = {
+        id: createId('cor'),
+        inspectionId: inspection.id,
+        checkPostId: inspection.checkPostId,
+        field,
+        originalValue,
+        correctedValue: correctedValue.trim(),
+        reason: cleanReason,
+        submittedBy: actorId,
+        submittedAt: now,
+        approvalStatus: 'pending_review',
+      };
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId,
+        actorRole: actor?.role ?? 'system',
+        entityType: 'inspection_correction',
+        entityId: correction.id,
+        checkPostId: inspection.checkPostId,
+        action: 'correction.requested',
+        summary: `Correction requested on ${inspection.refNo} field "${field}" (pending supervisory review).`,
+        previousValue: originalValue,
+        newValue: correction.correctedValue,
+        reason: cleanReason,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        inspectionCorrections: [correction, ...latest.inspectionCorrections],
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return correction;
+    },
+
+    reviewInspectionCorrection: ({ correctionId, decision, approvalNote }) => {
+      const actor = get().currentUser;
+      if (actor?.role !== 'supervisor' && actor?.role !== 'admin') {
+        throw new Error('Unauthorized: Only supervisors or administrators can approve or reject corrections.');
+      }
+      const latest = readSharedData();
+      const idx = latest.inspectionCorrections.findIndex((c) => c.id === correctionId);
+      if (idx === -1) return null;
+      const existing = latest.inspectionCorrections[idx];
+      const now = new Date().toISOString();
+      const updated: InspectionCorrection = {
+        ...existing,
+        approvalStatus: decision,
+        approvedBy: actor.id,
+        approvedAt: now,
+        approvalNote: approvalNote.trim() || (decision === 'approved' ? 'Approved (original value preserved).' : 'Rejected.'),
+      };
+      const nextCorrections = [...latest.inspectionCorrections];
+      nextCorrections[idx] = updated;
+      // NOTE: Original inspection record is NEVER silently overwritten; both original
+      // and approved corrected values stay preserved in the correction history trail.
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'inspection_correction',
+        entityId: updated.id,
+        checkPostId: updated.checkPostId,
+        action: decision === 'approved' ? 'correction.approved' : 'correction.rejected',
+        summary: `Correction ${updated.id} (${updated.field}) ${decision}; original value preserved.`,
+        previousValue: updated.originalValue,
+        newValue: decision === 'approved' ? updated.correctedValue : updated.originalValue,
+        reason: updated.approvalNote,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        inspectionCorrections: nextCorrections,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return updated;
+    },
+
+    addSeizureItem: (input) => {
+      const latest = readSharedData();
+      const incident = latest.incidents.find((i) => i.id === input.incidentId);
+      if (!incident) {
+        throw new Error(`Incident ${input.incidentId} not found.`);
+      }
+      const actor = get().currentUser;
+      const actorId = actor?.id ?? 'system';
+      const now = new Date().toISOString();
+      // Officers/new entries can never jump directly to seized/detained/released/transferred.
+      const safeDisposition: 'reported' | 'referred_for_examination' =
+        input.disposition === 'referred_for_examination'
+          ? 'referred_for_examination'
+          : 'reported';
+
+      const record: SeizureItemRecord = {
+        id: createId('sz'),
+        incidentId: incident.id,
+        inspectionId: incident.inspectionId,
+        checkPostId: incident.checkPostId,
+        itemCategory: input.itemCategory,
+        description: input.description.trim(),
+        quantity: Number.isFinite(input.quantity) && input.quantity > 0 ? input.quantity : 1,
+        unit: input.unit.trim() || 'items',
+        reportedAmountOrValue:
+          input.reportedAmountOrValue !== undefined &&
+          Number.isFinite(input.reportedAmountOrValue) &&
+          input.reportedAmountOrValue >= 0
+            ? input.reportedAmountOrValue
+            : undefined,
+        currency: 'INR',
+        disposition: safeDisposition,
+        authorizationStatus: 'pending_authorization',
+        evidenceIds: input.evidenceIds.filter((e) => e.trim().length > 0),
+        recordedBy: actorId,
+        recordedAt: now,
+        custodyLocation: input.custodyLocation?.trim() || undefined,
+        receiptRefNo: input.receiptRefNo?.trim() || undefined,
+        custodyHistory: [
+          {
+            id: createId('sch'),
+            time: now,
+            actorId,
+            action:
+              safeDisposition === 'referred_for_examination'
+                ? 'Item recorded and referred for examination'
+                : 'Item observation recorded (reported)',
+            toDisposition: safeDisposition,
+            location: input.custodyLocation?.trim() || undefined,
+            referenceNo: input.receiptRefNo?.trim() || undefined,
+            note:
+              input.note?.trim() ||
+              'Recorded as observation/reported item. Human authorization required before enforcement action.',
+          },
+        ],
+        updatedAt: now,
+      };
+
+      const incIdx = latest.incidents.findIndex((i) => i.id === incident.id);
+      const nextIncidents = [...latest.incidents];
+      if (incIdx >= 0) {
+        nextIncidents[incIdx] = {
+          ...incident,
+          timeline: [
+            ...incident.timeline,
+            {
+              time: now,
+              userId: actorId,
+              action: `Item record added (${record.id})`,
+              note: `${record.itemCategory} — ${record.quantity} ${record.unit} (${safeDisposition}; pending authorization).`,
+            },
+          ],
+        };
+      }
+
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId,
+        actorRole: actor?.role ?? 'system',
+        entityType: 'seizure_item',
+        entityId: record.id,
+        checkPostId: record.checkPostId,
+        action: 'seizure.item_recorded',
+        summary: `Recorded ${record.itemCategory} item ${record.id} on ${incident.id} as "${safeDisposition}" (pending authorization).`,
+        newValue: safeDisposition,
+        reason: input.note?.trim(),
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+
+      commitSharedData({
+        ...latest,
+        seizureItems: [record, ...latest.seizureItems],
+        incidents: nextIncidents,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return record;
+    },
+
+    updateSeizureDisposition: (input) => {
+      const latest = readSharedData();
+      const idx = latest.seizureItems.findIndex((s) => s.id === input.seizureId);
+      if (idx === -1) return null;
+      const existing = latest.seizureItems[idx];
+      const actor = get().currentUser;
+      const actorId = actor?.id ?? 'system';
+      const isSupervisor = actor?.role === 'supervisor' || actor?.role === 'admin';
+      const needsHumanAuth = AUTHORIZATION_REQUIRED_DISPOSITIONS.has(input.nextDisposition);
+
+      // Critical safety rule: human supervisor/admin authorization required before
+      // recording detention, seizure, release, or transfer as completed.
+      if (needsHumanAuth && !isSupervisor) {
+        throw new Error(
+          'Human authorization required: Only a supervisor or administrator can record detained, seized, released, or transferred dispositions.'
+        );
+      }
+      if (input.rejectAuthorization && !isSupervisor) {
+        throw new Error('Unauthorized: Only a supervisor or administrator can reject authorization.');
+      }
+
+      const now = new Date().toISOString();
+      const cleanNote = input.note.trim() || `Disposition updated to ${input.nextDisposition}.`;
+      const nextAuthStatus = input.rejectAuthorization
+        ? 'rejected'
+        : needsHumanAuth || input.authorize
+          ? 'authorized'
+          : existing.authorizationStatus;
+
+      const effectiveDisposition = input.rejectAuthorization
+        ? existing.disposition
+        : input.nextDisposition;
+
+      const eventAction = input.rejectAuthorization
+        ? 'Authorization rejected'
+        : needsHumanAuth
+          ? `Authorized disposition: ${effectiveDisposition}`
+          : `Disposition updated: ${effectiveDisposition}`;
+
+      const updated: SeizureItemRecord = {
+        ...existing,
+        disposition: effectiveDisposition,
+        authorizationStatus: nextAuthStatus,
+        authorizedBy:
+          input.rejectAuthorization || needsHumanAuth || input.authorize
+            ? actorId
+            : existing.authorizedBy,
+        authorizedAt:
+          input.rejectAuthorization || needsHumanAuth || input.authorize
+            ? now
+            : existing.authorizedAt,
+        authorizationNote:
+          input.rejectAuthorization || needsHumanAuth || input.authorize
+            ? cleanNote
+            : existing.authorizationNote,
+        custodyLocation: input.location?.trim() || existing.custodyLocation,
+        receiptRefNo: input.referenceNo?.trim() || existing.receiptRefNo,
+        subsequentAction: input.subsequentAction?.trim() || existing.subsequentAction,
+        finalDisposition: input.finalDisposition?.trim() || existing.finalDisposition,
+        closureNotes: input.closureNotes?.trim() || existing.closureNotes,
+        custodyHistory: [
+          ...existing.custodyHistory,
+          {
+            id: createId('sch'),
+            time: now,
+            actorId,
+            action: eventAction,
+            fromDisposition: existing.disposition,
+            toDisposition: effectiveDisposition,
+            location: input.location?.trim() || undefined,
+            referenceNo: input.referenceNo?.trim() || undefined,
+            note: cleanNote,
+          },
+        ],
+        updatedAt: now,
+      };
+
+      const nextSeizures = [...latest.seizureItems];
+      nextSeizures[idx] = updated;
+
+      const incIdx = latest.incidents.findIndex((i) => i.id === existing.incidentId);
+      const nextIncidents = [...latest.incidents];
+      if (incIdx >= 0) {
+        const inc = nextIncidents[incIdx];
+        nextIncidents[incIdx] = {
+          ...inc,
+          timeline: [
+            ...inc.timeline,
+            {
+              time: now,
+              userId: actorId,
+              action: `${existing.id}: ${eventAction}`,
+              note: cleanNote,
+            },
+          ],
+        };
+      }
+
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId,
+        actorRole: actor?.role ?? 'system',
+        entityType: 'seizure_item',
+        entityId: updated.id,
+        checkPostId: updated.checkPostId,
+        action: input.rejectAuthorization
+          ? 'seizure.authorization_rejected'
+          : needsHumanAuth
+            ? 'seizure.authorized'
+            : 'seizure.updated',
+        summary: `${updated.id} (${updated.incidentId}): ${eventAction}.`,
+        previousValue: existing.disposition,
+        newValue: updated.disposition,
+        reason: cleanNote,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+
+      commitSharedData({
+        ...latest,
+        seizureItems: nextSeizures,
+        incidents: nextIncidents,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return updated;
+    },
+
+    sendCoordMessage: (input) => {
+      const subject = input.subject.trim();
+      const body = input.body.trim();
+      if (!subject || !body) {
+        throw new Error('Subject and message body are required.');
+      }
+      const latest = readSharedData();
+      const actor = get().currentUser;
+      const now = new Date().toISOString();
+      const msg: CoordinationMessage = {
+        id: createId('msg'),
+        type: input.type,
+        priority: input.priority,
+        senderId: actor?.id ?? 'system',
+        senderRole: actor?.role ?? 'officer',
+        checkPostId: actor?.checkPostId,
+        targetCheckPostId: input.targetCheckPostId || undefined,
+        incidentId: input.incidentId || undefined,
+        subject,
+        body,
+        createdAt: now,
+        requiresAcknowledgement: input.requiresAcknowledgement,
+        acknowledgements: [],
+      };
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: msg.senderId,
+        actorRole: msg.senderRole,
+        entityType: 'coordination_message',
+        entityId: msg.id,
+        checkPostId: msg.targetCheckPostId ?? msg.checkPostId,
+        action: 'coord.message_sent',
+        summary: `[${msg.type}] ${msg.subject}${msg.incidentId ? ` (${msg.incidentId})` : ''}`,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        coordMessages: [msg, ...latest.coordMessages],
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return msg;
+    },
+
+    acknowledgeCoordMessage: ({ messageId, responseNote }) => {
+      const latest = readSharedData();
+      const idx = latest.coordMessages.findIndex((m) => m.id === messageId);
+      if (idx === -1) return null;
+      const existing = latest.coordMessages[idx];
+      const actor = get().currentUser;
+      const actorId = actor?.id ?? 'system';
+      const now = new Date().toISOString();
+      const updated: CoordinationMessage = {
+        ...existing,
+        acknowledgements: [
+          ...existing.acknowledgements.filter((a) => a.userId !== actorId),
+          {
+            userId: actorId,
+            acknowledgedAt: now,
+            responseNote: responseNote?.trim() || undefined,
+          },
+        ],
+      };
+      const nextMessages = [...latest.coordMessages];
+      nextMessages[idx] = updated;
+      commitSharedData({ ...latest, coordMessages: nextMessages });
+      return updated;
+    },
+
+    resolveCoordMessage: ({ messageId, resolutionNote }) => {
+      const latest = readSharedData();
+      const idx = latest.coordMessages.findIndex((m) => m.id === messageId);
+      if (idx === -1) return null;
+      const existing = latest.coordMessages[idx];
+      const actor = get().currentUser;
+      const actorId = actor?.id ?? 'system';
+      const now = new Date().toISOString();
+      const cleanNote = resolutionNote.trim() || 'Resolved.';
+      const updated: CoordinationMessage = {
+        ...existing,
+        resolvedAt: now,
+        resolvedBy: actorId,
+        resolutionNote: cleanNote,
+        acknowledgements: existing.acknowledgements.some((a) => a.userId === actorId)
+          ? existing.acknowledgements
+          : [...existing.acknowledgements, { userId: actorId, acknowledgedAt: now }],
+      };
+      const nextMessages = [...latest.coordMessages];
+      nextMessages[idx] = updated;
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId,
+        actorRole: actor?.role ?? 'system',
+        entityType: 'coordination_message',
+        entityId: updated.id,
+        checkPostId: updated.targetCheckPostId ?? updated.checkPostId,
+        action: 'coord.message_resolved',
+        summary: `Resolved coordination message "${updated.subject}".`,
+        reason: cleanNote,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        coordMessages: nextMessages,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return updated;
+    },
+
     resetDemoData: () => {
       assertDemoModeOnly('resetDemoData');
       const seed = buildSeedData();
@@ -2740,7 +3421,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
 let crossTabListenerAttached = false;
 
 export function attachCrossTabSync(): void {
-  if (typeof window === 'undefined' || crossTabListenerAttached) return;
+  if (typeof window === 'undefined' || crossTabListenerAttached || isBackendMode()) return;
   crossTabListenerAttached = true;
 
   window.addEventListener('storage', (event: StorageEvent) => {

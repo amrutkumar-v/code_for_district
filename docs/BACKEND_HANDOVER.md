@@ -358,3 +358,63 @@ The backend **must** recompute all timings and classifications server-side (igno
 - **Requires Phase 5 centralized backend:** Cross-device persistence, server-authoritative UTC clocks & deviation calculations, authenticated routing proxy (self-hosted OSRM/Valhalla), PostGIS spatial validation, `Idempotency-Key` & DB unique-constraint enforcement, scheduled background overdue worker, WebSocket/SSE push broker, object storage for evidence media, server-enforced RBAC/audit logs.
 
 > **Frontend Integration Readiness (Phase 5):** See [FRONTEND_INTEGRATION_GUIDE.md](FRONTEND_INTEGRATION_GUIDE.md) for environment variables (`VITE_DATA_MODE=demo|backend`), typed API/provider/realtime/evidence adapter paths (`src/config/env.ts`, `src/lib/apiClient.ts`, `src/lib/dataProvider.ts`, `src/lib/realtimeAdapter.ts`, `src/lib/evidenceAdapter.ts`), and the 3 unresolved contract items to finalize with the backend developer (`Incident` first-class closure fields, pagination envelope, and `POST /api/auth/login` credential payload shape).
+
+---
+
+## 10. Final PS-04 Completion Contracts (Phases 8–13)
+
+All additions below are **strictly additive**; no existing field, enum value, or endpoint contract was removed or broken.
+
+### 10.1 Phase 8 — Bilingual Localization & Language Preference
+- **Client-side:** `src/i18n/` (`en.ts`, `kn.ts`, `index.tsx`) with self-hosted **Noto Sans Kannada** (400/500/600/700 `.woff2`, SIL OFL 1.1) in `src/assets/fonts/`. Persisted locally under `localStorage["ecpms_lang_v1"]` and synced across tabs.
+- **Original data preserved:** Officer-entered remarks, vehicle registration numbers, driver names, police station names, filenames, and identifiers are never auto-translated or mutated.
+- **Proposed API contract:** `PUT /api/users/me/preferences` — Body: `{ "language": "en" | "kn", "updatedAt": "<ISO-8601>" }`.
+- **Native-speaker review required:** See `KANNADA_TERMS_PENDING_REVIEW` in `src/i18n/kn.ts` (9 operational/legal terms including `seized`, `detained`, `referred_for_examination`, `cleared`, `suspected violation`, `confirmed violation`, `static surveillance`, and `supervisory instruction`).
+
+### 10.2 Phase 9 — Evidence Integrity, Inspection Corrections & Append-Only Audit
+- **Client-side SHA-256 (`src/lib/evidenceIntegrity.ts`, `src/lib/mediaDb.ts`):** Computes lowercase hex SHA-256 at upload time for photos, videos, and PDFs via Web Crypto API; checks duplicates within permitted scope (`officer` = assigned check post only; `supervisor/admin` = district-wide).
+- **Honest verification labeling:** Client-calculated checksums are strictly marked `hashSource: 'client_local'` / `verificationStatus: 'local_unverified'`. Re-verifying locally never escalates status to `server_verified`. **Hashing alone does not prove authenticity or legal admissibility.**
+- **Proposed DB tables & APIs:**
+  - `evidence_metadata`: `media_id PK`, `original_filename`, `mime_type`, `size_bytes`, `duration_sec`, `kind`, `sha256`, `hash_source`, `verification_status` (`local_unverified | server_verified | mismatch | unavailable`), `uploaded_at`, `uploaded_by`, `check_post_id`, `inspection_id`, `incident_id`, `duplicate_of_media_id`, `last_verified_at`, `last_verified_by`.
+  - `evidence_access_history` (**append-only**): `id`, `media_id FK`, `time`, `actor_id`, `action`, `ip_address`, `note`.
+  - `POST /api/evidence/metadata` — registers upload metadata & checks scope-limited duplicates.
+  - `POST /api/media/:mediaId/verify` — **authoritative server-side re-hash** against private object storage (S3/GCS/R2/Supabase Storage), returning `{ mediaId, sha256, verificationStatus: 'server_verified' | 'mismatch' | 'unavailable', verifiedAt }`.
+  - `inspection_corrections`: `id`, `inspection_id FK`, `check_post_id`, `field`, `original_value` (immutable snapshot), `corrected_value`, `reason` (NOT NULL), `submitted_by`, `submitted_at`, `approval_status` (`pending_review | approved | rejected`), `approved_by`, `approved_at`, `approval_note`. Original `inspections` rows are never overwritten silently.
+  - `POST /api/inspections/:id/corrections` (officer scoped to post, or supervisor/admin) & `PATCH /api/inspection-corrections/:id` (supervisor/admin only).
+  - `audit_logs` (**strictly append-only, no UPDATE/DELETE grants**): `id`, `time`, `actor_id`, `actor_role`, `entity_type`, `entity_id`, `check_post_id`, `action`, `summary`, `previous_value`, `new_value`, `reason`, `source` (`server_authoritative`). Endpoint: `GET /api/audit-logs?entityType=&entityId=&checkPostId=&from=&to=`.
+
+### 10.3 Phase 10 — Daily & Consolidated Election Reports
+- **Proposed API:** `GET /api/reports/consolidated?from=&to=&checkPostId=&policeStation=&category=&q=&language=en|kn`.
+- **Mandatory accounting invariants:**
+  1. Never conflate **declared/reported inspection cash**, **cash in suspected cases**, **detained/referred item value**, **authorized seized value**, and **confirmed violation incidents**.
+  2. Never double-count incidents that carry multiple violation tags: return both `uniqueIncidents` (deduplicated by `incident.id`) and `totalTagMentions`.
+  3. Support single-day (`from === to`) and date-range queries, check post & police station filtering, vehicle-category breakdowns, pending/resolved incident counts, supervisory action history, and journey discrepancy statistics.
+  4. Server CSV exports must emit UTF-8 BOM (`\uFEFF`) so Kannada script opens properly in Excel, with RFC-4180 quoting and formula-injection neutralization.
+
+### 10.4 Phase 11 — Digital Seizure and Custody Management (Configurable Prototype)
+> **Legal/scope disclaimer:** Workflow is a **configurable prototype requiring police/election authority approval**, not a binding legal procedure. A suspected violation **never** automatically creates a seizure.
+- **Proposed DB tables:**
+  - `seizure_items`: `id`, `incident_id FK`, `inspection_id FK`, `check_post_id`, `item_category`, `description`, `quantity`, `unit`, `reported_amount_or_value` (nullable INR), `currency`, `disposition` (`reported | referred_for_examination | detained | seized | released | transferred`), `authorization_status` (`pending_authorization | authorized | rejected`), `evidence_ids[]`, `recorded_by`, `recorded_at`, `authorized_by`, `authorized_at`, `authorization_note`, `custody_location`, `receipt_ref_no`, `subsequent_action`, `final_disposition`, `closure_notes`, `updated_at`.
+  - `seizure_custody_events` (**append-only**): `id`, `seizure_id FK`, `time`, `actor_id`, `action`, `from_disposition`, `to_disposition`, `location`, `reference_no`, `note`.
+- **Mandatory server guard:** `POST /api/seizures` accepts only `reported` or `referred_for_examination` (`pending_authorization`). Transitioning via `PATCH /api/seizures/:id` to `detained`, `seized`, `released`, or `transferred` **must** require verified `supervisor` or `admin` role + non-empty `note` + append to `seizure_custody_events`, `incident_timeline`, and `audit_logs` in a single transaction.
+
+### 10.5 Phase 12 — Real-Time Operational Coordination
+- **Proposed DB tables:**
+  - `coordination_messages`: `id`, `type` (`operational_update | assistance_request | incident_comm | supervisory_instruction`), `priority` (`normal | urgent`), `sender_id`, `sender_role`, `check_post_id`, `target_check_post_id`, `incident_id`, `subject`, `body`, `created_at`, `requires_acknowledgement`, `resolved_at`, `resolved_by`, `resolution_note`.
+  - `coordination_acknowledgements`: `message_id FK`, `user_id`, `acknowledged_at`, `response_note`, `PRIMARY KEY(message_id, user_id)`.
+- **Proposed APIs:**
+  - `GET /api/coordination/messages?unresolvedOnly=&checkPostId=&incidentId=` (scoped by authenticated user role & assigned checkpost).
+  - `POST /api/coordination/messages` (`Idempotency-Key` supported).
+  - `POST /api/coordination/messages/:id/acknowledge` — `{ "responseNote"?: string }`.
+  - `POST /api/coordination/messages/:id/resolve` — `{ "resolutionNote": string }`.
+- **Real-time events (`WS /api/events` / SSE, `DomainRealtimeEnvelope` in `src/lib/realtimeAdapter.ts`):**
+  - `coord.message.created`, `coord.message.acknowledged`, `coord.message.resolved`
+  - `evidence.verified`, `correction.submitted`, `correction.reviewed`
+  - `seizure.recorded`, `seizure.updated`
+- **Limitation:** Cross-tab sync in DEMO mode runs only inside one browser profile. Separate-device delivery requires the live backend SSE/WebSocket server.
+
+### 10.6 Phase 13 — Module 3 Scope Resolution (Discrepancy Notice)
+- **Discrepancy:** The official written PS-04 problem statement references driver, passenger, and document verification, while the police officer verbally advised removing routine RC, driving licence, insurance, and permit verification from the practical election check post workflow (`3df43fa`).
+- **Current frontend state:** Routine RC/DL/insurance/permit fields remain **removed**. Authorized driver/passenger details, supporting PDF evidence attachments, and a new **optional** `Inspection.transportDocObservation?: string` field (not a government verification check) are preserved.
+- **Status:** Mandatory document verification is classified as **BLOCKED — Requires organizer clarification**, **not** completed by assumption. No Vahan/Parivahan/government verification API is claimed or called.
+- **Backend action:** Persist optional `Inspection.transportDocObservation?` as nullable text alongside `documents: []`.

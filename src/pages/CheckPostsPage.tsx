@@ -23,6 +23,7 @@ import {
   type ShivamoggaGeoBundle,
 } from '../lib/geoData';
 import { formatDateTime } from '../components/command/commandUtils';
+import { useI18n } from '../i18n';
 import {
   Badge,
   Button,
@@ -100,6 +101,7 @@ function isOutsideShivamoggaArea(
 }
 
 export function CheckPostsPage() {
+  const { t } = useI18n();
   const currentUser = useAppStore((s) => s.currentUser);
   const checkPosts = useAppStore((s) => s.checkPosts);
   const users = useAppStore((s) => s.users);
@@ -479,8 +481,8 @@ export function CheckPostsPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Check posts"
-        subtitle="Browse Shivamogga district check posts, coordinates, assigned officers, and inspection counts."
+        title={t('checkposts.title')}
+        subtitle={t('checkposts.subtitle')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -490,7 +492,7 @@ export function CheckPostsPage() {
               leftIcon={<MapIcon className="h-4 w-4" />}
               onClick={() => setShowOverviewMap((prev) => !prev)}
             >
-              {showOverviewMap ? 'Hide map' : 'Show map'}
+              {showOverviewMap ? t('checkposts.hideMap') : t('checkposts.showMap')}
             </Button>
             {canEdit && (
               <Button
@@ -499,7 +501,7 @@ export function CheckPostsPage() {
                 leftIcon={<Plus className="h-4 w-4" />}
                 onClick={openAddModal}
               >
-                Add check post
+                {t('checkposts.addPost')}
               </Button>
             )}
           </div>
@@ -510,8 +512,7 @@ export function CheckPostsPage() {
         <div className="flex items-start gap-2.5 rounded-xl border border-navy-100 bg-navy-50 px-4 py-3 text-sm text-navy-900">
           <AlertCircle className="h-4 w-4 shrink-0 text-navy-700 mt-0.5" aria-hidden="true" />
           <p>
-            <strong>Read-only view:</strong> Only administrators can add, edit,
-            activate/deactivate check posts, or reassign officers.
+            <strong>{t('common.readOnly')}:</strong> {t('checkposts.readOnlyAdmin')}
           </p>
         </div>
       )}
@@ -536,18 +537,18 @@ export function CheckPostsPage() {
 
       {/* Registry figures */}
       <StatStrip
-        label="Check post registry summary"
+        label={t('checkposts.title')}
         items={[
-          { label: 'Total posts', value: checkPosts.length },
-          { label: 'Active', value: activeCount, tone: 'green' },
-          { label: 'Inactive', value: checkPosts.length - activeCount },
-          { label: 'Without an officer', value: unassignedCount, tone: 'amber' },
+          { label: t('checkposts.totalPosts'), value: checkPosts.length },
+          { label: t('common.active'), value: activeCount, tone: 'green' },
+          { label: t('common.inactive'), value: checkPosts.length - activeCount },
+          { label: t('checkposts.withoutOfficer'), value: unassignedCount, tone: 'amber' },
         ]}
       />
 
       {/* Filters */}
       <Card
-        title="Find a check post"
+        title={t('checkposts.findPost')}
         action={
           <Button
             variant="ghost"

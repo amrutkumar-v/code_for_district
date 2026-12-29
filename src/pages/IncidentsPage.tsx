@@ -27,6 +27,7 @@ import {
   presetToDateRange,
   type DateRangePreset,
 } from '../components/command/commandUtils';
+import { useI18n } from '../i18n';
 import { useAppStore } from '../store';
 import {
   INCIDENT_CATEGORIES,
@@ -52,16 +53,19 @@ interface IncidentRow {
   vehicleNo: string;
   refNo: string;
   assigneeName: string;
+  seizureCount: number;
   findingBadge: { label: string; variant: 'suspected' | 'red' | 'cleared' };
 }
 
 export function IncidentsPage() {
   const navigate = useNavigate();
+  const { t, categoryLabel, incidentStatusLabel } = useI18n();
 
   const incidents = useAppStore((s) => s.incidents);
   const inspections = useAppStore((s) => s.inspections);
   const checkPosts = useAppStore((s) => s.checkPosts);
   const users = useAppStore((s) => s.users);
+  const seizureItems = useAppStore((s) => s.seizureItems);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | IncidentCategory>('all');
@@ -132,10 +136,11 @@ export function IncidentsPage() {
       const disposition = summary?.latestClosure?.disposition;
       const findingBadge: IncidentRow['findingBadge'] =
         disposition === 'confirmed_violation'
-          ? { label: 'Confirmed violation', variant: 'red' }
+          ? { label: t('incidents.finding.confirmed'), variant: 'red' }
           : disposition === 'cleared_on_review'
-            ? { label: 'Not confirmed', variant: 'cleared' }
-            : { label: 'Suspected violation', variant: 'suspected' };
+            ? { label: t('incidents.finding.cleared'), variant: 'cleared' }
+            : { label: t('incidents.finding.suspected'), variant: 'suspected' };
+      const seizureCount = seizureItems.filter((s) => s.incidentId === incident.id).length;
       return {
         incident,
         checkPostName: checkPostMap.get(incident.checkPostId) ?? incident.checkPostId,
@@ -143,7 +148,8 @@ export function IncidentsPage() {
         refNo: linkedIns?.refNo ?? incident.inspectionId,
         assigneeName: incident.assignedTo
           ? userNameMap.get(incident.assignedTo) ?? incident.assignedTo
-          : 'Unassigned',
+          : t('common.unassigned'),
+        seizureCount,
         findingBadge,
       };
     });
@@ -225,6 +231,7 @@ export function IncidentsPage() {
     inspectionMap,
     checkPostMap,
     userNameMap,
+    seizureItems,
     searchQuery,
     categoryFilter,
     statusFilter,
@@ -234,6 +241,7 @@ export function IncidentsPage() {
     toDate,
     sortKey,
     sortDir,
+    t,
   ]);
 
   const hasActiveFilters =
@@ -290,10 +298,15 @@ export function IncidentsPage() {
       render: (row) => (
         <div className="space-y-1">
           <Badge variant={row.findingBadge.variant}>{row.findingBadge.label}</Badge>
-          <div>
+          <div className="flex flex-wrap gap-1">
             <Badge variant="navy" dot={false}>
-              {CATEGORY_LABELS[row.incident.category]}
+              {categoryLabel(row.incident.category)}
             </Badge>
+            {row.seizureCount > 0 && (
+              <Badge variant="amber" dot={false}>
+                {t('incidents.seizuresCount', { count: row.seizureCount })}
+              </Badge>
+            )}
           </div>
         </div>
       ),
@@ -327,7 +340,7 @@ export function IncidentsPage() {
       headerClassName: '!px-2.5',
       render: (row) => {
         const meta = INCIDENT_STATUS_META[row.incident.status];
-        return <Badge variant={meta.variant}>{meta.label}</Badge>;
+        return <Badge variant={meta.variant}>{incidentStatusLabel(row.incident.status)}</Badge>;
       },
     },
     {
@@ -388,17 +401,17 @@ export function IncidentsPage() {
     description: string;
     tone: 'red' | 'amber' | 'default';
   }[] = [
-    { status: 'reported', label: 'Reported', description: 'Awaiting acknowledgement', tone: 'red' },
-    { status: 'acknowledged', label: 'Acknowledged', description: 'Seen by command centre', tone: 'amber' },
-    { status: 'investigating', label: 'Investigating', description: 'Under supervisory review', tone: 'amber' },
-    { status: 'closed', label: 'Closed', description: 'Review completed', tone: 'default' },
+    { status: 'reported', label: incidentStatusLabel('reported'), description: t('incidents.stage.reportedDesc'), tone: 'red' },
+    { status: 'acknowledged', label: incidentStatusLabel('acknowledged'), description: t('incidents.stage.acknowledgedDesc'), tone: 'amber' },
+    { status: 'investigating', label: incidentStatusLabel('investigating'), description: t('incidents.stage.investigatingDesc'), tone: 'amber' },
+    { status: 'closed', label: incidentStatusLabel('closed'), description: t('incidents.stage.closedDesc'), tone: 'default' },
   ];
 
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Incidents"
-        subtitle="Suspected violations from check post inspections, awaiting review by an authorized officer."
+        title={t('incidents.title')}
+        subtitle={t('incidents.subtitle')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -406,14 +419,14 @@ export function IncidentsPage() {
               size="sm"
               onClick={() => navigate('/map')}
             >
-              View on Map
+              {t('incidents.viewOnMap')}
             </Button>
             <Button
               variant="secondary"
               size="sm"
               onClick={() => navigate('/reports')}
             >
-              Reports
+              {t('app.nav.reports')}
             </Button>
           </div>
         }
@@ -421,7 +434,7 @@ export function IncidentsPage() {
 
       {/* Review pipeline, in workflow order. Selecting a stage filters the queue. */}
       <StatStrip
-        label="Incidents by review stage"
+        label={t('incidents.title')}
         items={statusStages.map((stage) => ({
           label: stage.label,
           value: statusCounts[stage.status],
@@ -434,8 +447,8 @@ export function IncidentsPage() {
 
       {/* Filters */}
       <Card
-        title="Filter and sort"
-        subtitle="Only an authorized officer can confirm a violation. Records stay suspected until reviewed."
+        title={t('incidents.filterTitle')}
+        subtitle={t('incidents.filterSub')}
         action={
           hasActiveFilters ? (
             <Button
@@ -444,7 +457,7 @@ export function IncidentsPage() {
               leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
               onClick={resetFilters}
             >
-              Reset filters
+              {t('common.resetFilters')}
             </Button>
           ) : undefined
         }
@@ -452,56 +465,56 @@ export function IncidentsPage() {
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
             <Input
-              label="Search"
-              placeholder="ID, vehicle, description…"
+              label={t('common.search')}
+              placeholder={t('incidents.searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               leftIcon={<Search className="h-4 w-4" aria-hidden="true" />}
             />
             <Select
-              label="Category"
+              label={t('common.category')}
               value={categoryFilter}
               onChange={(e) =>
                 setCategoryFilter(e.target.value as 'all' | IncidentCategory)
               }
               options={[
-                { value: 'all', label: 'All categories' },
+                { value: 'all', label: t('incidents.allCategories') },
                 ...INCIDENT_CATEGORIES.map((c) => ({
                   value: c.value,
-                  label: c.label,
+                  label: categoryLabel(c.value),
                 })),
               ]}
             />
             <Select
-              label="Status"
+              label={t('common.status')}
               value={statusFilter}
               onChange={(e) =>
                 setStatusFilter(e.target.value as 'all' | IncidentStatus)
               }
               options={[
-                { value: 'all', label: 'All statuses' },
+                { value: 'all', label: t('incidents.allStatuses') },
                 ...INCIDENT_STATUSES.map((st) => ({
                   value: st.value,
-                  label: st.label,
+                  label: incidentStatusLabel(st.value),
                 })),
               ]}
             />
             <Select
-              label="Check Post"
+              label={t('common.checkPost')}
               value={checkPostFilter}
               onChange={(e) => setCheckPostFilter(e.target.value)}
               options={[
-                { value: 'all', label: 'All check posts' },
+                { value: 'all', label: t('incidents.allPosts') },
                 ...checkPosts.map((cp) => ({ value: cp.id, label: cp.name })),
               ]}
             />
             <Select
-              label="Assigned Officer"
+              label={t('common.officer')}
               value={assigneeFilter}
               onChange={(e) => setAssigneeFilter(e.target.value)}
               options={[
-                { value: 'all', label: 'All officers' },
-                { value: 'unassigned', label: 'Unassigned only' },
+                { value: 'all', label: t('incidents.allOfficers') },
+                { value: 'unassigned', label: t('incidents.unassignedOnly') },
                 ...users.map((u) => ({
                   value: u.id,
                   label: `${u.name} (${u.role})`,
@@ -600,8 +613,8 @@ export function IncidentsPage() {
 
       {/* Results */}
       <Card
-        title={`Queue (${rows.length} of ${incidents.length})`}
-        subtitle="Click any incident row to view inspection details, evidence gallery, assignment, and timeline."
+        title={t('incidents.queueTitle', { shown: rows.length, total: incidents.length })}
+        subtitle={t('incidents.queueSub')}
         padding="none"
       >
         {rows.length === 0 ? (

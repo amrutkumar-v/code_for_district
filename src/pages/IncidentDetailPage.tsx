@@ -20,7 +20,11 @@ import {
   Modal,
   PageHeader,
   Select, PlateNumber } from '../components/ui';
+import { InspectionCorrectionPanel } from '../components/audit/InspectionCorrectionPanel';
 import { EvidenceGallery } from '../components/command/EvidenceGallery';
+import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
+import { SeizureCustodyPanel } from '../components/seizure/SeizureCustodyPanel';
+import { useI18n } from '../i18n';
 import {
   CATEGORY_LABELS,
   CLOSURE_DISPOSITION_LABELS,
@@ -58,6 +62,7 @@ const STATUS_ACTIONS: Record<
 
 export function IncidentDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { t, categoryLabel, incidentStatusLabel, resultLabel } = useI18n();
 
   const currentUser = useAppStore((s) => s.currentUser);
   const incidents = useAppStore((s) => s.incidents);
@@ -119,7 +124,7 @@ export function IncidentDetailPage() {
     currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
 
   const backPath = canManage ? '/incidents' : '/history';
-  const backLabel = canManage ? 'Back to Incidents' : 'Back to Inspection History';
+  const backLabel = canManage ? t('incidentDetail.backIncidents') : t('incidentDetail.backHistory');
 
   if (!incident) {
     return (
@@ -279,23 +284,23 @@ export function IncidentDetailPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={`Incident ${incident.id}`}
-        subtitle={`${CATEGORY_LABELS[incident.category]} • ${
+        title={`${t('app.nav.incidents')} — ${incident.id}`}
+        subtitle={`${categoryLabel(incident.category)} • ${
           checkPost?.name ?? incident.checkPostId
-        } • Reported ${formatDateTime(incident.createdAt)}`}
+        } • ${formatDateTime(incident.createdAt)}`}
         badge={
           <div className="flex flex-wrap items-center gap-2">
             {isConfirmedViolation ? (
-              <Badge variant="red">Confirmed violation</Badge>
+              <Badge variant="red">{t('incidents.finding.confirmed')}</Badge>
             ) : isClearedOnReview ? (
-              <Badge variant="cleared">Not confirmed (Cleared)</Badge>
+              <Badge variant="cleared">{t('incidents.finding.cleared')}</Badge>
             ) : (
-              <Badge variant="suspected">Suspected violation</Badge>
+              <Badge variant="suspected">{t('incidents.finding.suspected')}</Badge>
             )}
             <Badge variant="navy" dot={false}>
-              {CATEGORY_LABELS[incident.category]}
+              {categoryLabel(incident.category)}
             </Badge>
-            <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+            <Badge variant={statusMeta.variant}>{incidentStatusLabel(incident.status)}</Badge>
           </div>
         }
         backLink={
@@ -326,7 +331,7 @@ export function IncidentDetailPage() {
                   size="sm"
                   onClick={() => handleStatusChange('closed')}
                 >
-                  Close incident
+                  {t('incidentDetail.closeBtn')}
                 </Button>
               )}
             </div>
@@ -394,17 +399,17 @@ export function IncidentDetailPage() {
         <div className="space-y-0.5">
           <p className="font-semibold">
             {isConfirmedViolation
-              ? 'Finding status: Confirmed violation by authorized officer'
+              ? t('incidentDetail.findingBannerConfirmed')
               : isClearedOnReview
-                ? 'Finding status: Not confirmed — cleared on supervisory review'
-                : 'Finding status: Suspected violation — human review required'}
+                ? t('incidentDetail.findingBannerCleared')
+                : t('incidentDetail.findingBannerSuspected')}
           </p>
           <p>
             {isConfirmedViolation
-              ? `Recorded on ${formatDateTime(reviewSummary!.latestClosure!.time)}. The automated system never confirms violations on its own.`
+              ? `Recorded on ${formatDateTime(reviewSummary!.latestClosure!.time)}.`
               : isClearedOnReview
-                ? `Closed on ${formatDateTime(reviewSummary!.latestClosure!.time)}. No violation was confirmed.`
-                : 'This record reflects a field-officer report, not a confirmed legal violation. Only an authorized officer can confirm a violation or close this case with a recorded reason.'}
+                ? `Closed on ${formatDateTime(reviewSummary!.latestClosure!.time)}.`
+                : t('incidentDetail.findingBannerSuspectedNote')}
           </p>
         </div>
       </div>
@@ -465,17 +470,20 @@ export function IncidentDetailPage() {
             </div>
           </Card>
 
-          {/* Evidence Gallery */}
+          {/* Evidence Gallery (Phase 9 SHA-256 integrity, duplicate detection, history) */}
           <Card
-            title="Evidence"
-            subtitle="Photos, evidence PDFs, and inspection videos loaded from local mediaDb (IndexedDB)"
+            title={t('incidentDetail.evidenceTitle')}
+            subtitle={t('incidentDetail.evidenceSub')}
           >
             <EvidenceGallery incident={incident} inspection={linkedInspection} />
           </Card>
 
+          {/* Phase 11: Digital Seizure & Custody Management */}
+          <SeizureCustodyPanel incident={incident} />
+
           {/* Linked Inspection Details */}
           <Card
-            title="Linked inspection"
+            title={t('incidentDetail.linkedTitle')}
             subtitle={
               linkedInspection
                 ? `${linkedInspection.refNo} • ${formatDateTime(linkedInspection.createdAt)}`
@@ -484,7 +492,7 @@ export function IncidentDetailPage() {
             action={
               linkedInspection ? (
                 <Badge variant={INSPECTION_RESULT_META[inspectionOutcome(linkedInspection.result)].variant}>
-                  {INSPECTION_RESULT_META[inspectionOutcome(linkedInspection.result)].label}
+                  {resultLabel(inspectionOutcome(linkedInspection.result))}
                 </Badge>
               ) : undefined
             }
@@ -586,28 +594,36 @@ export function IncidentDetailPage() {
               </div>
             )}
           </Card>
+
+          {/* Phase 9: Inspection Correction History (original values preserved) */}
+          {linkedInspection && (
+            <InspectionCorrectionPanel inspection={linkedInspection} />
+          )}
+
+          {/* Phase 12: Incident-Specific Operational Communications */}
+          <CoordinationPanel incidentId={incident.id} />
         </div>
 
         {/* Right Column: Controls, Supervisory Review & Timeline */}
         <div className="min-w-0 space-y-4 xl:col-span-4">
           {/* Assignment & Workflow Controls */}
           <Card
-            title="Assignment & Status"
+            title={t('incidentDetail.assignmentTitle')}
             subtitle={
               canManage
-                ? 'Update handling officer and workflow status'
-                : 'Read-only view (supervisor/admin role required to modify)'
+                ? t('incidentDetail.assignmentSubManage')
+                : t('incidentDetail.assignmentSubReadonly')
             }
           >
             <div className="space-y-4">
               {canManage ? (
                 <>
                   <Select
-                    label="Assigned Officer"
+                    label={t('incidentDetail.assignedOfficer')}
                     value={incident.assignedTo ?? ''}
                     onChange={(e) => handleAssignOfficer(e.target.value)}
                     options={[
-                      { value: '', label: 'Unassigned' },
+                      { value: '', label: t('common.unassigned') },
                       ...assignableUsers.map((u) => ({
                         value: u.id,
                         label: `${u.name} (${u.role})`,
@@ -615,14 +631,14 @@ export function IncidentDetailPage() {
                     ]}
                   />
                   <Select
-                    label="Workflow Status"
+                    label={t('incidentDetail.workflowStatus')}
                     value={incident.status}
                     onChange={(e) =>
                       handleStatusChange(e.target.value as IncidentStatus)
                     }
                     options={INCIDENT_STATUSES.map((st) => ({
                       value: st.value,
-                      label: st.label,
+                      label: incidentStatusLabel(st.value),
                     }))}
                   />
                   {incident.status !== 'closed' && (
@@ -632,7 +648,7 @@ export function IncidentDetailPage() {
                       fullWidth
                       onClick={() => handleStatusChange('closed')}
                     >
-                      Close incident with reason…
+                      {t('incidentDetail.closeBtn')}
                     </Button>
                   )}
                 </>
@@ -708,8 +724,8 @@ export function IncidentDetailPage() {
           {/* Add Supervisory Review Remark */}
           {canManage && (
             <Card
-              title="Add Supervisory Review Remark"
-              subtitle="Appended to the immutable audit timeline"
+              title={t('incidentDetail.addRemarkTitle')}
+              subtitle={t('incidentDetail.addRemarkSub')}
             >
               <form onSubmit={handleAddSupervisoryNote} className="space-y-3">
                 <div className="flex flex-col gap-1.5">
@@ -717,7 +733,7 @@ export function IncidentDetailPage() {
                     htmlFor="supervisory-note"
                     className="text-xs font-semibold text-slate-800"
                   >
-                    Review Remarks
+                    {t('incidentDetail.reviewSummary')}
                   </label>
                   <textarea
                     id="supervisory-note"
@@ -748,7 +764,7 @@ export function IncidentDetailPage() {
                   fullWidth
                   leftIcon={<MessageSquarePlus className="h-4 w-4" />}
                 >
-                  Save review remark
+                  {t('incidentDetail.saveRemark')}
                 </Button>
               </form>
             </Card>
@@ -756,9 +772,9 @@ export function IncidentDetailPage() {
 
           {/* Chronological Timeline */}
           <Card
-            title={`Incident Timeline (${incident.timeline.length})`}
+            title={t('incidentDetail.timelineTitle', { count: incident.timeline.length })}
             subtitle={
-              timelineOrder === 'asc' ? 'Oldest to newest' : 'Newest to oldest'
+              timelineOrder === 'asc' ? t('incidentDetail.oldestFirst') : t('incidentDetail.newestFirst')
             }
             action={
               <button
@@ -768,7 +784,7 @@ export function IncidentDetailPage() {
                 }
                 className="text-xs font-semibold text-navy-700 hover:text-navy-900 cursor-pointer"
               >
-                {timelineOrder === 'asc' ? 'Show newest first' : 'Show oldest first'}
+                {timelineOrder === 'asc' ? t('incidentDetail.showNewest') : t('incidentDetail.showOldest')}
               </button>
             }
           >

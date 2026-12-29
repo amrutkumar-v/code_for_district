@@ -76,3 +76,19 @@ npx vite preview --port 4173 --strictPort
 ```
 
 For `backend` mode testing, set `VITE_DATA_MODE=backend` and `VITE_API_BASE_URL=http://localhost:<port>` in `.env.local` and run `npm run dev`.
+
+---
+
+## 6. Final PS-04 Completion Integration Points (Phases 8–13)
+
+All new frontend adapters are wired into `src/lib/dataProvider.ts`, `src/lib/evidenceAdapter.ts`, and `src/lib/realtimeAdapter.ts` (see [BACKEND_HANDOVER.md](BACKEND_HANDOVER.md) §10 for full schemas and invariants):
+
+| Feature | Frontend Module / Adapter | Backend Endpoint Contract |
+| --- | --- | --- |
+| Bilingual EN/KN & preference | `src/i18n/` + `src/assets/fonts/noto-sans-kannada-*.woff2` | `PUT /api/users/me/preferences` (`{ language: 'en' \| 'kn', updatedAt }`) |
+| SHA-256 hashing & verification | `src/lib/evidenceIntegrity.ts`, `evidenceAdapter.verifyHash()`, `EvidenceGallery.tsx` | `POST /api/evidence/metadata`, `POST /api/media/:mediaId/verify` |
+| Inspection corrections & audit | `InspectionCorrectionPanel.tsx`, `dataProvider.requestInspectionCorrection / reviewInspectionCorrection / fetchAuditLogs` | `POST /api/inspections/:id/corrections`, `PATCH /api/inspection-corrections/:id`, `GET /api/audit-logs` |
+| Daily consolidated reporting | `src/pages/ReportsPage.tsx` (8 tabs, UTF-8 BOM CSV, zero-truncation print PDF) | `GET /api/reports/consolidated` |
+| Digital seizure & custody | `src/components/seizure/SeizureCustodyPanel.tsx` | `GET / POST /api/seizures`, `PATCH /api/seizures/:id` (supervisor/admin auth required for enforcement dispositions) |
+| Operational coordination | `src/components/coordination/CoordinationPanel.tsx`, `AppLayout.tsx` notification drawer, `realtimeAdapter` `onDomainEvent` | `GET / POST /api/coordination/messages`, `.../acknowledge`, `.../resolve`, SSE/WS events |
+| Module 3 optional doc observation | `Inspection.transportDocObservation?` on `/inspect` & `/history` | Persist nullable `transport_doc_observation` on `inspections` (keep `documents: []` until organizer clarifies Module 3) |

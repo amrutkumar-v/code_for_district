@@ -120,6 +120,8 @@ export interface Inspection {
   /** @deprecated Earlier "all clear despite flagged documents" reason. */
   overrideReason?: string;
   remarks: string;
+  /** Optional officer observation regarding relevant transport documentation (NOT routine RC/DL/insurance verification; Module 3 clarification pending). */
+  transportDocObservation?: string;
   result: InspectionResult;
 }
 
@@ -495,3 +497,219 @@ export const TRAVEL_TIME_EXPLANATION_CATEGORIES: {
   { value: 'explanation_unavailable', label: 'Driver unable to provide an explanation' },
   { value: 'other', label: 'Other' },
 ];
+
+// ---------------------------------------------------------------------------
+// Phase 9 — Evidence Integrity, Inspection Corrections & Append-Only Audit
+// ---------------------------------------------------------------------------
+export type EvidenceVerificationStatus =
+  | 'local_unverified'
+  | 'server_verified'
+  | 'mismatch'
+  | 'unavailable';
+
+export interface EvidenceHistoryEntry {
+  id: string;
+  time: string;
+  actorId: string;
+  action:
+    | 'uploaded'
+    | 'verified_local_match'
+    | 'verified_local_mismatch'
+    | 'duplicate_flagged'
+    | 'accessed_local'
+    | 'server_verified';
+  note: string;
+}
+
+export interface EvidenceMetadataRecord {
+  mediaId: string;
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationSec?: number;
+  kind: 'document' | 'vehicle_photo' | 'video';
+  sha256: string;
+  /** Strictly distinguishes browser-computed hashes from authoritative server validation. */
+  hashSource: 'client_local' | 'server_authoritative';
+  verificationStatus: EvidenceVerificationStatus;
+  uploadedAt: string;
+  uploadedBy: string;
+  checkPostId: string;
+  inspectionId?: string;
+  incidentId?: string;
+  duplicateOfMediaId?: string;
+  duplicateOfRef?: string;
+  lastVerifiedAt?: string;
+  lastVerifiedBy?: string;
+  history: EvidenceHistoryEntry[];
+}
+
+export type CorrectionApprovalStatus = 'pending_review' | 'approved' | 'rejected';
+
+export type CorrectableInspectionField =
+  | 'vehicleNo'
+  | 'vehicleType'
+  | 'make'
+  | 'purpose'
+  | 'destination'
+  | 'cashAmount'
+  | 'cashPurpose'
+  | 'goods'
+  | 'remarks'
+  | 'transportDocObservation';
+
+export interface InspectionCorrection {
+  id: string;
+  inspectionId: string;
+  checkPostId: string;
+  field: CorrectableInspectionField;
+  /** Immutable snapshot of the value before this correction request. */
+  originalValue: string;
+  correctedValue: string;
+  reason: string;
+  submittedBy: string;
+  submittedAt: string;
+  approvalStatus: CorrectionApprovalStatus;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
+}
+
+export type AuditEntityType =
+  | 'evidence'
+  | 'inspection'
+  | 'inspection_correction'
+  | 'incident'
+  | 'seizure_item'
+  | 'coordination_message'
+  | 'check_post'
+  | 'user';
+
+export interface AuditLogEntry {
+  id: string;
+  time: string;
+  actorId: string;
+  actorRole: UserRole | 'system';
+  entityType: AuditEntityType;
+  entityId: string;
+  checkPostId?: string;
+  action: string;
+  summary: string;
+  previousValue?: string;
+  newValue?: string;
+  reason?: string;
+  /** Distinguishes browser-local DEMO audit entries from backend append-only audit logs. */
+  source: 'demo_local' | 'server_authoritative';
+}
+
+// ---------------------------------------------------------------------------
+// Phase 11 — Digital Seizure and Custody Management (Configurable Prototype)
+// ---------------------------------------------------------------------------
+export type SeizureDisposition =
+  | 'reported'
+  | 'referred_for_examination'
+  | 'detained'
+  | 'seized'
+  | 'released'
+  | 'transferred';
+
+export type SeizureAuthorizationStatus =
+  | 'pending_authorization'
+  | 'authorized'
+  | 'rejected';
+
+/** Dispositions requiring explicit supervisor/admin authorization before marked completed. */
+export const AUTHORIZATION_REQUIRED_DISPOSITIONS: ReadonlySet<SeizureDisposition> =
+  new Set<SeizureDisposition>(['detained', 'seized', 'released', 'transferred']);
+
+export interface SeizureCustodyEvent {
+  id: string;
+  time: string;
+  actorId: string;
+  action: string;
+  fromDisposition?: SeizureDisposition;
+  toDisposition?: SeizureDisposition;
+  location?: string;
+  referenceNo?: string;
+  note: string;
+}
+
+export interface SeizureItemRecord {
+  id: string;
+  incidentId: string;
+  inspectionId: string;
+  checkPostId: string;
+  itemCategory: IncidentCategory;
+  description: string;
+  quantity: number;
+  unit: string;
+  reportedAmountOrValue?: number;
+  currency: 'INR';
+  disposition: SeizureDisposition;
+  authorizationStatus: SeizureAuthorizationStatus;
+  evidenceIds: string[];
+  recordedBy: string;
+  recordedAt: string;
+  authorizedBy?: string;
+  authorizedAt?: string;
+  authorizationNote?: string;
+  custodyLocation?: string;
+  receiptRefNo?: string;
+  custodyHistory: SeizureCustodyEvent[];
+  subsequentAction?: string;
+  finalDisposition?: string;
+  closureNotes?: string;
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 12 — Real-Time Operational Coordination
+// ---------------------------------------------------------------------------
+export type CoordMessageType =
+  | 'operational_update'
+  | 'assistance_request'
+  | 'incident_comm'
+  | 'supervisory_instruction';
+
+export type CoordMessagePriority = 'normal' | 'urgent';
+
+export interface CoordAcknowledgement {
+  userId: string;
+  acknowledgedAt: string;
+  responseNote?: string;
+}
+
+export interface CoordinationMessage {
+  id: string;
+  type: CoordMessageType;
+  priority: CoordMessagePriority;
+  senderId: string;
+  senderRole: UserRole;
+  checkPostId?: string;
+  targetCheckPostId?: string;
+  incidentId?: string;
+  subject: string;
+  body: string;
+  createdAt: string;
+  requiresAcknowledgement: boolean;
+  acknowledgements: CoordAcknowledgement[];
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolutionNote?: string;
+}
+
+export type CoordinationRealtimeEventType =
+  | 'coord.message.created'
+  | 'coord.message.acknowledged'
+  | 'coord.message.resolved'
+  | 'evidence.verified'
+  | 'correction.submitted'
+  | 'correction.reviewed'
+  | 'seizure.recorded'
+  | 'seizure.updated';
+
+export interface AppLanguagePreference {
+  language: 'en' | 'kn';
+  updatedAt: string;
+}
+

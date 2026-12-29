@@ -20,6 +20,7 @@ import {
   type BadgeVariant,
   type TableColumn, StatStrip } from '../components/ui';
 import { ROLE_LABELS } from '../config/routes';
+import { useI18n } from '../i18n';
 import { useAppStore } from '../store';
 import type { User, UserRole } from '../types';
 
@@ -36,6 +37,7 @@ interface PendingChange {
 }
 
 export function AdminPage() {
+  const { t, roleLabel } = useI18n();
   const currentUser = useAppStore((s) => s.currentUser);
   const users = useAppStore((s) => s.users);
   const checkPosts = useAppStore((s) => s.checkPosts);
@@ -293,8 +295,8 @@ export function AdminPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Administration"
-        subtitle="Manage demo user roles and check post assignments synced across browser tabs."
+        title={t('admin.title')}
+        subtitle={t('admin.subtitle')}
         actions={
           <Button
             variant="secondary"
@@ -303,7 +305,7 @@ export function AdminPage() {
             leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
             onClick={() => setResetModalOpen(true)}
           >
-            Reset demo data
+            {t('admin.resetDemo')}
           </Button>
         }
       />
@@ -311,18 +313,7 @@ export function AdminPage() {
       {/* Demo authentication & admin notice */}
       <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
         <ShieldCheck className="h-5 w-5 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
-        <p>
-          <strong>Demo functionality only:</strong> Authentication and user
-          administration run purely in the browser via{' '}
-          <code className="font-mono text-xs bg-white/80 px-1.5 py-0.5 rounded border border-amber-200">
-            localStorage
-          </code>{' '}
-          and{' '}
-          <code className="font-mono text-xs bg-white/80 px-1.5 py-0.5 rounded border border-amber-200">
-            sessionStorage
-          </code>
-          . Production deployments must enforce roles, passwords, and audit logs on a backend service.
-        </p>
+        <p>{t('admin.demoWarning')}</p>
       </div>
 
       {feedback && (
@@ -345,19 +336,19 @@ export function AdminPage() {
 
       {/* Account and district figures */}
       <StatStrip
-        label="Account and district summary"
+        label={t('admin.title')}
         items={[
-          { label: 'Users', value: stats.totalUsers },
-          { label: 'Officers', value: stats.officers, detail: `${stats.assignedOfficers} assigned, ${stats.unassignedOfficers} free` },
-          { label: 'Supervisors', value: stats.supervisors },
-          { label: 'Administrators', value: stats.admins },
-          { label: 'Active posts', value: `${stats.activePosts}/${stats.totalPosts}`, detail: `${stats.totalInspections} inspections, ${stats.openIncidents} open incidents` },
+          { label: t('admin.accounts'), value: stats.totalUsers },
+          { label: roleLabel('officer'), value: stats.officers, detail: `${stats.assignedOfficers} / ${stats.unassignedOfficers}` },
+          { label: roleLabel('supervisor'), value: stats.supervisors },
+          { label: roleLabel('admin'), value: stats.admins },
+          { label: t('dashboard.stat.activePosts'), value: `${stats.activePosts}/${stats.totalPosts}`, detail: `${stats.totalInspections} / ${stats.openIncidents}` },
         ]}
       />
 
       {/* Filters */}
       <Card
-        title="Find a user"
+        title={t('admin.findUser')}
         action={
           <Button
             variant="ghost"

@@ -1,3 +1,5 @@
+import { computeSha256Hex } from './evidenceIntegrity';
+
 export type MediaKind = 'document' | 'vehicle_photo' | 'video';
 
 export interface StoredMediaRecord {
@@ -8,6 +10,8 @@ export interface StoredMediaRecord {
   size: number;
   blob: Blob;
   durationSec?: number;
+  /** Client-computed SHA-256 hex digest at upload time (not server-verified). */
+  sha256?: string;
   createdAt: string;
 }
 
@@ -242,6 +246,13 @@ export async function saveMediaFile(
   durationSec?: number
 ): Promise<StoredMediaRecord> {
   const db = await openMediaDb();
+  // Compute SHA-256 locally at upload time (gracefully omit if Web Crypto is unavailable).
+  let sha256: string | undefined;
+  try {
+    sha256 = await computeSha256Hex(file);
+  } catch {
+    sha256 = undefined;
+  }
   const record: StoredMediaRecord = {
     id: createMediaId(kind),
     kind,
@@ -250,6 +261,7 @@ export async function saveMediaFile(
     size: file.size,
     blob: file,
     durationSec,
+    sha256,
     createdAt: new Date().toISOString(),
   };
 

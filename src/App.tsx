@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { AppLayout } from './components/layout/AppLayout';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
 import { ROLE_HOME, ROUTE_ACCESS } from './config/routes';
+import { useI18n } from './i18n';
 import { useAppStore } from './store';
 
 // Route-level lazy loading keeps initial login/shell payload light while
@@ -40,6 +41,7 @@ const AdminPage = lazy(() =>
 );
 
 function RouteLoader({ fullScreen = false }: { fullScreen?: boolean }) {
+  const { t } = useI18n();
   return (
     <div
       role="status"
@@ -51,7 +53,7 @@ function RouteLoader({ fullScreen = false }: { fullScreen?: boolean }) {
       }
     >
       <Loader2 className="h-6 w-6 animate-spin text-navy-700" aria-hidden="true" />
-      <p className="text-sm font-medium text-slate-600">Loading page...</p>
+      <p className="text-sm font-medium text-slate-600">{t('app.loading')}</p>
     </div>
   );
 }

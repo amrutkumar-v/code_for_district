@@ -161,3 +161,40 @@
   src: url('./assets/fonts/ibm-plex-mono-latin-700-normal.woff2') format('woff2');
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
+
+/* Noto Sans Kannada, self-hosted (SIL OFL 1.1, see assets/fonts/LICENSE-noto-sans-kannada.txt). */
+@font-face {
+  font-family: 'Noto Sans Kannada';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/noto-sans-kannada-kannada-400-normal.woff2') format('woff2');
+  unicode-range: U+0951-0952,U+0964-0965,U+0C80-0C8C,U+0C8E-0C90,U+0C92-0CA8,U+0CAA-0CB3,U+0CB5-0CB9,U+0CBC-0CC4,U+0CC6-0CC8,U+0CCA-0CCD,U+0CD5-0CD6,U+0CDD-0CDE,U+0CE0-0CE3,U+0CE6-0CEF,U+0CF1-0CF3,U+1CD0,U+1CD2,U+1CDA,U+1CF2,U+1CF4,U+200B-200D,U+25CC,U+A830-A835;
+}
+
+@font-face {
+  font-family: 'Noto Sans Kannada';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/noto-sans-kannada-kannada-500-normal.woff2') format('woff2');
+  unicode-range: U+0951-0952,U+0964-0965,U+0C80-0C8C,U+0C8E-0C90,U+0C92-0CA8,U+0CAA-0CB3,U+0CB5-0CB9,U+0CBC-0CC4,U+0CC6-0CC8,U+0CCA-0CCD,U+0CD5-0CD6,U+0CDD-0CDE,U+0CE0-0CE3,U+0CE6-0CEF,U+0CF1-0CF3,U+1CD0,U+1CD2,U+1CDA,U+1CF2,U+1CF4,U+200B-200D,U+25CC,U+A830-A835;
+}
+
+@font-face {
+  font-family: 'Noto Sans Kannada';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/noto-sans-kannada-kannada-600-normal.woff2') format('woff2');
+  unicode-range: U+0951-0952,U+0964-0965,U+0C80-0C8C,U+0C8E-0C90,U+0C92-0CA8,U+0CAA-0CB3,U+0CB5-0CB9,U+0CBC-0CC4,U+0CC6-0CC8,U+0CCA-0CCD,U+0CD5-0CD6,U+0CDD-0CDE,U+0CE0-0CE3,U+0CE6-0CEF,U+0CF1-0CF3,U+1CD0,U+1CD2,U+1CDA,U+1CF2,U+1CF4,U+200B-200D,U+25CC,U+A830-A835;
+}
+
+@font-face {
+  font-family: 'Noto Sans Kannada';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/noto-sans-kannada-kannada-700-normal.woff2') format('woff2');
+  unicode-range: U+0951-0952,U+0964-0965,U+0C80-0C8C,U+0C8E-0C90,U+0C92-0CA8,U+0CAA-0CB3,U+0CB5-0CB9,U+0CBC-0CC4,U+0CC6-0CC8,U+0CCA-0CCD,U+0CD5-0CD6,U+0CDD-0CDE,U+0CE0-0CE3,U+0CE6-0CEF,U+0CF1-0CF3,U+1CD0,U+1CD2,U+1CDA,U+1CF2,U+1CF4,U+200B-200D,U+25CC,U+A830-A835;
+}

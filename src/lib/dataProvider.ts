@@ -1,13 +1,24 @@
 import type {
+  AppLanguagePreference,
+  AuditLogEntry,
   CheckPost,
   CheckpostRouteEstimate,
+  CoordinationMessage,
+  CoordMessagePriority,
+  CoordMessageType,
+  CorrectableInspectionField,
+  EvidenceMetadataRecord,
   Incident,
+  IncidentCategory,
   IncidentStatus,
   Inspection,
+  InspectionCorrection,
   JourneyAlert,
   JourneyAlertStatus,
   JourneyEvent,
   JourneyLeg,
+  SeizureDisposition,
+  SeizureItemRecord,
   TravelTimeAnomaly,
   TravelTimeExplanationCategory,
   TravelTimeReviewStatus,
@@ -48,6 +59,67 @@ export interface HydratedWorkspaceSnapshot {
   journeyLegs: JourneyLeg[];
   travelTimeAnomalies: TravelTimeAnomaly[];
   routeEstimates: CheckpostRouteEstimate[];
+  evidenceRecords?: EvidenceMetadataRecord[];
+  inspectionCorrections?: InspectionCorrection[];
+  seizureItems?: SeizureItemRecord[];
+  coordMessages?: CoordinationMessage[];
+  auditLogs?: AuditLogEntry[];
+}
+
+export interface CreateSeizureItemRequest {
+  incidentId: string;
+  inspectionId: string;
+  checkPostId: string;
+  itemCategory: IncidentCategory;
+  description: string;
+  quantity: number;
+  unit: string;
+  reportedAmountOrValue?: number;
+  disposition: Extract<SeizureDisposition, 'reported' | 'referred_for_examination'>;
+  evidenceIds: string[];
+  custodyLocation?: string;
+  receiptRefNo?: string;
+  note?: string;
+}
+
+export interface UpdateSeizureDispositionRequest {
+  disposition: SeizureDisposition;
+  note: string;
+  location?: string;
+  referenceNo?: string;
+  subsequentAction?: string;
+  finalDisposition?: string;
+  closureNotes?: string;
+  authorize?: boolean;
+  rejectAuthorization?: boolean;
+}
+
+export interface CreateCoordMessageRequest {
+  type: CoordMessageType;
+  priority: CoordMessagePriority;
+  targetCheckPostId?: string;
+  incidentId?: string;
+  subject: string;
+  body: string;
+  requiresAcknowledgement: boolean;
+}
+
+export interface RequestInspectionCorrectionRequest {
+  inspectionId: string;
+  field: CorrectableInspectionField;
+  originalValue: string;
+  correctedValue: string;
+  reason: string;
+}
+
+export interface ConsolidatedReportQuery {
+  from?: string;
+  to?: string;
+  checkPostId?: string;
+  policeStation?: string;
+  category?: 'all' | IncidentCategory;
+  q?: string;
+  language?: 'en' | 'kn';
 }
 
 export interface SubmitInspectionRequest {
@@ -132,6 +204,28 @@ export interface DataProvider {
     params: { from?: string; to?: string; taluk?: string; checkPostId?: string; category?: GeoEventCategory },
     signal?: AbortSignal
   ): Promise<DistrictGeoAnalyticsResult>;
+  // Phase 9 — Evidence integrity, inspection corrections & append-only audit
+  recordEvidenceMetadata(record: Omit<EvidenceMetadataRecord, 'history'>): Promise<EvidenceMetadataRecord>;
+  verifyEvidenceHash(mediaId: string, expectedSha256: string): Promise<EvidenceMetadataRecord>;
+  requestInspectionCorrection(req: RequestInspectionCorrectionRequest): Promise<InspectionCorrection>;
+  reviewInspectionCorrection(
+    correctionId: string,
+    decision: 'approved' | 'rejected',
+    approvalNote: string
+  ): Promise<InspectionCorrection>;
+  fetchAuditLogs(params?: { entityType?: string; entityId?: string; checkPostId?: string; from?: string; to?: string }): Promise<AuditLogEntry[]>;
+  // Phase 11 — Digital seizure & custody records
+  fetchSeizureItems(params?: { incidentId?: string; checkPostId?: string; disposition?: SeizureDisposition }): Promise<SeizureItemRecord[]>;
+  createSeizureItem(req: CreateSeizureItemRequest): Promise<SeizureItemRecord>;
+  updateSeizureDisposition(id: string, req: UpdateSeizureDispositionRequest): Promise<SeizureItemRecord>;
+  // Phase 12 — Real-time operational coordination
+  fetchCoordinationMessages(params?: { unresolvedOnly?: boolean; checkPostId?: string; incidentId?: string }): Promise<CoordinationMessage[]>;
+  sendCoordinationMessage(req: CreateCoordMessageRequest): Promise<CoordinationMessage>;
+  acknowledgeCoordinationMessage(id: string, responseNote?: string): Promise<CoordinationMessage>;
+  resolveCoordinationMessage(id: string, resolutionNote: string): Promise<CoordinationMessage>;
+  // Phase 10 & Phase 8 — Consolidated reports & language preference
+  fetchConsolidatedReport(query: ConsolidatedReportQuery, signal?: AbortSignal): Promise<Record<string, unknown>>;
+  updateLanguagePreference(pref: AppLanguagePreference): Promise<AppLanguagePreference>;
 }
 
 /**
@@ -275,6 +369,98 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
         query: params,
         signal,
       });
+    },
+
+    recordEvidenceMetadata(record) {
+      return client.post<EvidenceMetadataRecord>('/api/evidence/metadata', record);
+    },
+
+    verifyEvidenceHash(mediaId, expectedSha256) {
+      return client.post<EvidenceMetadataRecord>(
+        `/api/media/${encodeURIComponent(mediaId)}/verify`,
+        { expectedSha256 }
+      );
+    },
+
+    requestInspectionCorrection(req) {
+      return client.post<InspectionCorrection>(
+        `/api/inspections/${encodeURIComponent(req.inspectionId)}/corrections`,
+        req,
+        { idempotencyKey: generateIdempotencyKey('cor') }
+      );
+    },
+
+    reviewInspectionCorrection(correctionId, decision, approvalNote) {
+      return client.patch<InspectionCorrection>(
+        `/api/inspection-corrections/${encodeURIComponent(correctionId)}`,
+        { approvalStatus: decision, approvalNote }
+      );
+    },
+
+    async fetchAuditLogs(params) {
+      const res = await client.get<AuditLogEntry[] | { items: AuditLogEntry[] }>('/api/audit-logs', {
+        query: params,
+      });
+      return unwrapList(res);
+    },
+
+    async fetchSeizureItems(params) {
+      const res = await client.get<SeizureItemRecord[] | { items: SeizureItemRecord[] }>('/api/seizures', {
+        query: params,
+      });
+      return unwrapList(res);
+    },
+
+    createSeizureItem(req) {
+      return client.post<SeizureItemRecord>('/api/seizures', req, {
+        idempotencyKey: generateIdempotencyKey('sz'),
+      });
+    },
+
+    updateSeizureDisposition(id, req) {
+      return client.patch<SeizureItemRecord>(
+        `/api/seizures/${encodeURIComponent(id)}`,
+        req
+      );
+    },
+
+    async fetchCoordinationMessages(params) {
+      const res = await client.get<CoordinationMessage[] | { items: CoordinationMessage[] }>(
+        '/api/coordination/messages',
+        { query: params }
+      );
+      return unwrapList(res);
+    },
+
+    sendCoordinationMessage(req) {
+      return client.post<CoordinationMessage>('/api/coordination/messages', req, {
+        idempotencyKey: generateIdempotencyKey('msg'),
+      });
+    },
+
+    acknowledgeCoordinationMessage(id, responseNote) {
+      return client.post<CoordinationMessage>(
+        `/api/coordination/messages/${encodeURIComponent(id)}/acknowledge`,
+        { responseNote }
+      );
+    },
+
+    resolveCoordinationMessage(id, resolutionNote) {
+      return client.post<CoordinationMessage>(
+        `/api/coordination/messages/${encodeURIComponent(id)}/resolve`,
+        { resolutionNote }
+      );
+    },
+
+    fetchConsolidatedReport(query, signal) {
+      return client.get<Record<string, unknown>>('/api/reports/consolidated', {
+        query: { ...query },
+        signal,
+      });
+    },
+
+    updateLanguagePreference(pref) {
+      return client.put<AppLanguagePreference>('/api/users/me/preferences', pref);
     },
   };
 }

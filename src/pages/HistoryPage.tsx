@@ -9,7 +9,9 @@ import {
   RotateCcw,
   Search,
 } from 'lucide-react';
+import { InspectionCorrectionPanel } from '../components/audit/InspectionCorrectionPanel';
 import { MediaEvidenceList } from '../components/field/MediaEvidenceList';
+import { useI18n } from '../i18n';
 import {
   Badge,
   Button,
@@ -68,6 +70,7 @@ function dateDaysAgoInput(days: number): string {
 }
 
 export function HistoryPage() {
+  const { t, resultLabel } = useI18n();
   const currentUser = useAppStore((s) => s.currentUser);
   const checkPosts = useAppStore((s) => s.checkPosts);
   const users = useAppStore((s) => s.users);
@@ -313,25 +316,25 @@ export function HistoryPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Inspection history"
+        title={t('history.title')}
         subtitle={
           isOfficer
             ? officerAssignedPostName
-              ? `Showing records restricted to your assigned check post: ${officerAssignedPostName}.`
-              : 'No check post is currently assigned to your account.'
-            : 'Search and audit inspections across all Shivamogga district check posts.'
+              ? t('history.subtitleOfficer', { post: officerAssignedPostName })
+              : t('history.subtitleOfficerUnassigned')
+            : t('history.subtitleAll')
         }
         badge={
           <div className="flex flex-wrap gap-2">
             <Badge variant="neutral" dot={false}>
-              Simulated Checks
+              {t('common.fictionalNotice')}
             </Badge>
           </div>
         }
         actions={
           <Link to="/inspect">
             <Button size="sm" className="min-h-[44px] sm:min-h-[38px]">
-              New Inspection
+              {t('history.newInspection')}
             </Button>
           </Link>
         }
@@ -354,36 +357,36 @@ export function HistoryPage() {
 
       {/* Outcome figures double as the outcome filter */}
       <StatStrip
-        label="Matching records by outcome"
+        label={t('history.matchingRecords')}
         items={[
           {
-            label: 'Matching records',
+            label: t('history.matchingRecords'),
             value: summary.total,
             onSelect: () => setSelectedResult('all'),
             selected: selectedResult === 'all',
           },
           {
-            label: 'Cleared',
+            label: resultLabel('cleared'),
             value: summary.cleared,
             tone: 'green',
             onSelect: () => setSelectedResult('cleared'),
             selected: selectedResult === 'cleared',
           },
           {
-            label: 'Suspected violation',
+            label: resultLabel('suspected'),
             value: summary.suspected,
             tone: 'red',
             onSelect: () => setSelectedResult('suspected'),
             selected: selectedResult === 'suspected',
           },
-          { label: 'Cash recorded', value: INR_FORMATTER.format(summary.totalCash) },
+          { label: t('dashboard.stat.cash'), value: INR_FORMATTER.format(summary.totalCash) },
         ]}
       />
 
       {/* Filters */}
       <Card
-        title="Find records"
-        subtitle="Vehicle number search ignores spaces, hyphens, and letter case."
+        title={t('history.findRecords')}
+        subtitle={t('history.searchHint')}
         action={
           <Button
             variant="ghost"
@@ -392,7 +395,7 @@ export function HistoryPage() {
             leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
             onClick={handleResetFilters}
           >
-            Reset filters
+            {t('common.resetFilters')}
           </Button>
         }
       >
@@ -802,7 +805,20 @@ export function HistoryPage() {
                   </p>
                 </div>
               </div>
+              {selectedInspection.transportDocObservation && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs">
+                  <p className="font-semibold text-slate-600">
+                    {t('inspect.transportDocObs')}
+                  </p>
+                  <p className="mt-0.5 text-slate-800 whitespace-pre-wrap break-words">
+                    {selectedInspection.transportDocObservation}
+                  </p>
+                </div>
+              )}
             </section>
+
+            {/* Phase 9: Inspection Correction History */}
+            <InspectionCorrectionPanel inspection={selectedInspection} />
 
             {/* Vehicle photos & video evidence */}
             {(selectedInspection.photos.length > 0 ||

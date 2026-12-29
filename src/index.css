@@ -8,8 +8,8 @@
  * identity and the active location, status hues are reserved for status only.
  */
 @theme {
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", "Noto Sans Kannada", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", "Noto Sans Kannada", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 
   --color-navy-950: #081326;
@@ -147,6 +147,19 @@ select.ecpms-select::picker-icon {
   .no-print {
     display: none !important;
   }
+  .print-full-text {
+    display: block !important;
+    overflow: visible !important;
+    -webkit-line-clamp: unset !important;
+    line-clamp: unset !important;
+    max-width: none !important;
+    white-space: normal !important;
+    word-break: break-word !important;
+  }
+}
+
+html[lang="kn"] body {
+  line-height: 1.55;
 }
 
 /* Map marker de-cluttering: a nudged label keeps a leader line back to its true position. */

@@ -1,5 +1,15 @@
 import { ENV_CONFIG, type RealtimeProtocol } from '../config/env';
-import type { JourneyRealtimeEvent } from '../types';
+import type { CoordinationRealtimeEventType, JourneyRealtimeEvent } from '../types';
+
+export interface DomainRealtimeEnvelope {
+  id: string;
+  type: JourneyRealtimeEvent['type'] | CoordinationRealtimeEventType;
+  entityId: string;
+  occurredAt: string;
+  summary: string;
+  checkpostId?: string;
+  payload?: unknown;
+}
 
 export type RealtimeConnectionStatus =
   | 'disconnected'
@@ -16,6 +26,8 @@ export interface RealtimeAdapterOptions {
   maxRetries?: number;
   dedupeCapacity?: number;
   onEvent: (event: JourneyRealtimeEvent) => void;
+  /** Optional handler for Phase 9/11/12 scoped coordination, seizure, correction & evidence events. */
+  onDomainEvent?: (event: DomainRealtimeEnvelope) => void;
   onStatusChange?: (status: RealtimeConnectionStatus, detail?: string) => void;
   /** Called after reconnecting so frontend can reconcile missed events via REST. */
   onReconnect?: () => void;
@@ -86,27 +98,33 @@ export function createRealtimeAdapter(
       return;
     }
     if (!parsed || typeof parsed !== 'object') return;
-    const ev = parsed as Partial<JourneyRealtimeEvent>;
-    if (!ev.id || !ev.type || !ev.journeyId || !ev.occurredAt) return;
+    const raw = parsed as Partial<JourneyRealtimeEvent & DomainRealtimeEnvelope>;
+    if (!raw.id || !raw.type || !raw.occurredAt) return;
 
     // Duplicate event protection
-    if (seenIds.has(ev.id)) return;
-    seenIds.add(ev.id);
-    seenQueue.push(ev.id);
+    if (seenIds.has(raw.id)) return;
+    seenIds.add(raw.id);
+    seenQueue.push(raw.id);
     if (seenQueue.length > dedupeCapacity) {
       const oldest = seenQueue.shift();
       if (oldest) seenIds.delete(oldest);
     }
 
-    // Stale event protection per journey
-    const ts = new Date(ev.occurredAt).getTime();
-    if (!Number.isNaN(ts)) {
-      const prevTs = latestTimestampByJourney.get(ev.journeyId) ?? 0;
-      if (ts < prevTs) return;
-      latestTimestampByJourney.set(ev.journeyId, ts);
+    if (raw.journeyId) {
+      // Stale event protection per journey
+      const ts = new Date(raw.occurredAt).getTime();
+      if (!Number.isNaN(ts)) {
+        const prevTs = latestTimestampByJourney.get(raw.journeyId) ?? 0;
+        if (ts < prevTs) return;
+        latestTimestampByJourney.set(raw.journeyId, ts);
+      }
+      options.onEvent(raw as JourneyRealtimeEvent);
+      return;
     }
 
-    options.onEvent(ev as JourneyRealtimeEvent);
+    if (raw.entityId && options.onDomainEvent) {
+      options.onDomainEvent(raw as DomainRealtimeEnvelope);
+    }
   };
 
   const scheduleReconnect = (detail: string) => {

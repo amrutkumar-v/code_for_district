@@ -26,7 +26,13 @@ import {
   type InspectJourneyMode,
   type TravelTimePreview,
 } from '../components/journey/JourneyLookupPanel';
+import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
 import { PlateOcrPanel } from '../components/field/PlateOcrPanel';
+import { useI18n } from '../i18n';
+import {
+  findDuplicateEvidenceInScope,
+  formatShortHash,
+} from '../lib/evidenceIntegrity';
 import {
   Badge,
   Button,
@@ -78,6 +84,7 @@ import {
   inspectionOutcome,
   violationIssues,
   type CheckpostRouteEstimate,
+  type EvidenceMetadataRecord,
   type Incident,
   type IncidentCategory,
   type Inspection,
@@ -114,6 +121,9 @@ interface MediaPreviewItem {
   size: number;
   url: string;
   durationSec?: number;
+  sha256?: string;
+  duplicateOfMediaId?: string;
+  duplicateOfRef?: string;
 }
 
 interface PreviewModalState {
@@ -143,6 +153,7 @@ interface PersistedDraft {
   cashPurpose: string;
   goods: string;
   remarks: string;
+  transportDocObservation?: string;
   photoIds: string[];
   videoId: string | null;
   evidenceIds?: string[];
@@ -214,10 +225,13 @@ function removeDraft(key: string): void {
 }
 
 export function InspectPage() {
+  const { t } = useI18n();
   const currentUser = useAppStore((s) => s.currentUser);
   const checkPosts = useAppStore((s) => s.checkPosts);
   const inspections = useAppStore((s) => s.inspections);
   const incidents = useAppStore((s) => s.incidents);
+  const evidenceRecords = useAppStore((s) => s.evidenceRecords);
+  const registerEvidenceMetadata = useAppStore((s) => s.registerEvidenceMetadata);
   const journeys = useAppStore((s) => s.journeys);
   const journeyEvents = useAppStore((s) => s.journeyEvents);
   const journeyAlerts = useAppStore((s) => s.journeyAlerts);
@@ -261,6 +275,7 @@ export function InspectPage() {
   const [cashPurpose, setCashPurpose] = useState<string>('');
   const [goods, setGoods] = useState<string>('');
   const [remarks, setRemarks] = useState<string>('');
+  const [transportDocObservation, setTransportDocObservation] = useState<string>('');
 
   const [vehiclePhotos, setVehiclePhotos] = useState<MediaPreviewItem[]>([]);
   const [photoError, setPhotoError] = useState<string>('');
@@ -437,6 +452,7 @@ export function InspectPage() {
       setCashPurpose(saved.cashPurpose ?? '');
       setGoods(saved.goods ?? '');
       setRemarks(saved.remarks ?? '');
+      setTransportDocObservation(saved.transportDocObservation ?? '');
       setVehiclePhotos(photoMedia.items);
       setVideoItem(restoredVideo);
       setPdfFiles(pdfMedia.items);
@@ -556,6 +572,7 @@ export function InspectPage() {
         cashPurpose,
         goods,
         remarks,
+        transportDocObservation,
         photoIds: vehiclePhotos.map((p) => p.id),
         videoId: videoItem?.id ?? null,
         evidenceIds: pdfFiles.map((f) => f.id),
@@ -663,6 +680,21 @@ export function InspectPage() {
     setPassengers((prev) => prev.filter((_, i) => i !== index));
   };
 
+  // Duplicate check helper (permitted scope: officers see only their assigned check post)
+  const checkDuplicateAttachment = (sha256: string | undefined, excludeId: string) => {
+    if (!sha256) return null;
+    const scopeCheckPostId =
+      currentUser?.role === 'officer' ? currentUser.checkPostId : undefined;
+    return findDuplicateEvidenceInScope({
+      sha256,
+      excludeMediaId: excludeId,
+      evidenceRecords,
+      inspections,
+      incidents,
+      scopeCheckPostId,
+    });
+  };
+
   // Handlers: PDF evidence
   const handlePdfFiles = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -686,12 +718,16 @@ export function InspectPage() {
       }
       try {
         const record = await saveMediaFile(file, 'document');
+        const dup = checkDuplicateAttachment(record.sha256, record.id);
         saved.push({
           id: record.id,
           name: record.name,
           mimeType: record.mimeType,
           size: record.size,
           url: createTrackedObjectUrl(record.blob),
+          sha256: record.sha256,
+          duplicateOfMediaId: dup?.existing.mediaId,
+          duplicateOfRef: dup?.matchRef,
         });
       } catch (err) {
         errors.push(err instanceof Error ? err.message : `Failed to save "${file.name}".`);
@@ -742,12 +778,16 @@ export function InspectPage() {
       }
       try {
         const record = await saveMediaFile(file, 'vehicle_photo');
+        const dup = checkDuplicateAttachment(record.sha256, record.id);
         saved.push({
           id: record.id,
           name: record.name,
           mimeType: record.mimeType,
           size: record.size,
           url: createTrackedObjectUrl(record.blob),
+          sha256: record.sha256,
+          duplicateOfMediaId: dup?.existing.mediaId,
+          duplicateOfRef: dup?.matchRef,
         });
       } catch (err) {
         errors.push(
@@ -800,6 +840,7 @@ export function InspectPage() {
 
     try {
       const record = await saveMediaFile(file, 'video', validation.durationSec);
+      const dup = checkDuplicateAttachment(record.sha256, record.id);
       const previousVideo = videoItem;
       const nextPreview: MediaPreviewItem = {
         id: record.id,
@@ -808,6 +849,9 @@ export function InspectPage() {
         size: record.size,
         url: createTrackedObjectUrl(record.blob),
         durationSec: record.durationSec,
+        sha256: record.sha256,
+        duplicateOfMediaId: dup?.existing.mediaId,
+        duplicateOfRef: dup?.matchRef,
       };
       setVideoItem(nextPreview);
 
@@ -900,6 +944,7 @@ export function InspectPage() {
     setCashPurpose('');
     setGoods('');
     setRemarks('');
+    setTransportDocObservation('');
     setVehiclePhotos([]);
     setPhotoError('');
     setPhotoUploading(false);
@@ -1388,11 +1433,67 @@ export function InspectPage() {
           ...(savedIssues ? { issues: savedIssues } : {}),
           ...(savedIssueDescription ? { issueDescription: savedIssueDescription } : {}),
           remarks: remarks.trim() || savedIssueDescription || '',
+          transportDocObservation: transportDocObservation.trim() || undefined,
           result,
         },
         incident: incidentPayload,
         journeyAction,
       });
+
+      // Phase 9: Persist client-side SHA-256 metadata & duplicate flags for attached evidence
+      const nowIso = inspection.createdAt;
+      const officerId = inspection.officerId;
+      const buildMeta = (
+        item: MediaPreviewItem,
+        kind: EvidenceMetadataRecord['kind']
+      ): EvidenceMetadataRecord => ({
+        mediaId: item.id,
+        originalFilename: item.name,
+        mimeType: item.mimeType,
+        sizeBytes: item.size,
+        durationSec: item.durationSec,
+        kind,
+        sha256: item.sha256 ?? 'unavailable',
+        hashSource: 'client_local',
+        verificationStatus: item.sha256 ? 'local_unverified' : 'unavailable',
+        uploadedAt: nowIso,
+        uploadedBy: officerId,
+        checkPostId: inspection.checkPostId,
+        inspectionId: inspection.id,
+        incidentId: incident?.id,
+        duplicateOfMediaId: item.duplicateOfMediaId,
+        duplicateOfRef: item.duplicateOfRef,
+        history: [
+          {
+            id: `evh-${item.id}-up`,
+            time: nowIso,
+            actorId: officerId,
+            action: 'uploaded',
+            note: item.sha256
+              ? `Uploaded with local SHA-256 ${item.sha256.slice(0, 12)}… (not server-verified).`
+              : 'Uploaded without Web Crypto SHA-256 (browser unavailable).',
+          },
+          ...(item.duplicateOfRef
+            ? [
+                {
+                  id: `evh-${item.id}-dup`,
+                  time: nowIso,
+                  actorId: officerId,
+                  action: 'duplicate_flagged' as const,
+                  note: `Matches existing attachment SHA-256 in permitted scope (${item.duplicateOfRef}).`,
+                },
+              ]
+            : []),
+        ],
+      });
+      const metaRecords: EvidenceMetadataRecord[] = [
+        ...vehiclePhotos.map((p) => buildMeta(p, 'vehicle_photo')),
+        ...(videoItem ? [buildMeta(videoItem, 'video')] : []),
+        ...pdfFiles.map((f) => buildMeta(f, 'document')),
+      ];
+      if (metaRecords.length > 0) {
+        registerEvidenceMetadata(metaRecords);
+      }
 
       // Clear local draft on success while keeping submitted media blobs in IndexedDB
       removeDraft(storageKey);
@@ -1808,10 +1909,11 @@ export function InspectPage() {
   }
 
   return (
+    <div className="space-y-6">
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       <PageHeader
-        title="New vehicle inspection"
-        subtitle="Work down the six steps. Only the vehicle number, driver name and decision are required."
+        title={t('inspect.title')}
+        subtitle={t('inspect.subtitle')}
         badge={
           <div className="flex flex-wrap gap-2">
             {draftSavedAt && (
@@ -2699,6 +2801,27 @@ export function InspectPage() {
         subtitle="Record declared cash, cargo/goods carried, and general inspection notes."
       >
         <div className="space-y-4">
+          <div className="rounded-lg border border-navy-100 bg-navy-50/60 px-3.5 py-2.5 text-xs text-navy-900">
+            <p className="font-semibold">{t('inspect.module3NoteTitle')}</p>
+            <p className="mt-0.5 text-slate-700">{t('inspect.module3NoteBody')}</p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="transport-doc-observation"
+              className="text-xs font-semibold text-slate-800"
+            >
+              {t('inspect.transportDocObs')} ({t('common.optional')})
+            </label>
+            <textarea
+              id="transport-doc-observation"
+              rows={2}
+              value={transportDocObservation}
+              onChange={(e) => setTransportDocObservation(e.target.value)}
+              placeholder={t('inspect.transportDocObsPlaceholder')}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 hover:border-slate-400 focus:border-navy-700"
+            />
+            <p className="text-[11px] text-slate-500">{t('inspect.transportDocObsHint')}</p>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Input
               label="Cash Amount (₹)"
@@ -2755,8 +2878,8 @@ export function InspectPage() {
       {/* Section 5: Vehicle Photos & Inspection Video */}
       <Card
         id="step-media"
-        title="5. Photos, video and PDF evidence"
-        subtitle="Media is stored locally in IndexedDB on this device; only file IDs are saved in the shared store."
+        title={`5. ${t('inspect.section.evidence')}`}
+        subtitle={t('inspect.hashNotice')}
       >
         <div className="space-y-6">
           {/* Vehicle photos */}
@@ -2825,6 +2948,16 @@ export function InspectPage() {
                         <p className="text-[11px] text-slate-500">
                           {formatFileSize(photo.size)}
                         </p>
+                        {photo.sha256 && (
+                          <p className="truncate font-mono text-[9.5px] text-slate-500">
+                            SHA-256: {formatShortHash(photo.sha256, 6)}
+                          </p>
+                        )}
+                        {photo.duplicateOfRef && (
+                          <p className="text-[10px] font-semibold text-amber-800">
+                            {t('inspect.duplicateAttachmentAlert', { ref: photo.duplicateOfRef })}
+                          </p>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -2896,7 +3029,13 @@ export function InspectPage() {
                         ? `${videoItem.durationSec.toFixed(1)}s • `
                         : ''}
                       {formatFileSize(videoItem.size)}
+                      {videoItem.sha256 ? ` • SHA-256: ${formatShortHash(videoItem.sha256, 8)}` : ''}
                     </p>
+                    {videoItem.duplicateOfRef && (
+                      <p className="text-[10.5px] font-semibold text-amber-800">
+                        {t('inspect.duplicateAttachmentAlert', { ref: videoItem.duplicateOfRef })}
+                      </p>
+                    )}
                   </div>
                   <Button
                     variant="secondary"
@@ -2963,7 +3102,15 @@ export function InspectPage() {
                       >
                         {pdf.name}
                       </a>
-                      <p className="text-[11px] text-slate-500">{formatFileSize(pdf.size)}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {formatFileSize(pdf.size)}
+                        {pdf.sha256 ? ` • SHA-256: ${formatShortHash(pdf.sha256, 8)}` : ''}
+                      </p>
+                      {pdf.duplicateOfRef && (
+                        <p className="text-[10.5px] font-semibold text-amber-800">
+                          {t('inspect.duplicateAttachmentAlert', { ref: pdf.duplicateOfRef })}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -2984,7 +3131,7 @@ export function InspectPage() {
       {/* Section 6: Final Decision — Two Large Buttons */}
       <Card
         id="step-decision"
-        title="6. Decision"
+        title={`6. ${t('inspect.section.decision')}`}
         subtitle="Select one outcome to complete this inspection. Flagged cases remain suspected violations until confirmed by an authorized officer."
       >
         <div className="space-y-5">
@@ -3356,5 +3503,9 @@ export function InspectPage() {
         )}
       </Modal>
     </form>
+
+    {/* Phase 12: Operational Coordination Panel (outside inspection form to avoid nested forms) */}
+    <CoordinationPanel compact />
+    </div>
   );
 }

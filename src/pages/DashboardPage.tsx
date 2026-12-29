@@ -22,7 +22,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
 import { JourneyMonitoringSection } from '../components/journey/JourneyMonitoringSection';
+import { useI18n } from '../i18n';
 import {
   Badge,
   Button,
@@ -32,7 +34,6 @@ import {
   type BadgeVariant,
   type TableColumn, StatStrip } from '../components/ui';
 import {
-  CATEGORY_LABELS,
   INCIDENT_STATUS_META,
   INSPECTION_RESULT_META,
   formatCompactINR,
@@ -112,6 +113,7 @@ function DashboardChartTooltip({ active, payload, label }: ChartTooltipProps) {
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const { t, categoryLabel, incidentStatusLabel, resultLabel } = useI18n();
 
   const checkPosts = useAppStore((s) => s.checkPosts);
   const inspections = useAppStore((s) => s.inspections);
@@ -221,6 +223,9 @@ export function DashboardPage() {
   }, [incidents]);
 
   // Chart 1: Inspections by check post
+  const clearedLegend = resultLabel('cleared');
+  const suspectedLegend = resultLabel('suspected');
+
   const checkPostChartData = useMemo(() => {
     return checkPosts.map((cp) => {
       const postInspections = inspections.filter((i) => i.checkPostId === cp.id);
@@ -233,11 +238,11 @@ export function DashboardPage() {
       return {
         label: shortPostLabel(cp),
         fullName: cp.name,
-        Cleared: cleared,
-        'Suspected violation': suspected,
+        [clearedLegend]: cleared,
+        [suspectedLegend]: suspected,
       };
     });
-  }, [checkPosts, inspections]);
+  }, [checkPosts, inspections, clearedLegend, suspectedLegend]);
 
   // Chart 2: Inspections by vehicle type
   const vehicleTypeChartData = useMemo(() => {
@@ -258,12 +263,12 @@ export function DashboardPage() {
       .map(([vehicleType, tally]) => ({
         vehicleType,
         fullName: vehicleType,
-        Cleared: tally.cleared,
-        'Suspected violation': tally.suspected,
+        [clearedLegend]: tally.cleared,
+        [suspectedLegend]: tally.suspected,
         total: tally.cleared + tally.suspected,
       }))
       .sort((a, b) => b.total - a.total);
-  }, [inspections]);
+  }, [inspections, clearedLegend, suspectedLegend]);
 
   // Check post status summary table rows
   const checkPostRows = useMemo<CheckPostSummaryRow[]>(() => {
@@ -320,7 +325,7 @@ export function DashboardPage() {
           ins.cashAmount > 0 ? ` • ${formatCurrency(ins.cashAmount)}` : ''
         }`,
         checkPostName: cpName,
-        badgeLabel: outcomeMeta.label,
+        badgeLabel: resultLabel(inspectionOutcome(ins.result)),
         badgeVariant: outcomeMeta.variant,
         href: linkedIncidentId ? `/incidents/${linkedIncidentId}` : undefined,
         isLiveNew: !initialIns?.has(ins.id),
@@ -340,12 +345,12 @@ export function DashboardPage() {
         id: `act-inc-${inc.id}`,
         kind: 'incident',
         timestamp: latestEvent?.time ?? inc.createdAt,
-        title: `${CATEGORY_LABELS[inc.category]} — ${latestEvent?.action ?? 'Incident reported'}`,
+        title: `${categoryLabel(inc.category)} — ${latestEvent?.action ?? incidentStatusLabel('reported')}`,
         detail: `${linkedIns ? `${linkedIns.vehicleNo} • ` : ''}${
           latestEvent ? `${userNameMap.get(latestEvent.userId) ?? latestEvent.userId}` : ''
         }`,
         checkPostName: cpName,
-        badgeLabel: statusMeta.label,
+        badgeLabel: incidentStatusLabel(inc.status),
         badgeVariant: statusMeta.variant,
         href: `/incidents/${inc.id}`,
         isLiveNew: !initialInc?.has(inc.id),
@@ -457,11 +462,11 @@ export function DashboardPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Command Dashboard"
-        subtitle="What needs review now, and how check posts are performing across the district."
+        title={t('dashboard.title')}
+        subtitle={t('dashboard.subtitle')}
         badge={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="active">Live cross-tab sync</Badge>
+            <Badge variant="active">{t('dashboard.liveSyncBadge')}</Badge>
           </div>
         }
         actions={
@@ -472,7 +477,7 @@ export function DashboardPage() {
               leftIcon={<MapIcon className="h-4 w-4" />}
               onClick={() => navigate('/map')}
             >
-              Open Map
+              {t('dashboard.openMap')}
             </Button>
             <Button
               variant="secondary"
@@ -480,14 +485,14 @@ export function DashboardPage() {
               leftIcon={<BarChart3 className="h-4 w-4" />}
               onClick={() => navigate('/reports')}
             >
-              Reports
+              {t('app.nav.reports')}
             </Button>
             <Button
               size="sm"
               leftIcon={<ShieldAlert className="h-4 w-4" />}
               onClick={() => navigate('/incidents')}
             >
-              View Incidents ({kpis.openIncidents})
+              {t('dashboard.viewIncidents', { count: kpis.openIncidents })}
             </Button>
           </>
         }
@@ -508,18 +513,18 @@ export function DashboardPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-bold text-red-900">
                     {newlyArrivedIncidents.length === 1
-                      ? 'New suspected violation received live'
-                      : `${newlyArrivedIncidents.length} new suspected violations received live`}
+                      ? t('dashboard.liveAlertOne')
+                      : t('dashboard.liveAlertMany', { count: newlyArrivedIncidents.length })}
                   </p>
                   <Badge variant="suspected">Live alert</Badge>
                 </div>
                 <p className="text-xs text-red-800">
-                  Latest: <strong>{CATEGORY_LABELS[newlyArrivedIncidents[0].category]}</strong> at{' '}
+                  <strong>{categoryLabel(newlyArrivedIncidents[0].category)}</strong> —{' '}
                   <strong>
                     {checkPostMap.get(newlyArrivedIncidents[0].checkPostId)?.name ??
                       newlyArrivedIncidents[0].checkPostId}
                   </strong>
-                  . Only an authorized officer can confirm a violation.
+                  . {t('dashboard.liveAlertNote')}
                 </p>
               </div>
             </div>
@@ -529,7 +534,7 @@ export function DashboardPage() {
                 size="sm"
                 onClick={() => navigate(`/incidents/${newlyArrivedIncidents[0].id}`)}
               >
-                Review now
+                {t('dashboard.reviewNow')}
               </Button>
               <button
                 type="button"
@@ -598,32 +603,32 @@ export function DashboardPage() {
       )}
 
       <StatStrip
-        label="District figures"
+        label={t('dashboard.title')}
         items={[
           {
-            label: 'Unacknowledged violations',
+            label: t('dashboard.stat.reported'),
             value: kpis.reportedIncidents,
             tone: kpis.reportedIncidents > 0 ? 'red' : 'green',
-            detail: `${kpis.openIncidents} open, ${kpis.closedIncidents} closed`,
+            detail: t('dashboard.stat.reportedDetail', { open: kpis.openIncidents, closed: kpis.closedIncidents }),
             onSelect: () => navigate('/incidents'),
           },
           {
-            label: 'Vehicles inspected',
+            label: t('dashboard.stat.inspected'),
             value: kpis.totalInspections,
-            detail: `${kpis.clearedCount} cleared, ${kpis.suspectedCount} suspected`,
+            detail: t('dashboard.stat.inspectedDetail', { cleared: kpis.clearedCount, suspected: kpis.suspectedCount }),
             onSelect: () => navigate('/history'),
           },
           {
-            label: 'Active check posts',
+            label: t('dashboard.stat.activePosts'),
             value: `${kpis.activePosts} / ${kpis.totalPosts}`,
             tone: kpis.inactivePosts > 0 ? 'amber' : 'green',
-            detail: `${kpis.inactivePosts} inactive`,
+            detail: t('dashboard.stat.activePostsDetail', { inactive: kpis.inactivePosts }),
             onSelect: () => navigate('/map'),
           },
           {
-            label: 'Cash recorded',
+            label: t('dashboard.stat.cash'),
             value: formatCompactINR(kpis.totalCash),
-            detail: `${formatCompactINR(kpis.suspectedCash)} in suspected cases`,
+            detail: t('dashboard.stat.cashDetail', { suspected: formatCompactINR(kpis.suspectedCash) }),
             onSelect: () => navigate('/reports'),
           },
         ]}
@@ -641,12 +646,12 @@ export function DashboardPage() {
             <div className="flex flex-wrap items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-red-700 shrink-0" aria-hidden="true" />
               <h2 className="font-display text-[17px] font-bold text-navy-900">
-                Awaiting acknowledgement
+                {t('dashboard.queueTitle')}
               </h2>
-              <Badge variant="reported">{unacknowledgedIncidents.length} reported</Badge>
+              <Badge variant="reported">{t('dashboard.queueReportedBadge', { count: unacknowledgedIncidents.length })}</Badge>
             </div>
             <p className="text-xs text-slate-600">
-              Only an authorized officer can confirm a violation.
+              {t('dashboard.liveAlertNote')}
             </p>
           </div>
           <ul className="divide-y divide-slate-200">
@@ -662,9 +667,9 @@ export function DashboardPage() {
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="suspected">Suspected violation</Badge>
+                      <Badge variant="suspected">{t('result.suspected')}</Badge>
                       <Badge variant="navy" dot={false}>
-                        {CATEGORY_LABELS[inc.category]}
+                        {categoryLabel(inc.category)}
                       </Badge>
                       {isNew && <Badge variant="red">New</Badge>}
                       <span className="text-xs text-slate-500">
@@ -676,7 +681,7 @@ export function DashboardPage() {
                     </p>
                     <p className="text-xs text-slate-600">
                       {cpName}
-                      {linkedIns ? ` • Vehicle ${linkedIns.vehicleNo} (${linkedIns.refNo})` : ''}
+                      {linkedIns ? ` • ${linkedIns.vehicleNo} (${linkedIns.refNo})` : ''}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -686,14 +691,14 @@ export function DashboardPage() {
                       leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
                       onClick={() => updateIncident(inc.id, { status: 'acknowledged' })}
                     >
-                      Acknowledge
+                      {t('common.acknowledge')}
                     </Button>
                     <Button
                       size="sm"
                       rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
                       onClick={() => navigate(`/incidents/${inc.id}`)}
                     >
-                      Review
+                      {t('common.review')}
                     </Button>
                   </div>
                 </li>
@@ -706,7 +711,7 @@ export function DashboardPage() {
                 to="/incidents"
                 className="text-xs font-semibold text-navy-700 hover:text-navy-900"
               >
-                View all {unacknowledgedIncidents.length} reported incidents →
+                {t('dashboard.viewAllReported', { count: unacknowledgedIncidents.length })}
               </Link>
             </div>
           )}
@@ -715,10 +720,10 @@ export function DashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900">
           <span className="inline-flex items-center gap-2 font-medium">
             <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" aria-hidden="true" />
-            No unacknowledged reported incidents awaiting review.
+            {t('dashboard.queueEmpty')}
           </span>
           <Link to="/incidents" className="font-semibold text-emerald-800 hover:underline">
-            Open incident queue →
+            {t('dashboard.openIncidentQueue')}
           </Link>
         </div>
       )}
@@ -727,9 +732,9 @@ export function DashboardPage() {
       <section aria-label="Inspection charts" className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
         <Card
           className="min-w-0"
-          title="Inspections by Check Post"
-          subtitle="Cleared (green) and suspected violations (red)"
-          action={<Badge variant="neutral" dot={false}>{checkPosts.length} posts</Badge>}
+          title={t('dashboard.charts.byPost')}
+          subtitle={t('dashboard.charts.byPostSub')}
+          action={<Badge variant="neutral" dot={false}>{checkPosts.length}</Badge>}
         >
           {checkPostChartData.length === 0 ? (
             <p className="py-16 text-center text-sm text-slate-500">
@@ -759,14 +764,14 @@ export function DashboardPage() {
                     <Tooltip content={<DashboardChartTooltip />} />
                     <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                     <Bar
-                      dataKey="Cleared"
+                      dataKey={clearedLegend}
                       stackId="a"
                       fill="#059669"
                       isAnimationActive={false}
                       radius={[0, 0, 0, 0]}
                     />
                     <Bar
-                      dataKey="Suspected violation"
+                      dataKey={suspectedLegend}
                       stackId="a"
                       fill="#dc2626"
                       isAnimationActive={false}
@@ -781,11 +786,11 @@ export function DashboardPage() {
 
         <Card
           className="min-w-0"
-          title="Inspections by Vehicle Type"
-          subtitle="Cleared (green) and suspected violations (red)"
+          title={t('dashboard.charts.byVehicle')}
+          subtitle={t('dashboard.charts.byVehicleSub')}
           action={
             <Badge variant="neutral" dot={false}>
-              {vehicleTypeChartData.length} types
+              {vehicleTypeChartData.length}
             </Badge>
           }
         >
@@ -817,14 +822,14 @@ export function DashboardPage() {
                     <Tooltip content={<DashboardChartTooltip />} />
                     <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                     <Bar
-                      dataKey="Cleared"
+                      dataKey={clearedLegend}
                       stackId="v"
                       fill="#059669"
                       isAnimationActive={false}
                       radius={[0, 0, 0, 0]}
                     />
                     <Bar
-                      dataKey="Suspected violation"
+                      dataKey={suspectedLegend}
                       stackId="v"
                       fill="#dc2626"
                       isAnimationActive={false}
@@ -841,16 +846,16 @@ export function DashboardPage() {
         </div>
         <div className="min-w-0 xl:sticky xl:top-[4.5rem]">
         <Card
-          title="Live Activity Feed"
-          subtitle="Recent inspections and incident updates synced across tabs"
+          title={t('dashboard.feed.title')}
+          subtitle={t('dashboard.feed.sub')}
           padding="none"
           action={
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
               {(
                 [
-                  { id: 'all', label: 'All' },
-                  { id: 'inspection', label: 'Inspections' },
-                  { id: 'incident', label: 'Incidents' },
+                  { id: 'all', label: t('common.all') },
+                  { id: 'inspection', label: t('dashboard.feed.inspections') },
+                  { id: 'incident', label: t('dashboard.feed.incidents') },
                 ] as const
               ).map((tab) => (
                 <button
@@ -950,9 +955,12 @@ export function DashboardPage() {
       {/* P0/P1: District-Wide Vehicle Journey Monitoring */}
       <JourneyMonitoringSection />
 
+      {/* Phase 12: Real-Time Operational Coordination */}
+      <CoordinationPanel />
+
         <Card
-          title="Check Post Summary"
-          subtitle="Click a row to inspect on the map; export detailed reports from /reports"
+          title={t('dashboard.summary.title')}
+          subtitle={t('dashboard.summary.sub')}
           padding="none"
           action={
             <div className="flex items-center gap-3">

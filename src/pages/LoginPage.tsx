@@ -14,7 +14,8 @@ import {
   Settings,
 } from 'lucide-react';
 import { isBackendMode } from '../config/env';
-import { ROLE_HOME, ROLE_LABELS } from '../config/routes';
+import { ROLE_HOME } from '../config/routes';
+import { useI18n } from '../i18n';
 import { backendDataProvider } from '../lib/dataProvider';
 import { useAppStore } from '../store';
 import type { User, UserRole } from '../types';
@@ -53,6 +54,7 @@ export function LoginPage() {
   const [searchParams] = useSearchParams();
   const isExpired = searchParams.get('expired') === '1';
   const backendMode = isBackendMode();
+  const { t, lang, setLang, roleLabel } = useI18n();
 
   const currentUser = useAppStore((s) => s.currentUser);
   const users = useAppStore((s) => s.users);
@@ -186,17 +188,17 @@ export function LoginPage() {
             ECP
           </div>
           <div className="leading-tight">
-            <p className="font-display text-base font-bold">ECP Shivamogga</p>
-            <p className="text-xs text-slate-300">Shivamogga District Police</p>
+            <p className="font-display text-base font-bold">{t('app.brand')}</p>
+            <p className="text-xs text-slate-300">{t('app.org')}</p>
           </div>
         </div>
 
         <div className="mt-6 lg:mt-12">
           <h1 className="max-w-[14ch] font-display text-3xl font-bold leading-[1.08] sm:text-4xl xl:text-5xl">
-            Election Check Post Management System
+            {t('app.fullTitle')}
           </h1>
           <p className="mt-3 max-w-[46ch] text-sm leading-relaxed text-slate-300 lg:text-base">
-            Vehicle inspections, journey tracking and suspected-violation review across the district's check posts.
+            {t('login.lead')}
           </p>
         </div>
 
@@ -220,19 +222,47 @@ export function LoginPage() {
         </div>
 
         <p className="mt-4 hidden text-xs text-slate-400 lg:block">
-          Boundaries © OpenStreetMap contributors (ODbL).{backendMode ? '' : ' Check post locations are illustrative.'}
+          {t('login.osmAttribution')}{backendMode ? '' : ` ${t('login.illustrativePosts')}`}
         </p>
       </section>
 
       <main className="flex flex-1 flex-col justify-center px-4 py-6 sm:px-8 lg:px-12 lg:py-10">
         <div className="mx-auto w-full max-w-md space-y-5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant={backendMode ? 'active' : 'amber'}>
-              {backendMode ? 'Backend API mode' : 'DEMO mode'}
-            </Badge>
-            <Badge variant="neutral" dot={false}>
-              {backendMode ? 'No fictional fallback' : 'Fictional data'}
-            </Badge>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant={backendMode ? 'active' : 'amber'}>
+                {backendMode ? t('common.backendBadge') : t('common.demoBadge')}
+              </Badge>
+              <Badge variant="neutral" dot={false}>
+                {backendMode ? t('common.noFallback') : t('common.fictionalNotice')}
+              </Badge>
+            </div>
+            <div
+              role="group"
+              aria-label={t('app.lang.switch')}
+              className="inline-flex items-center rounded-md border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold"
+            >
+              <button
+                type="button"
+                aria-pressed={lang === 'en'}
+                onClick={() => setLang('en')}
+                className={`cursor-pointer rounded px-2.5 py-1 ${
+                  lang === 'en' ? 'bg-navy-900 text-white' : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                {t('app.lang.en')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={lang === 'kn'}
+                onClick={() => setLang('kn')}
+                className={`cursor-pointer rounded px-2.5 py-1 ${
+                  lang === 'kn' ? 'bg-navy-900 text-white' : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                {t('app.lang.kn')}
+              </button>
+            </div>
           </div>
 
         {/* Session expiration alert */}
@@ -243,7 +273,7 @@ export function LoginPage() {
           >
             <AlertTriangle className="h-5 w-5 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
             <p>
-              <strong>Session expired:</strong> Please sign in again to continue. Unsubmitted local drafts remain preserved on this device.
+              <strong>{t('login.sessionExpired')}</strong> {t('login.sessionExpiredBody')}
             </p>
           </div>
         )}
@@ -258,10 +288,10 @@ export function LoginPage() {
               />
               <div className="min-w-0">
                 <p className="font-semibold">
-                  Signed in as {currentUser.name} ({ROLE_LABELS[currentUser.role]})
+                  {t('login.signedInAs', { name: currentUser.name, role: roleLabel(currentUser.role) })}
                 </p>
                 <p className="text-xs text-emerald-800 mt-0.5">
-                  Continue to your workspace or choose another demo account below.
+                  {t('login.continueWorkspace')}
                 </p>
               </div>
             </div>
@@ -274,7 +304,7 @@ export function LoginPage() {
                   navigate(ROLE_HOME[currentUser.role], { replace: true })
                 }
               >
-                Go to {ROLE_HOME[currentUser.role]}
+                {t('login.goTo', { path: ROLE_HOME[currentUser.role] })}
               </Button>
               <Button
                 variant="secondary"
@@ -282,7 +312,7 @@ export function LoginPage() {
                 leftIcon={<LogOut className="h-4 w-4" />}
                 onClick={logout}
               >
-                Sign out
+                {t('app.signOut')}
               </Button>
             </div>
           </div>
@@ -293,15 +323,15 @@ export function LoginPage() {
             <section aria-labelledby="signin-title" className="space-y-4">
               <div>
                 <h2 id="signin-title" className="font-display text-2xl font-bold text-navy-900">
-                  Authorized sign-in
+                  {t('login.backendTitle')}
                 </h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  Use your official credentials. Access is decided by the server for every request.
+                  {t('login.backendSubtitle')}
                 </p>
               </div>
               <form onSubmit={(e) => void handleBackendSignIn(e)} noValidate className="space-y-4">
                 <Input
-                  label="Badge / User ID or Email"
+                  label={t('login.identifierLabel')}
                   required
                   autoComplete="username"
                   value={identifier}
@@ -309,7 +339,7 @@ export function LoginPage() {
                   className="min-h-[44px]"
                 />
                 <Input
-                  label="Password"
+                  label={t('login.passwordLabel')}
                   type="password"
                   required
                   autoComplete="current-password"
@@ -329,10 +359,10 @@ export function LoginPage() {
                   disabled={submittingBackend}
                   leftIcon={<LogIn className="h-4 w-4" />}
                 >
-                  {submittingBackend ? 'Signing in…' : 'Sign in'}
+                  {submittingBackend ? t('login.signingIn') : t('login.signIn')}
                 </Button>
                 <p className="text-[11px] text-slate-500">
-                  Credentials are sent solely to the configured backend API. Fictional demo records are never substituted on failure.
+                  {t('login.backendNote')}
                 </p>
               </form>
             </section>
@@ -341,10 +371,10 @@ export function LoginPage() {
               <section aria-labelledby="roles-title" className="space-y-3">
                 <div>
                   <h2 id="roles-title" className="font-display text-2xl font-bold text-navy-900">
-                    Sign in
+                    {t('login.demoTitle')}
                   </h2>
                   <p className="mt-1 text-sm text-slate-600">
-                    Pick a role to open its workspace. Demo accounts need no password.
+                    {t('login.demoSubtitle')}
                   </p>
                 </div>
 
@@ -365,8 +395,8 @@ export function LoginPage() {
                           <Icon className="h-5 w-5" aria-hidden="true" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold text-navy-900">{ROLE_LABELS[user.role]}</span>
-                          <span className="block text-xs leading-snug text-slate-600">{meta.description}</span>
+                          <span className="block text-sm font-semibold text-navy-900">{roleLabel(user.role)}</span>
+                          <span className="block text-xs leading-snug text-slate-600">{t(`login.roleDesc.${user.role}`)}</span>
                           <span className="mt-0.5 block text-xs text-slate-500">
                             {user.name}
                             {post ? `, ${post.policeStation}` : ''}
@@ -384,31 +414,31 @@ export function LoginPage() {
 
               <section aria-labelledby="account-title" className="space-y-3 border-t border-slate-200 pt-5">
                 <h2 id="account-title" className="text-sm font-semibold text-navy-900">
-                  Or choose a specific account
+                  {t('login.specificAccount')}
                 </h2>
                 <form onSubmit={handleFormSubmit} noValidate className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Select
-                      label="Role"
+                      label={t('login.roleFilter')}
                       value={roleFilter}
                       onChange={handleRoleFilterChange}
                       className="min-h-[44px]"
                       options={[
-                        { value: 'all', label: `All roles (${users.length})` },
+                        { value: 'all', label: t('login.allRoles', { count: users.length }) },
                         ...ROLE_ORDER.map((role) => ({
                           value: role,
-                          label: `${ROLE_LABELS[role]} (${users.filter((u) => u.role === role).length})`,
+                          label: `${roleLabel(role)} (${users.filter((u) => u.role === role).length})`,
                         })),
                       ]}
                     />
                     <Select
-                      label="Account"
+                      label={t('login.accountSelect')}
                       value={selectedUserId}
                       onChange={(e) => {
                         setSelectedUserId(e.target.value);
                         if (error) setError('');
                       }}
-                      placeholder="Select a demo user..."
+                      placeholder={t('login.selectPlaceholder')}
                       className="min-h-[44px]"
                       error={error || undefined}
                       options={filteredUsers.map((u) => ({ value: u.id, label: u.name }))}
@@ -416,14 +446,14 @@ export function LoginPage() {
                   </div>
                   {selectedUser && (
                     <p className="text-xs text-slate-600">
-                      {ROLE_LABELS[selectedUser.role]}
+                      {roleLabel(selectedUser.role)}
                       {selectedUser.checkPostId
-                        ? ` at ${getCheckPost(selectedUser.checkPostId)?.name ?? selectedUser.checkPostId}`
-                        : ', district-wide'}
+                        ? ` — ${getCheckPost(selectedUser.checkPostId)?.name ?? selectedUser.checkPostId}`
+                        : `, ${t('common.districtWide')}`}
                     </p>
                   )}
                   <Button type="submit" fullWidth size="lg" leftIcon={<LogIn className="h-4 w-4" />}>
-                    Sign in (Demo login)
+                    {t('login.demoSignInBtn')}
                   </Button>
                 </form>
 
@@ -438,7 +468,7 @@ export function LoginPage() {
                   onClick={() => setShowAllAccounts((prev) => !prev)}
                 >
                   <span>
-                    {showAllAccounts ? 'Hide full demo account list' : `Browse all ${users.length} demo accounts`}
+                    {showAllAccounts ? t('login.hideAll') : t('login.browseAll', { count: users.length })}
                   </span>
                 </Button>
 
@@ -450,7 +480,7 @@ export function LoginPage() {
                         <div key={role} className="space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-xs font-semibold text-slate-600">
-                              {ROLE_LABELS[role]}
+                              {roleLabel(role)}
                             </p>
                             <span className="text-xs font-mono text-slate-500">
                               {ROLE_HOME[role]}
@@ -483,12 +513,12 @@ export function LoginPage() {
                                       }
                                     >
                                       {post.status === 'active'
-                                        ? 'Active'
-                                        : 'Inactive'}
+                                        ? t('common.active')
+                                        : t('common.inactive')}
                                     </Badge>
                                   ) : (
                                     <Badge variant={ROLE_META[role].badgeVariant}>
-                                      {role === 'admin' ? 'Admin' : 'Supervisor'}
+                                      {roleLabel(role, true)}
                                     </Badge>
                                   )}
                                 </button>
@@ -506,13 +536,7 @@ export function LoginPage() {
 
           <footer className="space-y-2 border-t border-slate-200 pt-4 text-xs text-slate-600">
             <p>
-              {backendMode ? (
-                'Backend mode: no fictional fallback records are loaded.'
-              ) : (
-                <>
-                  DEMO mode: all names, vehicles and records are fictional. Each browser tab keeps its own session.
-                </>
-              )}
+              {backendMode ? t('login.footerBackend') : t('login.footerDemo')}
             </p>
             {resetMessage && (
               <p className="font-medium text-emerald-800" role="status">
@@ -526,7 +550,7 @@ export function LoginPage() {
                 leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
                 onClick={handleResetDemo}
               >
-                Reset demo data
+                {t('login.resetDemo')}
               </Button>
             )}
           </footer>
