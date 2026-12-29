@@ -9,6 +9,14 @@ import { maskSensitiveNumber } from './documentUtils';
 export const STANDARD_PLATE_RE = /^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/;
 export const BH_PLATE_RE = /^\d{2}BH\d{4}[A-Z]{1,2}$/;
 
+/** Official Indian 2-letter RTO state/UT prefixes (prevents misclassifying RC/POL/DL numbers as plates). */
+const VALID_INDIAN_STATE_CODES = new Set([
+  'AN', 'AP', 'AR', 'AS', 'BR', 'CG', 'CH', 'DD', 'DL', 'DN',
+  'GA', 'GJ', 'HP', 'HR', 'JH', 'JK', 'KA', 'KL', 'LA', 'LD',
+  'MH', 'ML', 'MN', 'MP', 'MZ', 'NL', 'OD', 'OR', 'PB', 'PY',
+  'RJ', 'SK', 'TN', 'TR', 'TS', 'UA', 'UK', 'UP', 'WB',
+]);
+
 const DIGIT_FIX_MAP: Record<string, string> = {
   O: '0',
   Q: '0',
@@ -98,7 +106,10 @@ export function tryCoercePlate(token: string): string | null {
   const clean = normalizePlateCompact(token);
   if (clean.length < 6 || clean.length > 12) return null;
 
-  if (STANDARD_PLATE_RE.test(clean) || BH_PLATE_RE.test(clean)) {
+  if (STANDARD_PLATE_RE.test(clean) && VALID_INDIAN_STATE_CODES.has(clean.slice(0, 2))) {
+    return clean;
+  }
+  if (BH_PLATE_RE.test(clean)) {
     return clean;
   }
 
@@ -109,7 +120,12 @@ export function tryCoercePlate(token: string): string | null {
       number,
       'digit'
     )}`;
-    if (STANDARD_PLATE_RE.test(candidate)) return candidate;
+    if (
+      STANDARD_PLATE_RE.test(candidate) &&
+      VALID_INDIAN_STATE_CODES.has(candidate.slice(0, 2))
+    ) {
+      return candidate;
+    }
   }
 
   const bhMatch = clean.match(/^([A-Z0-9]{2})([A-Z0-9]{2})([A-Z0-9]{4})([A-Z0-9]{1,2})$/);
@@ -429,6 +445,9 @@ export function parseOcrDocumentFields(
       : null;
 
   const warnings: string[] = [];
+  if (!text) {
+    warnings.push('No readable text detected — enter fields manually or re-scan with clearer lighting.');
+  }
   const plateCandidates = extractPlateCandidates(text);
   const fields: OcrFieldExtraction[] = [];
 
@@ -470,7 +489,12 @@ export function parseOcrDocumentFields(
 
   // Vehicle registration number (applicable for rc, insurance, permit)
   if (docType === 'rc' || docType === 'insurance' || docType === 'permit') {
-    const topPlate = plateCandidates[0] ? formatReadablePlate(plateCandidates[0]) : '';
+    const labeledPlateRaw = findLabeledValue(text, [
+      /\b(?:REG(?:N|ISTRATION)?\s*(?:NO|NUMBER|#)|VEH(?:ICLE)?\s*(?:NO|NUMBER|#))\s*[:\-]?\s*([A-Z0-9][A-Z0-9\s\-]{5,14})/i,
+    ]);
+    const labeledPlate = labeledPlateRaw ? tryCoercePlate(labeledPlateRaw) : null;
+    const chosenPlate = labeledPlate ?? plateCandidates[0] ?? '';
+    const topPlate = chosenPlate ? formatReadablePlate(chosenPlate) : '';
     fields.push(
       makeField('vehicleNo', 'Vehicle Registration Number', topPlate, topPlate, fullData)
     );

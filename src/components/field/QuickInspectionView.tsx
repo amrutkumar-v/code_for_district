@@ -198,13 +198,13 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
             )}
           </div>
         </div>
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
           {stages.map((st, idx) => (
             <button
               key={st.id}
               type="button"
               onClick={() => scrollToStage(st.id)}
-              className={`cursor-pointer rounded-md border px-2 py-1.5 text-left transition-colors ${
+              className={`cursor-pointer rounded-md border px-1 py-1.5 sm:px-2 text-left transition-colors min-w-0 overflow-hidden ${
                 st.done
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
                   : st.required
@@ -212,7 +212,7 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
                     : 'border-slate-200 bg-slate-50 text-slate-600'
               }`}
             >
-              <span className="block text-[10px] font-bold">
+              <span className="block truncate text-[9.5px] sm:text-[10px] font-bold">
                 {idx + 1}. {st.label}
                 {st.required ? ' *' : ''}
               </span>
@@ -344,7 +344,7 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
           {props.cashCheckStatus === 'cash_found' && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
               <Input
-                label={`${t('quick.cash.amountLabel')} *`}
+                label={t('quick.cash.amountLabel')}
                 type="number"
                 min="1"
                 step="1"

@@ -17,10 +17,7 @@ export interface FrontendEnvConfig {
 
 const DEFAULT_TIMEOUT_MS = 12_000;
 
-function readRawEnv(key: string): string {
-  // Support both Vite runtime and Node assertion scripts without crashing
-  const meta = import.meta as ImportMeta & { env?: Record<string, string | undefined> };
-  const val = meta.env?.[key];
+function trimEnv(val: unknown): string {
   return typeof val === 'string' ? val.trim() : '';
 }
 
@@ -57,21 +54,25 @@ function parseBooleanFlag(raw: string, defaultValue: boolean): boolean {
 }
 
 export function getEnvConfig(): FrontendEnvConfig {
-  const dataMode = parseDataMode(readRawEnv('VITE_DATA_MODE'));
-  const apiBaseUrl = normalizeBaseUrl(readRawEnv('VITE_API_BASE_URL'));
-  const realtimeUrl = readRawEnv('VITE_REALTIME_URL') || (apiBaseUrl ? `${apiBaseUrl}/api/events/stream` : '/api/events/stream');
-  const realtimeProtocol = parseRealtimeProtocol(readRawEnv('VITE_REALTIME_PROTOCOL'));
-  const apiTimeoutMs = parseTimeoutMs(readRawEnv('VITE_API_TIMEOUT_MS'));
+  // Literal static import.meta.env.VITE_* member accesses are required so Vite/Rolldown
+  // statically replaces them in production bundles (do NOT alias import.meta.env!).
+  const dataMode = parseDataMode(trimEnv(import.meta.env?.VITE_DATA_MODE));
+  const apiBaseUrl = normalizeBaseUrl(trimEnv(import.meta.env?.VITE_API_BASE_URL));
+  const realtimeUrl =
+    trimEnv(import.meta.env?.VITE_REALTIME_URL) ||
+    (apiBaseUrl ? `${apiBaseUrl}/api/events/stream` : '/api/events/stream');
+  const realtimeProtocol = parseRealtimeProtocol(trimEnv(import.meta.env?.VITE_REALTIME_PROTOCOL));
+  const apiTimeoutMs = parseTimeoutMs(trimEnv(import.meta.env?.VITE_API_TIMEOUT_MS));
   const enableRelevantDocChecks = parseBooleanFlag(
-    readRawEnv('VITE_ENABLE_RELEVANT_DOC_CHECKS'),
+    trimEnv(import.meta.env?.VITE_ENABLE_RELEVANT_DOC_CHECKS),
     true
   );
   const requireDriverInQuickMode = parseBooleanFlag(
-    readRawEnv('VITE_REQUIRE_DRIVER_QUICK_MODE'),
+    trimEnv(import.meta.env?.VITE_REQUIRE_DRIVER_QUICK_MODE),
     false
   );
   const requireNotRequiredDocReason = parseBooleanFlag(
-    readRawEnv('VITE_REQUIRE_DOC_NOT_REQUIRED_REASON'),
+    trimEnv(import.meta.env?.VITE_REQUIRE_DOC_NOT_REQUIRED_REASON),
     false
   );
 

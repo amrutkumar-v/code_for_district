@@ -627,12 +627,17 @@ function buildEmptyBackendData(): StoredSharedData {
   };
 }
 
-function writeSharedData(data: StoredSharedData): void {
-  if (typeof window === 'undefined' || isBackendMode()) return;
+function writeSharedData(data: StoredSharedData): string | null {
+  if (typeof window === 'undefined' || isBackendMode()) return null;
   try {
     window.localStorage.setItem(SHARED_STORAGE_KEY, JSON.stringify(data));
+    return null;
   } catch (err) {
     console.error('Failed to persist shared data to localStorage:', err);
+    if (err instanceof Error && (err.name === 'QuotaExceededError' || /quota/i.test(err.message))) {
+      return 'Browser storage quota exceeded. Changes could not be saved locally — free storage or connect a backend server.';
+    }
+    return 'Failed to save changes to local browser storage.';
   }
 }
 
@@ -764,6 +769,7 @@ function readSessionUser(users: User[]): User | null {
     if (
       typeof parsed.name === 'string' &&
       (parsed.role === 'officer' ||
+        parsed.role === 'station_roster_manager' ||
         parsed.role === 'supervisor' ||
         parsed.role === 'admin')
     ) {
@@ -796,10 +802,19 @@ function createId(prefix: string): string {
   return `${prefix}-${randomPart}`;
 }
 
-function generateInspectionRefNo(existingCount: number): string {
+function generateInspectionRefNo(existingInspections: Inspection[]): string {
   const year = new Date().getFullYear();
-  const seq = String(existingCount + 1).padStart(4, '0');
-  return `SHV-${year}-${seq}`;
+  const re = new RegExp(`^SHV-${year}-(\\d+)$`);
+  let maxSeq = 0;
+  for (const ins of existingInspections) {
+    const match = ins.refNo?.match(re);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  const nextSeq = Math.max(maxSeq, existingInspections.length) + 1;
+  return `SHV-${year}-${String(nextSeq).padStart(4, '0')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2014,10 +2029,11 @@ function applyJourneyMutation(
 
 export const useAppStore = create<AppStoreState>((set, get) => {
   const commitSharedData = (next: StoredSharedData) => {
-    writeSharedData(next);
+    const persistError = writeSharedData(next);
     set({
       ...next,
       currentUser: syncCurrentUser(get().currentUser, next.users),
+      ...(persistError ? { lastSyncError: persistError } : {}),
     });
   };
 
@@ -2129,6 +2145,10 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     },
 
     updateUser: (id, patch) => {
+      const actor = get().currentUser;
+      if (!actor || actor.role !== 'admin') {
+        return null;
+      }
       const latest = readSharedData();
       const idx = latest.users.findIndex((u) => u.id === id);
       if (idx === -1) return null;
@@ -2169,7 +2189,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       const record: Inspection = {
         ...input,
         id: input.id ?? createId('ins'),
-        refNo: input.refNo ?? generateInspectionRefNo(latest.inspections.length),
+        refNo: input.refNo ?? generateInspectionRefNo(latest.inspections),
         createdAt: input.createdAt ?? new Date().toISOString(),
       };
       const next: StoredSharedData = {
@@ -2187,7 +2207,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       const inspectionRecord: Inspection = {
         ...input,
         id: input.id ?? createId('ins'),
-        refNo: input.refNo ?? generateInspectionRefNo(latest.inspections.length),
+        refNo: input.refNo ?? generateInspectionRefNo(latest.inspections),
         createdAt,
       };
 
@@ -2249,7 +2269,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       );
       const docAuditEntries: AuditLogEntry[] = [];
       const actorRole = get().currentUser?.role ?? 'officer';
-      const auditSource = isBackendMode() ? 'server_authoritative' : 'demo_local';
+      const auditSource = 'demo_local';
       if (meaningfulDocs.length > 0) {
         docAuditEntries.push({
           id: createId('aud'),
@@ -2385,6 +2405,10 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     },
 
     updateIncident: (id, patch, timelineEntry) => {
+      const actor = get().currentUser;
+      if (!actor || (actor.role !== 'supervisor' && actor.role !== 'admin')) {
+        return null;
+      }
       const latest = readSharedData();
       const idx = latest.incidents.findIndex((inc) => inc.id === id);
       if (idx === -1) return null;
@@ -2459,7 +2483,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
             ? patch.status
             : undefined,
         reason: ev.note,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       }));
 
       const next: StoredSharedData = {
@@ -2473,7 +2497,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
 
     addCheckPost: (input) => {
       const actor = get().currentUser;
-      if (actor && actor.role !== 'admin') {
+      if (!actor || actor.role !== 'admin') {
         throw new Error('Unauthorized: Only administrators can add check posts.');
       }
       const latest = readSharedData();
@@ -2505,7 +2529,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         action: 'check_post.created',
         summary: `Created ${record.deploymentType ?? 'permanent'} checkpost "${record.name}" (${record.policeStation}, strength: ${record.requiredPersonnelStrength ?? 2}).`,
         newValue: `${record.status} | ${record.operationalStartDate ?? '—'}..${record.operationalEndDate ?? 'open'}`,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       const next: StoredSharedData = {
         ...latest,
@@ -2519,7 +2543,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
 
     updateCheckPost: (id, patch) => {
       const actor = get().currentUser;
-      if (actor && actor.role !== 'admin') {
+      if (!actor || actor.role !== 'admin') {
         return null;
       }
       const latest = readSharedData();
@@ -2579,7 +2603,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
           : `Updated checkpost "${updated.name}" (${updated.deploymentType ?? 'permanent'}, strength: ${updated.requiredPersonnelStrength ?? 2}).`,
         previousValue: statusChanged ? existing.status : existing.name,
         newValue: statusChanged ? updated.status : updated.name,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       const next: StoredSharedData = {
         ...latest,
@@ -3281,7 +3305,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
               rec.duplicateOfRef ? ` — duplicate match: ${rec.duplicateOfRef}` : ''
             }`,
             newValue: rec.sha256,
-            source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+            source: 'demo_local',
           });
         }
       }
@@ -3332,7 +3356,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         checkPostId: existing.checkPostId,
         action: `evidence.${action}`,
         summary: `${existing.originalFilename}: ${note}`,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -3389,7 +3413,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         previousValue: originalValue,
         newValue: correction.correctedValue,
         reason: cleanReason,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -3433,7 +3457,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         previousValue: updated.originalValue,
         newValue: decision === 'approved' ? updated.correctedValue : updated.originalValue,
         reason: updated.approvalNote,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -3444,13 +3468,19 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     },
 
     addSeizureItem: (input) => {
+      const actor = get().currentUser;
+      if (!actor) {
+        throw new Error('Authentication required to record custody/seizure items.');
+      }
       const latest = readSharedData();
       const incident = latest.incidents.find((i) => i.id === input.incidentId);
       if (!incident) {
         throw new Error(`Incident ${input.incidentId} not found.`);
       }
-      const actor = get().currentUser;
-      const actorId = actor?.id ?? 'system';
+      if (actor.role === 'officer' && actor.checkPostId && actor.checkPostId !== incident.checkPostId) {
+        throw new Error('Unauthorized: Officer scope is limited to the assigned check post.');
+      }
+      const actorId = actor.id;
       const now = new Date().toISOString();
       // Officers/new entries can never jump directly to seized/detained/released/transferred.
       const safeDisposition: 'reported' | 'referred_for_examination' =
@@ -3530,7 +3560,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         summary: `Recorded ${record.itemCategory} item ${record.id} on ${incident.id} as "${safeDisposition}" (pending authorization).`,
         newValue: safeDisposition,
         reason: input.note?.trim(),
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
 
       commitSharedData({
@@ -3657,7 +3687,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         previousValue: existing.disposition,
         newValue: updated.disposition,
         reason: cleanNote,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
 
       commitSharedData({
@@ -3703,7 +3733,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         checkPostId: msg.targetCheckPostId ?? msg.checkPostId,
         action: 'coord.message_sent',
         summary: `[${msg.type}] ${msg.subject}${msg.incidentId ? ` (${msg.incidentId})` : ''}`,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -3769,7 +3799,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         action: 'coord.message_resolved',
         summary: `Resolved coordination message "${updated.subject}".`,
         reason: cleanNote,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -3817,7 +3847,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         previousValue: existing.operationalEndDate ?? 'open',
         newValue: updated.operationalEndDate,
         reason: cleanReason,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -3936,7 +3966,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
             : undefined,
         newValue: `${post.id} ${startDate}..${endDate}`,
         reason: blockingConflicts.length > 0 ? cleanOverrideReason : input.notes?.trim(),
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
 
       commitSharedData({
@@ -4030,7 +4060,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         action: 'reinforcement.requested',
         summary: `Reinforcement request ${req.id} (+${count} officers, ${input.urgency}) at ${req.checkPostId}.`,
         reason: cleanReason,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4232,7 +4262,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         previousValue: existing.status,
         newValue: updated.status,
         reason: cleanNote,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
 
       commitSharedData({
@@ -4274,7 +4304,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         entityId: 'anomaly-config',
         action: 'insight.config_updated',
         summary: `Updated explainable anomaly thresholds (incRate±${nextCfg.incidentRateChangePct}%, vol±${nextCfg.volumeChangePct}%, minBase=${nextCfg.minBaselineInspections}).`,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4334,7 +4364,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         previousValue: existing?.status ?? 'open',
         newValue: input.status,
         reason: input.dismissalReason?.trim() || cleanNote,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4381,7 +4411,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         summary: `${existing ? 'Updated' : 'Added'} ${record.name} (${record.department} / ${record.designation}, ${record.policeStation}, ${record.active ? record.availability : 'inactive'}).`,
         previousValue: existing ? `${existing.designation}:${existing.policeStation}:${existing.availability}` : undefined,
         newValue: `${record.designation}:${record.policeStation}:${record.availability}`,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4414,7 +4444,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         entityId: 'daily-shifts',
         action: 'shifts.updated',
         summary: `Updated shift schedule: ${shifts.map((s) => `${s.name} ${s.startTime} (${s.durationHours}h)`).join(', ')}.`,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4439,7 +4469,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         entityId: 'role-requirements',
         action: 'roles.requirements_updated',
         summary: `Updated default roles per shift: ${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(', ')}.`,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4483,7 +4513,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         checkPostId,
         action: 'roster.created',
         summary: `Created draft weekly roster ${roster.id} for ${post.name} (${roster.weekStartDate}..${roster.weekEndDate}).`,
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4577,7 +4607,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         previousValue: prevName,
         newValue: personName,
         reason: input.modificationReason?.trim(),
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4624,7 +4654,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         summary: `Superseded ${target.roleCode} assignment (${target.date} ${target.shiftId}) preserving history.`,
         previousValue: target.personnelId,
         reason: reason.trim(),
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4694,7 +4724,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         previousValue: roster.status,
         newValue: nextStatus,
         reason: exceptionReason?.trim(),
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,
@@ -4746,7 +4776,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         previousValue: roster.status,
         newValue: 'archived',
         reason: reason?.trim(),
-        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+        source: 'demo_local',
       };
       commitSharedData({
         ...latest,

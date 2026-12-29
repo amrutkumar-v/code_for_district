@@ -749,6 +749,10 @@ export const EN_MESSAGES = {
   'quick.notCheckedLabel': 'Not checked / omitted',
   'quick.confirmCheckbox': 'I confirm this inspection summary is accurate and ready for submission.',
   'quick.submitBtn': 'Confirm & Submit Inspection',
+  'auth.verifyingSession': 'Verifying session…',
+  'auth.accessRestricted': 'Access Restricted',
+  'auth.accessRestrictedBody': 'Your current role ({role}) does not have permission to open',
+  'auth.returnWorkspace': 'Return to your workspace',
 } as const;
 
 export type TranslationKey = keyof typeof EN_MESSAGES;

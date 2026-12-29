@@ -353,8 +353,12 @@ export function computeOperationalInsights(params: {
     }
 
     // Rule 2: Aggregate Inspection Volume Change (normalized per active operating day)
-    if (sBaseIns.length >= cfg.minBaselineInspections || sCurIns.length >= cfg.minCurrentInspections) {
-      if (sBaseRawDays > 0 && sBaseIns.length >= cfg.minBaselineInspections) {
+    // Skip when sCurRawDays === 0 so unrecorded/missing days are handled by Rule 6 instead of falsely flagged as a 100% activity drop.
+    if (
+      sCurRawDays > 0 &&
+      sBaseRawDays > 0 &&
+      sBaseIns.length >= cfg.minBaselineInspections
+    ) {
         const basePerDay = round1(sBaseIns.length / sBaseDays);
         const curPerDay = round1(sCurIns.length / sCurDays);
         const volPct = pctDiff(basePerDay, curPerDay);
@@ -398,7 +402,6 @@ export function computeOperationalInsights(params: {
             suggestedReportLink: buildReportLink(periodStart, periodEnd, cpFilterId),
           });
         }
-      }
     }
 
     // Rule 3: Incident Category Proportion Shift
@@ -459,14 +462,17 @@ export function computeOperationalInsights(params: {
     }
 
     // Rule 4: Data Completeness Warning (Data Quality — separate from activity!)
+    // Exempt Phase 19 Quick Inspection records from optional driver/purpose/goods warnings.
     if (sCurIns.length >= 3) {
-      const missingCount = sCurIns.filter(
-        (ins) =>
+      const missingCount = sCurIns.filter((ins) => {
+        if (Number.isNaN(new Date(ins.createdAt).getTime())) return true;
+        if (ins.inspectionMode === 'quick') return false;
+        return (
           !ins.driver?.name?.trim() ||
           !ins.purpose?.trim() ||
-          !ins.goods?.trim() ||
-          Number.isNaN(new Date(ins.createdAt).getTime())
-      ).length;
+          !ins.goods?.trim()
+        );
+      }).length;
       const missingPct = Math.round((missingCount / sCurIns.length) * 100);
       if (missingCount > 0 && missingPct >= cfg.missingDataThresholdPct) {
         pushInsight({

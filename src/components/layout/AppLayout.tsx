@@ -55,6 +55,7 @@ export function AppLayout() {
   const { t, lang, setLang, roleLabel } = useI18n();
 
   const currentUser = useAppStore((s) => s.currentUser);
+  const sessionStatus = useAppStore((s) => s.sessionStatus);
   const checkPosts = useAppStore((s) => s.checkPosts);
   const incidents = useAppStore((s) => s.incidents);
   const journeyAlerts = useAppStore((s) => s.journeyAlerts);
@@ -72,12 +73,16 @@ export function AppLayout() {
 
   const notificationSummary = useMemo(() => {
     const isOfficer = currentUser?.role === 'officer';
+    const isCommandRole =
+      currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
     const officerPostId = currentUser?.checkPostId;
-    const reportedIncidents = incidents.filter(
-      (i) =>
-        i.status === 'reported' &&
-        (!isOfficer || !officerPostId || i.checkPostId === officerPostId)
-    );
+    const reportedIncidents = isOfficer || isCommandRole
+      ? incidents.filter(
+          (i) =>
+            i.status === 'reported' &&
+            (!isOfficer || !officerPostId || i.checkPostId === officerPostId)
+        )
+      : [];
     const pendingCoords = coordMessages.filter(
       (m) =>
         !m.resolvedAt &&
@@ -87,27 +92,27 @@ export function AppLayout() {
           m.targetCheckPostId === officerPostId ||
           m.checkPostId === officerPostId)
     );
-    const openJourneys = isOfficer
-      ? []
-      : journeyAlerts.filter((a) => a.status !== 'RESOLVED');
-    const pendingReinforcements = isOfficer
-      ? []
-      : reinforcementRequests.filter((r) => r.status === 'pending');
+    const openJourneys = isCommandRole
+      ? journeyAlerts.filter((a) => a.status !== 'RESOLVED')
+      : [];
+    const pendingReinforcements = isCommandRole
+      ? reinforcementRequests.filter((r) => r.status === 'pending')
+      : [];
     const renewalDueAssignments =
       currentUser?.role === 'admin'
         ? officerAssignments.filter(
             (a) => isAssignmentExpiredNeedsRenewal(a) || isAssignmentExpiringSoon(a)
           )
         : [];
-    const openInsightsCount = isOfficer
-      ? 0
-      : computeOperationalInsights({
+    const openInsightsCount = isCommandRole
+      ? computeOperationalInsights({
           checkPosts,
           inspections,
           incidents,
           config: anomalyConfig,
         }).insights.filter((ins) => (insightReviews[ins.dedupKey]?.status ?? 'open') === 'open')
-          .length;
+          .length
+      : 0;
     return {
       reportedIncidents,
       pendingCoords,
@@ -126,7 +131,13 @@ export function AppLayout() {
   }, [currentUser, checkPosts, inspections, incidents, coordMessages, journeyAlerts, reinforcementRequests, officerAssignments, anomalyConfig, insightReviews]);
 
   if (!currentUser) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+    return (
+      <Navigate
+        to={sessionStatus === 'expired' ? '/login?expired=1' : '/login'}
+        state={{ from: location.pathname }}
+        replace
+      />
+    );
   }
 
   const assignedCheckPost = currentUser.checkPostId

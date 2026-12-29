@@ -235,7 +235,15 @@ export function createApiClient(options?: {
         if (isJson) {
           return (await response.json()) as T;
         }
-        return (await response.text()) as unknown as T;
+        const textBody = await response.text();
+        if (contentType.includes('text/html') || /^\s*<(!doctype|html)/i.test(textBody)) {
+          throw new ApiError({
+            status: response.status,
+            code: 'INVALID_RESPONSE',
+            message: 'Backend returned an unexpected HTML response instead of JSON.',
+          });
+        }
+        return textBody as unknown as T;
       } catch (rawErr) {
         if (rawErr instanceof ApiError) {
           throw rawErr;

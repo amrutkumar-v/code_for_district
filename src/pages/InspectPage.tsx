@@ -1364,17 +1364,19 @@ export function InspectPage() {
         .filter((p) => p.name.length > 0);
 
       const numericCash: number | null =
-        inspectionMode === 'quick' && cashCheckStatus === 'not_checked'
+        cashCheckStatus === 'not_checked' && cashAmount.trim() === ''
           ? null
           : inspectionMode === 'quick' && cashCheckStatus === 'checked_none'
             ? 0
             : Number(cashAmount) || 0;
       const effectiveCashStatus: CashCheckStatus =
-        inspectionMode === 'quick'
-          ? cashCheckStatus
-          : numericCash !== null && numericCash > 0
-            ? 'cash_found'
-            : 'checked_none';
+        numericCash === null
+          ? 'not_checked'
+          : inspectionMode === 'quick'
+            ? cashCheckStatus
+            : numericCash > 0
+              ? 'cash_found'
+              : 'checked_none';
 
       let result: Inspection['result'] = 'cleared';
       let savedIssues: IncidentCategory[] | undefined;
@@ -2077,13 +2079,15 @@ export function InspectPage() {
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 flex items-start gap-2">
               <HardDrive className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" aria-hidden="true" />
-              <p>
-                Structured inspection data is <strong>centrally synced</strong> across
-                browser tabs (<code className="font-mono">localStorage</code>).
-                Uploaded media files remain <strong>device-local</strong> in this
-                browser&apos;s <code className="font-mono">IndexedDB</code> until a
-                backend file storage API is connected.
-              </p>
+              {ENV_CONFIG.dataMode === 'backend' ? (
+                <p>
+                  Backend persistence integration is pending verification. Changes submitted in this session remain in browser memory until live API mutation sync is wired.
+                </p>
+              ) : (
+                <p>
+                  Structured inspection data is synchronized across tabs in this browser profile (<code className="font-mono">localStorage</code>). Uploaded media files remain device-local in <code className="font-mono">IndexedDB</code> until a backend file storage API is connected.
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 pt-2">

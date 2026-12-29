@@ -760,6 +760,10 @@ export const KN_MESSAGES: Record<TranslationKey, string> = {
   'quick.notCheckedLabel': 'ಪರಿಶೀಲಿಸದ / ಬಿಟ್ಟ ವಿವರ',
   'quick.confirmCheckbox': 'ಈ ತಪಾಸಣಾ ಸಾರಾಂಶವು ಸರಿಯಾಗಿದೆ ಎಂದು ನಾನು ದೃಢೀಕರಿಸುತ್ತೇನೆ.',
   'quick.submitBtn': 'ದೃಢೀಕರಿಸಿ ಸಲ್ಲಿಸಿ',
+  'auth.verifyingSession': 'ಸೆಷನ್ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…',
+  'auth.accessRestricted': 'ಪ್ರವೇಶ ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ',
+  'auth.accessRestrictedBody': 'ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಹುದ್ದೆಗೆ ({role}) ಈ ಪುಟ ತೆರೆಯಲು ಅನುಮತಿ ಇಲ್ಲ:',
+  'auth.returnWorkspace': 'ನಿಮ್ಮ ಕಾರ್ಯಕ್ಷೇತ್ರಕ್ಕೆ ಹಿಂತಿರುಗಿ',
 };
 
 /**

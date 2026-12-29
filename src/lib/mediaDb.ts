@@ -26,6 +26,7 @@ const STORE_NAME = 'files';
 
 const IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i;
 const DOC_EXTENSIONS = /\.(jpe?g|png|webp|gif|bmp|heic|heif|pdf)$/i;
+const SVG_PATTERN = /\.svgz?$/i;
 const VIDEO_EXTENSIONS = /\.(mp4|webm|mov|m4v|ogv|ogg)$/i;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -111,6 +112,9 @@ function resolveMimeType(file: File): string {
 }
 
 export function validateDocumentFile(file: File): string | null {
+  if (file.type === 'image/svg+xml' || SVG_PATTERN.test(file.name)) {
+    return `"${file.name}" (SVG) is not permitted for security reasons. Upload a raster image (JPG, PNG, WebP) or PDF.`;
+  }
   const isAllowedType =
     file.type.startsWith('image/') ||
     file.type === 'application/pdf' ||
@@ -128,6 +132,9 @@ export function validateDocumentFile(file: File): string | null {
 }
 
 export function validateVehiclePhoto(file: File): string | null {
+  if (file.type === 'image/svg+xml' || SVG_PATTERN.test(file.name)) {
+    return `"${file.name}" (SVG) is not permitted for security reasons. Only raster photo files (JPG, PNG, WebP, GIF) are allowed.`;
+  }
   const isImage = file.type.startsWith('image/') || IMAGE_EXTENSIONS.test(file.name);
   if (!isImage) {
     return `"${file.name}" is not an image. Only photo files (JPG, PNG, WebP, GIF) are allowed.`;

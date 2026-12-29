@@ -77,16 +77,22 @@ export interface DistrictGeoAnalyticsResult {
   maxTalukMetric: number;
 }
 
-function getTalukOfPost(post: CheckPost): string {
-  if (post.taluk && post.taluk.trim()) return post.taluk.trim();
-  const hay = `${post.name} ${post.policeStation}`.toLowerCase();
-  if (hay.includes('bhadravathi') || hay.includes('bhadravati')) return 'Bhadravati';
-  if (hay.includes('sagara') || hay.includes('sagar')) return 'Sagar';
-  if (hay.includes('shikaripura')) return 'Shikaripura';
-  if (hay.includes('soraba') || hay.includes('sorab')) return 'Soraba';
-  if (hay.includes('thirthahalli') || hay.includes('tirthahalli')) return 'Thirthahalli';
-  if (hay.includes('hosanagara')) return 'Hosanagara';
+function normalizeTalukName(raw: string): string {
+  const lower = raw.trim().toLowerCase();
+  if (lower.includes('bhadravathi') || lower.includes('bhadravati')) return 'Bhadravati';
+  if (lower.includes('sagara') || lower.includes('sagar')) return 'Sagar';
+  if (lower.includes('shikaripura')) return 'Shikaripura';
+  if (lower.includes('soraba') || lower.includes('sorab')) return 'Soraba';
+  if (lower.includes('thirthahalli') || lower.includes('tirthahalli')) return 'Thirthahalli';
+  if (lower.includes('hosanagara')) return 'Hosanagara';
   return 'Shivamogga';
+}
+
+function getTalukOfPost(post: CheckPost): string {
+  if (post.taluk && post.taluk.trim()) {
+    return normalizeTalukName(post.taluk);
+  }
+  return normalizeTalukName(`${post.name} ${post.policeStation}`);
 }
 
 function isSameLocalDay(iso: string, nowMs: number): boolean {

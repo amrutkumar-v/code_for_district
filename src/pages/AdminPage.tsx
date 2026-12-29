@@ -647,9 +647,11 @@ export function AdminPage() {
                 </span>
               </div>
             </div>
-            <p className="text-xs text-slate-500">
-              Changes sync live to other open browser tabs via localStorage.
-            </p>
+            {!backendMode && (
+              <p className="text-xs text-slate-500">
+                Changes sync live to other open browser tabs via localStorage.
+              </p>
+            )}
           </div>
         )}
       </Modal>

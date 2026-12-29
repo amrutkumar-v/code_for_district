@@ -170,8 +170,8 @@ export function presetToDateRange(preset: Exclude<DateRangePreset, 'custom'>): {
 
 export function escapeCsvCell(value: unknown): string {
   let str = value === undefined || value === null ? '' : String(value);
-  // Neutralize spreadsheet formula injection while preserving plain numbers
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(str)) {
+  // Neutralize spreadsheet formula injection (including leading whitespace/newlines) while preserving plain numbers
+  if (typeof value === 'string' && (/^[\s\t\r\n]*[=+\-@]/.test(str) || /^[\t\r\n]/.test(str))) {
     str = `'${str}`;
   }
   if (/[",\r\n]/.test(str)) {
@@ -214,11 +214,13 @@ export function extractMediaIdsFromText(text: string): string[] {
 }
 
 export function isRenderableImageUrl(value: string): boolean {
+  const trimmed = value.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('data:image/svg+xml')) return false;
   return (
-    value.startsWith('data:image/') ||
-    value.startsWith('blob:') ||
-    value.startsWith('http://') ||
-    value.startsWith('https://')
+    /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif);/i.test(trimmed) ||
+    lower.startsWith('blob:') ||
+    lower.startsWith('https://')
   );
 }
 

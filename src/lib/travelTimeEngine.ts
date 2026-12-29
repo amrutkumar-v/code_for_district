@@ -330,7 +330,10 @@ export function classifyArrivalTiming(
     ? ' (Note: routing estimate was cached past its freshness date.)'
     : '';
 
-  if (deviationMinutes < -Math.max(0, earlyToleranceMinutes)) {
+  const safeEarlyTol = Number.isFinite(earlyToleranceMinutes) ? Math.max(0, earlyToleranceMinutes) : 0;
+  const safeLateTol = Number.isFinite(lateToleranceMinutes) ? Math.max(0, lateToleranceMinutes) : 0;
+
+  if (deviationMinutes < -safeEarlyTol) {
     const earlyBy = Math.abs(deviationMinutes);
     return {
       classification: 'EARLY_ARRIVAL',
@@ -341,11 +344,11 @@ export function classifyArrivalTiming(
       deviationMinutes,
       reason: `Arrived ${earlyBy} min early (actual ${actualDurationMinutes} min vs expected ${Math.round(
         estimatedDurationMinutes
-      )} min; early tolerance: ${earlyToleranceMinutes} min).${staleSuffix}`,
+      )} min; early tolerance: ${safeEarlyTol} min).${staleSuffix}`,
     };
   }
 
-  if (deviationMinutes > Math.max(0, lateToleranceMinutes)) {
+  if (deviationMinutes > safeLateTol) {
     return {
       classification: 'LATE_ARRIVAL',
       isAnomaly: true,
@@ -355,7 +358,7 @@ export function classifyArrivalTiming(
       deviationMinutes,
       reason: `Arrived ${deviationMinutes} min late (actual ${actualDurationMinutes} min vs expected ${Math.round(
         estimatedDurationMinutes
-      )} min; late tolerance: ${lateToleranceMinutes} min).${staleSuffix}`,
+      )} min; late tolerance: ${safeLateTol} min).${staleSuffix}`,
     };
   }
 
@@ -366,7 +369,7 @@ export function classifyArrivalTiming(
     expectedArrivalAt,
     actualDurationMinutes,
     deviationMinutes,
-    reason: `Arrived within tolerance window (-${earlyToleranceMinutes} / +${lateToleranceMinutes} min; deviation: ${
+    reason: `Arrived within tolerance window (-${safeEarlyTol} / +${safeLateTol} min; deviation: ${
       deviationMinutes >= 0 ? '+' : ''
     }${deviationMinutes} min).${staleSuffix}`,
   };
