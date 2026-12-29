@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   Download,
@@ -152,6 +153,22 @@ function getInspectionIssues(
   return Array.from(set);
 }
 
+/** True while the browser is laying the page out for print or PDF. */
+function usePrinting() {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
+  return printing;
+}
+
 export function ReportsPage() {
   const checkPosts = useAppStore((s) => s.checkPosts);
   const inspections = useAppStore((s) => s.inspections);
@@ -166,6 +183,11 @@ export function ReportsPage() {
   const [checkPostFilter, setCheckPostFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [cashOnlyPositive, setCashOnlyPositive] = useState(false);
+  const printing = usePrinting();
+  // Charts measure the screen, so printing uses a fixed size that fits half a landscape page.
+  const chartSize = printing
+    ? ({ width: 440, height: 250 } as const)
+    : ({ width: '100%', height: '100%' } as const);
 
   const checkPostMap = useMemo(() => {
     const map = new Map<string, CheckPost>();
@@ -913,7 +935,7 @@ export function ReportsPage() {
     cashOnlyPositive;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 print:space-y-3">
       {/* Scoped print styling so PDF exports omit navigation chrome without modifying global CSS */}
       <style>{`
         @media print {
@@ -922,7 +944,10 @@ export function ReportsPage() {
           .lg\\:pl-64 { padding-left: 0 !important; }
           main { padding: 0 !important; }
           body { background: #ffffff !important; }
-          .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
+          .print-avoid-break, .report-charts > *, tr { break-inside: avoid; page-break-inside: avoid; }
+          .overflow-x-auto { overflow: visible !important; }
+          /* Summary on page one; the records table starts its own page with its heading. */
+          .report-tabs + * { break-before: page; page-break-before: always; }
         }
       `}</style>
 
@@ -1128,7 +1153,7 @@ export function ReportsPage() {
       />
 
       {/* Summary Charts */}
-      <section className="grid grid-cols-1 xl:grid-cols-2 gap-5 print-avoid-break">
+      <section className="report-charts grid grid-cols-1 gap-5 xl:grid-cols-2 print:grid-cols-2 print:gap-3">
         <Card
           className="min-w-0"
           title="Outcomes by check post"
@@ -1139,9 +1164,9 @@ export function ReportsPage() {
               No inspections match the selected filters.
             </p>
           ) : (
-            <div className="h-64 w-full min-w-0 overflow-x-auto">
+            <div className="report-chart h-64 w-full min-w-0 overflow-x-auto">
               <div className="h-full min-w-[300px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer {...chartSize}>
                   <BarChart
                     data={checkPostChartData}
                     margin={{ top: 8, right: 8, left: -20, bottom: 20 }}
@@ -1178,9 +1203,9 @@ export function ReportsPage() {
               No document issues or suspected violations match the selected filters.
             </p>
           ) : (
-            <div className="h-64 w-full min-w-0 overflow-x-auto">
+            <div className="report-chart h-64 w-full min-w-0 overflow-x-auto">
               <div className="h-full min-w-[300px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer {...chartSize}>
                   <BarChart
                     data={issueCategoryChartData}
                     margin={{ top: 8, right: 12, left: -20, bottom: 12 }}
@@ -1216,7 +1241,7 @@ export function ReportsPage() {
       <div
         role="tablist"
         aria-label="Report views"
-        className="no-print flex gap-1 overflow-x-auto border-b border-slate-300"
+        className="report-tabs no-print flex gap-1 overflow-x-auto border-b border-slate-300"
       >
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
