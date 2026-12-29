@@ -4,9 +4,11 @@ import {
   Clock,
   Flag,
   MapPin,
+  MessageSquareText,
   Navigation,
   Route,
   ShieldCheck,
+  Timer,
   XCircle,
 } from 'lucide-react';
 import { Badge } from '../ui';
@@ -53,9 +55,22 @@ function eventIconAndTone(eventType: JourneyEvent['eventType']) {
         ring: 'bg-amber-50 border-amber-300 text-amber-800',
         badge: 'amber' as const,
       };
+    case 'EARLY_ARRIVAL':
+    case 'LATE_ARRIVAL':
+      return {
+        icon: Timer,
+        ring: 'bg-amber-50 border-amber-400 text-amber-900',
+        badge: 'amber' as const,
+      };
     case 'ROUTE_MODIFIED':
       return {
         icon: Route,
+        ring: 'bg-navy-50 border-navy-200 text-navy-700',
+        badge: 'navy' as const,
+      };
+    case 'ROUTE_ESTIMATE_UPDATED':
+      return {
+        icon: Clock,
         ring: 'bg-navy-50 border-navy-200 text-navy-700',
         badge: 'navy' as const,
       };
@@ -64,6 +79,12 @@ function eventIconAndTone(eventType: JourneyEvent['eventType']) {
         icon: ShieldCheck,
         ring: 'bg-amber-50 border-amber-200 text-amber-800',
         badge: 'pending' as const,
+      };
+    case 'ANOMALY_EXPLAINED':
+      return {
+        icon: MessageSquareText,
+        ring: 'bg-navy-50 border-navy-200 text-navy-800',
+        badge: 'navy' as const,
       };
     case 'ALERT_REVIEWED':
       return {

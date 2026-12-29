@@ -8,16 +8,45 @@ import {
   MapPin,
   Navigation,
   Route,
+  Timer,
 } from 'lucide-react';
 import { Badge, Button } from '../ui';
 import {
   JOURNEY_STATUS_META,
   evaluateArrivalOutcome,
+  formatDurationMinutes,
   type VehicleJourneyIntelligence,
 } from '../../lib/journeyEngine';
-import type { CheckPost } from '../../types';
+import {
+  ROUTE_SOURCE_META,
+  formatDeviationText,
+  type TimingAssessmentResult,
+} from '../../lib/travelTimeEngine';
+import {
+  TRAVEL_TIME_EXPLANATION_CATEGORIES,
+  type CheckPost,
+  type CheckpostRouteEstimate,
+  type JourneyLeg,
+  type RouteEstimateSource,
+  type TravelTimeExplanationCategory,
+} from '../../types';
 
 export type InspectJourneyMode = 'new' | 'continue' | 'update_route' | 'complete';
+
+export interface TravelTimePreview {
+  timing: TimingAssessmentResult;
+  estimate: CheckpostRouteEstimate | null;
+  departureAt: string;
+  departureTimeSource: JourneyLeg['departureTimeSource'];
+  originCheckpostId: string;
+  actualCheckpostId: string;
+  actualArrivalAt: string;
+  isUnexpectedPair: boolean;
+  earlyToleranceMinutes: number;
+  lateToleranceMinutes: number;
+  effectiveDurationMinutes: number | null;
+  estimateSource: RouteEstimateSource;
+}
 
 export interface JourneyLookupPanelProps {
   intelligence: VehicleJourneyIntelligence;
@@ -33,6 +62,17 @@ export interface JourneyLookupPanelProps {
   flagForSupervisoryReview: boolean;
   onFlagForSupervisoryReviewChange: (val: boolean) => void;
   discrepancyError?: string;
+  // Travel Time Anomaly Detection (TTAD) props
+  travelTimePreview?: TravelTimePreview | null;
+  anomalyAcknowledged?: boolean;
+  onAnomalyAcknowledgedChange?: (val: boolean) => void;
+  anomalyExplanationCategory?: TravelTimeExplanationCategory | '';
+  onAnomalyExplanationCategoryChange?: (val: TravelTimeExplanationCategory | '') => void;
+  anomalyExplanationNotes?: string;
+  onAnomalyExplanationNotesChange?: (val: string) => void;
+  anomalyReferForReview?: boolean;
+  onAnomalyReferForReviewChange?: (val: boolean) => void;
+  anomalyError?: string;
 }
 
 function formatDateTime(iso: string | null | undefined): string {
@@ -62,6 +102,16 @@ export function JourneyLookupPanel({
   flagForSupervisoryReview,
   onFlagForSupervisoryReviewChange,
   discrepancyError,
+  travelTimePreview,
+  anomalyAcknowledged = false,
+  onAnomalyAcknowledgedChange,
+  anomalyExplanationCategory = '',
+  onAnomalyExplanationCategoryChange,
+  anomalyExplanationNotes = '',
+  onAnomalyExplanationNotesChange,
+  anomalyReferForReview = false,
+  onAnomalyReferForReviewChange,
+  anomalyError,
 }: JourneyLookupPanelProps) {
   const cpNameMap = new Map(checkPosts.map((cp) => [cp.id, cp.name]));
   const cpName = (id: string | null | undefined) =>
@@ -82,6 +132,12 @@ export function JourneyLookupPanel({
   if (!activeJourney && unresolvedIncidents.length === 0 && !previousInspection) {
     return null;
   }
+
+  const ttIsAnomaly = Boolean(travelTimePreview?.timing.isAnomaly);
+  const ttClass = travelTimePreview?.timing.classification;
+  const ttSourceMeta = travelTimePreview
+    ? ROUTE_SOURCE_META[travelTimePreview.estimateSource]
+    : null;
 
   return (
     <div className="space-y-3" aria-live="polite">
@@ -122,7 +178,7 @@ export function JourneyLookupPanel({
         <div
           className={[
             'rounded-xl border-2 p-4 space-y-4',
-            arrivalEval?.kind === 'discrepancy'
+            arrivalEval?.kind === 'discrepancy' || ttIsAnomaly
               ? 'border-amber-500 bg-amber-50'
               : arrivalEval?.kind === 'expected_arrival'
                 ? 'border-emerald-400 bg-emerald-50/70'
@@ -142,6 +198,9 @@ export function JourneyLookupPanel({
                 <Badge variant={JOURNEY_STATUS_META[effectiveStatus].variant}>
                   {JOURNEY_STATUS_META[effectiveStatus].label}
                 </Badge>
+                {arrivalEval?.kind === 'discrepancy' && ttIsAnomaly && (
+                  <Badge variant="amber">Route + Travel Time Alerts</Badge>
+                )}
               </div>
               <p className="text-xs text-slate-600">
                 Continue this active journey instead of creating a duplicate record.
@@ -298,33 +357,281 @@ export function JourneyLookupPanel({
             </div>
           )}
 
-          {/* Expected Arrival confirmation */}
-          {arrivalEval?.kind === 'expected_arrival' && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-emerald-300 bg-white px-3.5 py-2.5 text-xs text-emerald-950">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" aria-hidden="true" />
-              <p>
-                <strong>Expected arrival matched:</strong> This vehicle declared{' '}
-                <strong>{cpName(currentCheckpostId)}</strong> as its next checkpoint.
-                {arrivalEval.isOverdue
-                  ? ` Note: arrival is past the ${graceMinutes}-minute grace window.`
-                  : ' Arrived within the expected window.'}{' '}
-                You may complete the journey or record the next leg below.
+          {/* PROMINENT AMBER TRAVEL TIME DISCREPANCY NOTIFICATION & MANDATORY ENQUIRY */}
+          {travelTimePreview && ttIsAnomaly && (
+            <div
+              role="alert"
+              className="rounded-xl border-2 border-amber-500 bg-white p-4 space-y-3 shadow-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-amber-900">
+                  <Timer className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+                  <p className="text-sm font-bold">
+                    {ttClass === 'EARLY_ARRIVAL'
+                      ? 'Early Arrival Discrepancy — Officer Enquiry Required'
+                      : 'Late Arrival Discrepancy — Officer Enquiry Required'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant="amber">
+                    {formatDeviationText(travelTimePreview.timing.deviationMinutes)}
+                  </Badge>
+                  {ttSourceMeta && (
+                    <Badge variant={ttSourceMeta.variant} dot={false}>
+                      {ttSourceMeta.label}
+                    </Badge>
+                  )}
+                </div>
+              </div>
+
+              <p className="text-xs text-amber-950 leading-relaxed">
+                {travelTimePreview.timing.reason}{' '}
+                <strong>
+                  {ttClass === 'EARLY_ARRIVAL'
+                    ? 'An early arrival is an observation requiring verification, not proof of speeding or any violation.'
+                    : 'A late arrival is an observation requiring verification, not proof of wrongdoing or any violation.'}
+                </strong>
+                {travelTimePreview.isUnexpectedPair && (
+                  <>
+                    {' '}
+                    Assessed separately against the actual{' '}
+                    <strong>
+                      {cpName(travelTimePreview.originCheckpostId)} →{' '}
+                      {cpName(travelTimePreview.actualCheckpostId)}
+                    </strong>{' '}
+                    checkpoint pair.
+                  </>
+                )}
               </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs bg-amber-50/70 rounded-lg border border-amber-200 p-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                    Vehicle Registration
+                  </p>
+                  <p className="font-mono font-bold text-navy-900">
+                    {activeJourney.displayVehicleNumber ?? activeJourney.vehicleNumber}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                    Previous → Current CP
+                  </p>
+                  <p className="font-semibold text-slate-900 truncate">
+                    {cpName(travelTimePreview.originCheckpostId)} →{' '}
+                    {cpName(travelTimePreview.actualCheckpostId)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                    Departure Time
+                  </p>
+                  <p className="font-medium text-slate-800">
+                    {formatDateTime(travelTimePreview.departureAt)}
+                  </p>
+                  <p className="text-[10px] text-slate-500">
+                    Source: {travelTimePreview.departureTimeSource.replace(/_/g, ' ')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                    Estimated Road Distance
+                  </p>
+                  <p className="font-semibold text-slate-900">
+                    {travelTimePreview.estimate?.roadDistanceKm !== null &&
+                    travelTimePreview.estimate?.roadDistanceKm !== undefined
+                      ? `${travelTimePreview.estimate.roadDistanceKm} km`
+                      : 'Not available'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                    Expected Arrival Time
+                  </p>
+                  <p className="font-medium text-slate-800">
+                    {formatDateTime(travelTimePreview.timing.expectedArrivalAt)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                    Actual Arrival Time
+                  </p>
+                  <p className="font-medium text-slate-800">
+                    {formatDateTime(travelTimePreview.actualArrivalAt)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-amber-900">
+                    Expected vs Actual Duration
+                  </p>
+                  <p className="font-bold text-amber-950">
+                    {formatDurationMinutes(travelTimePreview.effectiveDurationMinutes ?? 0)} expected •{' '}
+                    {formatDurationMinutes(travelTimePreview.timing.actualDurationMinutes ?? 0)} actual
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">
+                    Applicable Tolerance
+                  </p>
+                  <p className="font-medium text-slate-800">
+                    -{travelTimePreview.earlyToleranceMinutes}m / +{travelTimePreview.lateToleranceMinutes}m
+                  </p>
+                </div>
+              </div>
+
+              {/* Mandatory Officer Enquiry Controls */}
+              <div className="space-y-2.5 pt-1">
+                <label className="flex items-start gap-2.5 text-xs font-semibold text-slate-900 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={anomalyAcknowledged}
+                    onChange={(e) => onAnomalyAcknowledgedChange?.(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-amber-600 rounded"
+                  />
+                  <span>
+                    I acknowledge this travel time discrepancy and have enquired about the reason.
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1">
+                    <label
+                      htmlFor="ttad-explanation-category"
+                      className="text-[11px] font-semibold uppercase tracking-wide text-slate-700"
+                    >
+                      Explanation Category <span className="text-red-700">*</span>
+                    </label>
+                    <select
+                      id="ttad-explanation-category"
+                      value={anomalyExplanationCategory}
+                      onChange={(e) =>
+                        onAnomalyExplanationCategoryChange?.(
+                          e.target.value as TravelTimeExplanationCategory | ''
+                        )
+                      }
+                      className={[
+                        'min-h-[42px] w-full rounded-lg border bg-white px-3 py-2 text-xs text-slate-900',
+                        anomalyError && !anomalyExplanationCategory
+                          ? 'border-red-600'
+                          : 'border-amber-300 focus:border-amber-600',
+                      ].join(' ')}
+                    >
+                      <option value="">Select driver explanation category…</option>
+                      {TRAVEL_TIME_EXPLANATION_CATEGORIES.map((cat) => (
+                        <option key={cat.value} value={cat.value}>
+                          {cat.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-end pb-1">
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={anomalyReferForReview}
+                        onChange={(e) => onAnomalyReferForReviewChange?.(e.target.checked)}
+                        className="h-4 w-4 accent-navy-800 rounded"
+                      />
+                      <span>Refer for supervisory review in command centre</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="ttad-explanation-notes"
+                    className="text-[11px] font-semibold uppercase tracking-wide text-slate-700"
+                  >
+                    Officer Remarks{' '}
+                    {anomalyExplanationCategory === 'other' ? (
+                      <span className="text-red-700">*</span>
+                    ) : (
+                      <span className="text-slate-500 font-normal normal-case">
+                        (optional — do not invent an explanation if declined)
+                      </span>
+                    )}
+                  </label>
+                  <textarea
+                    id="ttad-explanation-notes"
+                    rows={2}
+                    value={anomalyExplanationNotes}
+                    onChange={(e) => onAnomalyExplanationNotesChange?.(e.target.value)}
+                    placeholder="Record the driver's explanation, or note if the explanation was declined or unavailable..."
+                    className={[
+                      'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
+                      anomalyError
+                        ? 'border-red-600 focus:border-red-700'
+                        : 'border-amber-300 focus:border-amber-600',
+                    ].join(' ')}
+                  />
+                </div>
+
+                {anomalyError && (
+                  <p role="alert" className="text-xs font-medium text-red-700">
+                    {anomalyError}
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
-          {/* Overdue warning when not yet arrived */}
-          {intelligence.isOverdue && arrivalEval?.kind !== 'discrepancy' && arrivalEval?.kind !== 'expected_arrival' && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-white px-3.5 py-2.5 text-xs text-amber-950">
-              <Clock className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
-              <p>
-                <strong>Overdue arrival:</strong> Expected arrival time (
-                {formatDateTime(activeJourney.expectedArrivalAt)}) plus {graceMinutes} min grace
-                period has passed. Missing checkpoint records do{' '}
-                <strong>not</strong> establish the vehicle&apos;s actual location or prove a violation.
-              </p>
+          {/* Expected Arrival confirmation */}
+          {arrivalEval?.kind === 'expected_arrival' && !ttIsAnomaly && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-emerald-300 bg-white px-3.5 py-2.5 text-xs text-emerald-950">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <p>
+                  <strong>Expected arrival matched:</strong> This vehicle declared{' '}
+                  <strong>{cpName(currentCheckpostId)}</strong> as its next checkpoint.
+                  {travelTimePreview?.timing.classification === 'ON_TIME' &&
+                  travelTimePreview.timing.actualDurationMinutes !== null
+                    ? ` Actual travel time: ${formatDurationMinutes(
+                        travelTimePreview.timing.actualDurationMinutes
+                      )} vs ${formatDurationMinutes(
+                        travelTimePreview.effectiveDurationMinutes ?? 0
+                      )} expected (${formatDeviationText(
+                        travelTimePreview.timing.deviationMinutes
+                      )}).`
+                    : ' You may complete the journey or record the next leg below.'}
+                </p>
+                {travelTimePreview?.timing.classification === 'INSUFFICIENT_DATA' && (
+                  <p className="text-[11px] text-slate-600">
+                    Travel time assessment unavailable: {travelTimePreview.timing.reason}
+                  </p>
+                )}
+              </div>
             </div>
           )}
+
+          {/* Unexpected checkpoint with missing timing estimate note */}
+          {arrivalEval?.kind === 'discrepancy' &&
+            travelTimePreview &&
+            !ttIsAnomaly &&
+            travelTimePreview.timing.classification === 'INSUFFICIENT_DATA' && (
+              <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
+                <strong>Travel time note:</strong> Arrival at{' '}
+                {cpName(currentCheckpostId)} was not compared against the declared{' '}
+                {cpName(activeJourney.expectedNextCheckpostId)} duration. No stored estimate exists for{' '}
+                {cpName(travelTimePreview.originCheckpostId)} →{' '}
+                {cpName(currentCheckpostId)} (TTAD unavailable).
+              </div>
+            )}
+
+          {/* Overdue warning when not yet arrived */}
+          {intelligence.isOverdue &&
+            arrivalEval?.kind !== 'discrepancy' &&
+            arrivalEval?.kind !== 'expected_arrival' && (
+              <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-white px-3.5 py-2.5 text-xs text-amber-950">
+                <Clock className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
+                <p>
+                  <strong>Overdue arrival:</strong> Expected arrival time (
+                  {formatDateTime(activeJourney.expectedArrivalAt)}) plus {graceMinutes} min grace
+                  period has passed. Missing checkpoint records do{' '}
+                  <strong>not</strong> establish the vehicle&apos;s actual location or prove a violation.
+                </p>
+              </div>
+            )}
 
           {/* Active Journey key details grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">

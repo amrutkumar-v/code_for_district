@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -17,6 +17,13 @@ import {
   SHIVAMOGGA_CENTER,
 } from '../components/field/CheckPostLocationMap';
 import {
+  findTalukForCoordinates,
+  isPointInShivamoggaDistrict,
+  loadShivamoggaGeoBundle,
+  type ShivamoggaGeoBundle,
+} from '../lib/geoData';
+import { formatDateTime } from '../components/command/commandUtils';
+import {
   Badge,
   Button,
   Card,
@@ -30,16 +37,22 @@ import {
 import { useAppStore } from '../store';
 import {
   CHECK_POST_CATEGORIES,
+  SHIVAMOGGA_TALUKS,
   type CheckPost,
   type CheckPostCategory,
   type CheckPostStatus,
+  type CheckPostVerificationStatus,
 } from '../types';
 
 interface CheckPostFormState {
   name: string;
   policeStation: string;
+  taluk: string;
+  roadName: string;
   category: CheckPostCategory;
   status: CheckPostStatus;
+  verificationStatus: CheckPostVerificationStatus;
+  coordinateSource: string;
   lat: string;
   lng: string;
   officerIds: string[];
@@ -58,15 +71,34 @@ interface CheckPostRow {
 const DEFAULT_FORM: CheckPostFormState = {
   name: '',
   policeStation: '',
+  taluk: 'Shivamogga',
+  roadName: '',
   category: 'Highway',
   status: 'active',
+  verificationStatus: 'unverified',
+  coordinateSource: '',
   lat: SHIVAMOGGA_CENTER[0].toFixed(6),
   lng: SHIVAMOGGA_CENTER[1].toFixed(6),
   officerIds: [],
 };
 
-function isOutsideShivamoggaArea(lat: number, lng: number): boolean {
-  return lat < 13.1 || lat > 14.9 || lng < 74.4 || lng > 76.4;
+const VERIFICATION_BADGE_META: Record<
+  CheckPostVerificationStatus,
+  { label: string; variant: 'cleared' | 'amber' | 'neutral' }
+> = {
+  verified_official: { label: 'Official verified', variant: 'cleared' },
+  demo_placeholder: { label: 'Demo placeholder', variant: 'amber' },
+  unverified: { label: 'Unverified coords', variant: 'neutral' },
+};
+
+function isOutsideShivamoggaArea(
+  lat: number,
+  lng: number,
+  geoBundle: ShivamoggaGeoBundle | null
+): boolean {
+  const inside = isPointInShivamoggaDistrict(lat, lng, geoBundle);
+  if (inside !== null) return !inside;
+  return lat < 13.45 || lat > 14.66 || lng < 74.62 || lng > 75.88;
 }
 
 export function CheckPostsPage() {
@@ -84,7 +116,21 @@ export function CheckPostsPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | CheckPostStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | CheckPostCategory>('all');
   const [stationFilter, setStationFilter] = useState<string>('all');
+  const [talukFilter, setTalukFilter] = useState<string>('all');
   const [showOverviewMap, setShowOverviewMap] = useState(true);
+  const [geoBundle, setGeoBundle] = useState<ShivamoggaGeoBundle | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadShivamoggaGeoBundle()
+      .then((b) => {
+        if (active) setGeoBundle(b);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<CheckPost | null>(null);
@@ -141,13 +187,14 @@ export function CheckPostsPage() {
       if (statusFilter !== 'all' && post.status !== statusFilter) return false;
       if (categoryFilter !== 'all' && post.category !== categoryFilter) return false;
       if (stationFilter !== 'all' && post.policeStation !== stationFilter) return false;
+      if (talukFilter !== 'all' && (post.taluk ?? '') !== talukFilter) return false;
       if (q) {
-        const hay = `${post.name} ${post.policeStation} ${post.category} ${post.id} ${row.officerNames.join(' ')}`.toLowerCase();
+        const hay = `${post.name} ${post.policeStation} ${post.taluk ?? ''} ${post.roadName ?? ''} ${post.category} ${post.id} ${row.officerNames.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [rows, statusFilter, categoryFilter, stationFilter, search]);
+  }, [rows, statusFilter, categoryFilter, stationFilter, talukFilter, search]);
 
   const assignableUsers = useMemo(() => {
     return users.filter(
@@ -181,8 +228,12 @@ export function CheckPostsPage() {
     setForm({
       name: post.name,
       policeStation: post.policeStation,
+      taluk: post.taluk ?? findTalukForCoordinates(post.lat, post.lng, geoBundle) ?? 'Shivamogga',
+      roadName: post.roadName ?? '',
       category: post.category,
       status: post.status,
+      verificationStatus: post.verificationStatus ?? 'unverified',
+      coordinateSource: post.coordinateSource ?? '',
       lat: post.lat.toFixed(6),
       lng: post.lng.toFixed(6),
       officerIds: [...post.officerIds],
@@ -226,12 +277,18 @@ export function CheckPostsPage() {
     }
 
     setFormErrors({});
+    const resolvedTaluk =
+      form.taluk.trim() || findTalukForCoordinates(latNum, lngNum, geoBundle) || undefined;
     if (editingPost) {
       const updated = updateCheckPost(editingPost.id, {
         name: form.name.trim(),
         policeStation: form.policeStation.trim(),
+        taluk: resolvedTaluk,
+        roadName: form.roadName.trim() || undefined,
         category: form.category,
         status: form.status,
+        verificationStatus: form.verificationStatus,
+        coordinateSource: form.coordinateSource.trim() || undefined,
         lat: Number(latNum.toFixed(6)),
         lng: Number(lngNum.toFixed(6)),
         officerIds: form.officerIds,
@@ -251,8 +308,12 @@ export function CheckPostsPage() {
       const created = addCheckPost({
         name: form.name.trim(),
         policeStation: form.policeStation.trim(),
+        taluk: resolvedTaluk,
+        roadName: form.roadName.trim() || undefined,
         category: form.category,
         status: form.status,
+        verificationStatus: form.verificationStatus,
+        coordinateSource: form.coordinateSource.trim() || undefined,
         lat: Number(latNum.toFixed(6)),
         lng: Number(lngNum.toFixed(6)),
         officerIds: form.officerIds,
@@ -292,17 +353,35 @@ export function CheckPostsPage() {
       header: 'Check Post',
       className: '!px-3 !py-2.5',
       headerClassName: '!px-3',
-      render: (row) => (
-        <div className="max-w-[210px]">
-          <p className="text-xs font-semibold text-navy-900 leading-snug">{row.post.name}</p>
-          <p className="text-[11px] text-slate-600 mt-0.5 truncate">
-            {row.post.policeStation} • {row.post.category}
-          </p>
-          <p className="font-mono text-[10px] text-slate-500 mt-0.5">
-            {row.post.lat.toFixed(4)}, {row.post.lng.toFixed(4)}
-          </p>
-        </div>
-      ),
+      render: (row) => {
+        const vMeta =
+          VERIFICATION_BADGE_META[row.post.verificationStatus ?? 'unverified'];
+        return (
+          <div className="max-w-[230px] space-y-0.5">
+            <p className="text-xs font-semibold text-navy-900 leading-snug">{row.post.name}</p>
+            <p className="text-[11px] text-slate-600 truncate">
+              {row.post.taluk ? `${row.post.taluk} • ` : ''}
+              {row.post.policeStation} • {row.post.category}
+            </p>
+            {row.post.roadName && (
+              <p className="text-[10px] text-slate-600 truncate">Road: {row.post.roadName}</p>
+            )}
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              <span className="font-mono text-[10px] text-slate-500">
+                {row.post.lat.toFixed(4)}, {row.post.lng.toFixed(4)}
+              </span>
+              <Badge variant={vMeta.variant} dot={false}>
+                {vMeta.label}
+              </Badge>
+            </div>
+            {row.post.updatedAt && (
+              <p className="text-[10px] text-slate-400">
+                Updated {formatDateTime(row.post.updatedAt)}
+              </p>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'status',
@@ -515,20 +594,31 @@ export function CheckPostsPage() {
               setStatusFilter('all');
               setCategoryFilter('all');
               setStationFilter('all');
+              setTalukFilter('all');
             }}
           >
             Reset
           </Button>
         }
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
           <Input
             label="Search"
-            placeholder="Name, station, or officer"
+            placeholder="Name, road, taluk, or officer"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             leftIcon={<Search className="h-4 w-4" />}
             className="min-h-[44px]"
+          />
+          <Select
+            label="Taluk"
+            value={talukFilter}
+            onChange={(e) => setTalukFilter(e.target.value)}
+            className="min-h-[44px]"
+            options={[
+              { value: 'all', label: 'All 7 taluks' },
+              ...SHIVAMOGGA_TALUKS.map((t) => ({ value: t, label: t })),
+            ]}
           />
           <Select
             label="Status"
@@ -600,71 +690,91 @@ export function CheckPostsPage() {
               No check posts match the selected filters.
             </p>
           ) : (
-            filteredRows.map((row) => (
-              <div key={row.post.id} className="p-4 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-navy-900">
-                      {row.post.name}
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      {row.post.policeStation} • {row.post.category}
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-500 mt-0.5">
-                      {row.post.lat.toFixed(5)}, {row.post.lng.toFixed(5)}
-                    </p>
+            filteredRows.map((row) => {
+              const vMeta =
+                VERIFICATION_BADGE_META[row.post.verificationStatus ?? 'unverified'];
+              return (
+                <div key={row.post.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-semibold text-navy-900">
+                        {row.post.name}
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        {row.post.taluk ? `${row.post.taluk} • ` : ''}
+                        {row.post.policeStation} • {row.post.category}
+                      </p>
+                      {row.post.roadName && (
+                        <p className="text-[11px] text-slate-600">
+                          Road: {row.post.roadName}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {row.post.lat.toFixed(5)}, {row.post.lng.toFixed(5)}
+                        </span>
+                        <Badge variant={vMeta.variant} dot={false}>
+                          {vMeta.label}
+                        </Badge>
+                      </div>
+                      {row.post.updatedAt && (
+                        <p className="text-[10.5px] text-slate-400">
+                          Updated {formatDateTime(row.post.updatedAt)}
+                        </p>
+                      )}
+                    </div>
+                    <Badge variant={row.post.status === 'active' ? 'active' : 'inactive'}>
+                      {row.post.status === 'active' ? 'Active' : 'Inactive'}
+                    </Badge>
                   </div>
-                  <Badge variant={row.post.status === 'active' ? 'active' : 'inactive'}>
-                    {row.post.status === 'active' ? 'Active' : 'Inactive'}
-                  </Badge>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="neutral" dot={false}>
-                    {row.totalInspections} inspections
-                  </Badge>
-                  {row.docIssues > 0 && (
-                    <Badge variant="amber">{row.docIssues} doc issue</Badge>
-                  )}
-                  {row.suspected > 0 && (
-                    <Badge variant="suspected">{row.suspected} suspected</Badge>
-                  )}
-                  {row.openIncidents > 0 && (
-                    <Badge variant="reported">{row.openIncidents} open incident(s)</Badge>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-700">
-                  <Users className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                  {row.officerNames.length > 0 ? (
-                    row.officerNames.join(', ')
-                  ) : (
-                    <span className="text-amber-800 font-medium">No officers assigned</span>
-                  )}
-                </div>
-
-                {canEdit && (
-                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                    <Button
-                      variant="secondary"
-                      className="min-h-[44px] flex-1"
-                      leftIcon={<Pencil className="h-4 w-4" />}
-                      onClick={() => openEditModal(row.post)}
-                    >
-                      Edit post
-                    </Button>
-                    <Button
-                      variant={row.post.status === 'active' ? 'secondary' : 'success'}
-                      className="min-h-[44px] flex-1"
-                      leftIcon={<Power className="h-4 w-4" />}
-                      onClick={() => setToggleTarget(row.post)}
-                    >
-                      {row.post.status === 'active' ? 'Deactivate' : 'Activate'}
-                    </Button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="neutral" dot={false}>
+                      {row.totalInspections} inspections
+                    </Badge>
+                    {row.docIssues > 0 && (
+                      <Badge variant="amber">{row.docIssues} doc issue</Badge>
+                    )}
+                    {row.suspected > 0 && (
+                      <Badge variant="suspected">{row.suspected} suspected</Badge>
+                    )}
+                    {row.openIncidents > 0 && (
+                      <Badge variant="reported">{row.openIncidents} open incident(s)</Badge>
+                    )}
                   </div>
-                )}
-              </div>
-            ))
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-700">
+                    <Users className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                    {row.officerNames.length > 0 ? (
+                      row.officerNames.join(', ')
+                    ) : (
+                      <span className="text-amber-800 font-medium">No officers assigned</span>
+                    )}
+                  </div>
+
+                  {canEdit && (
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                      <Button
+                        variant="secondary"
+                        className="min-h-[44px] flex-1"
+                        leftIcon={<Pencil className="h-4 w-4" />}
+                        onClick={() => openEditModal(row.post)}
+                      >
+                        Edit post
+                      </Button>
+                      <Button
+                        variant={row.post.status === 'active' ? 'secondary' : 'success'}
+                        className="min-h-[44px] flex-1"
+                        leftIcon={<Power className="h-4 w-4" />}
+                        onClick={() => setToggleTarget(row.post)}
+                      >
+                        {row.post.status === 'active' ? 'Deactivate' : 'Activate'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       </Card>
@@ -715,6 +825,48 @@ export function CheckPostsPage() {
                 setForm((p) => ({ ...p, policeStation: e.target.value }))
               }
               error={formErrors.policeStation}
+              className="min-h-[44px]"
+            />
+            <Select
+              label="Taluk"
+              value={form.taluk}
+              onChange={(e) => setForm((p) => ({ ...p, taluk: e.target.value }))}
+              className="min-h-[44px]"
+              options={[
+                ...SHIVAMOGGA_TALUKS.map((t) => ({ value: t, label: t })),
+                { value: 'Outside / Border', label: 'Outside / Border' },
+              ]}
+            />
+            <Input
+              label="Road Name / Ref"
+              placeholder="e.g. NH 69 / SH 57"
+              value={form.roadName}
+              onChange={(e) => setForm((p) => ({ ...p, roadName: e.target.value }))}
+              className="min-h-[44px]"
+            />
+            <Select
+              label="Coordinate Verification"
+              value={form.verificationStatus}
+              onChange={(e) =>
+                setForm((p) => ({
+                  ...p,
+                  verificationStatus: e.target.value as CheckPostVerificationStatus,
+                }))
+              }
+              className="min-h-[44px]"
+              options={[
+                { value: 'demo_placeholder', label: 'Demonstration placeholder (not official)' },
+                { value: 'verified_official', label: 'Official police-verified coordinates' },
+                { value: 'unverified', label: 'Unverified / pending confirmation' },
+              ]}
+            />
+            <Input
+              label="Coordinate Source Note"
+              placeholder="e.g. District police survey / OSM road"
+              value={form.coordinateSource}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, coordinateSource: e.target.value }))
+              }
               className="min-h-[44px]"
             />
             <Select
@@ -795,11 +947,11 @@ export function CheckPostsPage() {
               />
             </div>
 
-            {validFormCoords && isOutsideShivamoggaArea(parsedLat, parsedLng) && (
+            {validFormCoords && isOutsideShivamoggaArea(parsedLat, parsedLng, geoBundle) && (
               <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
                 <AlertCircle className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
                 <p>
-                  These coordinates are outside the typical Shivamogga district area. Please confirm they are intentional.
+                  These coordinates lie outside the verified Shivamogga district boundary (OSM rel/2020649). Please confirm they are intentional.
                 </p>
               </div>
             )}
@@ -811,10 +963,12 @@ export function CheckPostsPage() {
               existingPosts={checkPosts}
               editingPostId={editingPost?.id}
               onChange={(lat, lng) => {
+                const detectedTaluk = findTalukForCoordinates(lat, lng, geoBundle);
                 setForm((p) => ({
                   ...p,
                   lat: lat.toFixed(6),
                   lng: lng.toFixed(6),
+                  taluk: detectedTaluk ?? p.taluk,
                 }));
                 setFormErrors((prev) => {
                   const { lat: _l, lng: _g, ...rest } = prev;

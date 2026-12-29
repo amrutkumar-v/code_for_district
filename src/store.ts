@@ -11,26 +11,51 @@ import {
   SAMPLE_JOURNEYS,
 } from './data/sampleJourneys';
 import {
+  SAMPLE_JOURNEY_LEGS,
+  SAMPLE_ROUTE_ESTIMATE_AUDIT,
+  SAMPLE_ROUTE_ESTIMATES,
+  SAMPLE_TTAD_JOURNEY_ALERTS,
+  SAMPLE_TTAD_JOURNEY_EVENTS,
+  SAMPLE_TTAD_JOURNEYS,
+  SAMPLE_TRAVEL_TIME_ANOMALIES,
+} from './data/sampleRouteEstimates';
+import {
   evaluateArrivalOutcome,
   isActiveJourneyStatus,
   isJourneyOverdue,
 } from './lib/journeyEngine';
+import { findLocalRouteEstimate } from './lib/routingService';
+import {
+  EXPLANATION_CATEGORY_LABELS,
+  calculateExpectedArrivalIso,
+  classifyArrivalTiming,
+  computeEarlyToleranceMinutes,
+  computeLateToleranceMinutes,
+  isEstimateStale,
+} from './lib/travelTimeEngine';
 import {
   DEFAULT_OVERDUE_GRACE_MINUTES,
   INSPECTION_ISSUE_TYPES,
   type CheckPost,
+  type CheckpostRouteEstimate,
   type Incident,
   type Inspection,
   type InspectionIssueType,
   type JourneyAlert,
   type JourneyAlertStatus,
   type JourneyEvent,
+  type JourneyLeg,
   type JourneyRealtimeEvent,
   type JourneyRealtimeEventType,
+  type RouteEstimateAuditEntry,
   type SharedData,
   type TimelineEntry,
+  type TravelTimeAnomaly,
+  type TravelTimeExplanationCategory,
+  type TravelTimeReviewStatus,
   type User,
   type VehicleJourney,
+  type VehicleType,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -173,19 +198,47 @@ interface StoredSharedData extends SharedData {
   journeyAlerts: JourneyAlert[];
   journeyGraceMinutes: number;
   recentJourneyRealtimeEvents: JourneyRealtimeEvent[];
+  routeEstimates: CheckpostRouteEstimate[];
+  routeEstimateAudit: RouteEstimateAuditEntry[];
+  journeyLegs: JourneyLeg[];
+  travelTimeAnomalies: TravelTimeAnomaly[];
+}
+
+function mergeSeedJourneys(): {
+  journeys: VehicleJourney[];
+  journeyEvents: JourneyEvent[];
+  journeyAlerts: JourneyAlert[];
+} {
+  return {
+    journeys: [
+      ...structuredClone(SAMPLE_JOURNEYS),
+      ...structuredClone(SAMPLE_TTAD_JOURNEYS),
+    ],
+    journeyEvents: [
+      ...structuredClone(SAMPLE_JOURNEY_EVENTS),
+      ...structuredClone(SAMPLE_TTAD_JOURNEY_EVENTS),
+    ],
+    journeyAlerts: [
+      ...structuredClone(SAMPLE_JOURNEY_ALERTS),
+      ...structuredClone(SAMPLE_TTAD_JOURNEY_ALERTS),
+    ],
+  };
 }
 
 function buildSeedData(): StoredSharedData {
+  const merged = mergeSeedJourneys();
   return {
     users: structuredClone(SAMPLE_USERS),
     checkPosts: structuredClone(SAMPLE_CHECK_POSTS),
     inspections: structuredClone(SAMPLE_INSPECTIONS),
     incidents: structuredClone(SAMPLE_INCIDENTS),
-    journeys: structuredClone(SAMPLE_JOURNEYS),
-    journeyEvents: structuredClone(SAMPLE_JOURNEY_EVENTS),
-    journeyAlerts: structuredClone(SAMPLE_JOURNEY_ALERTS),
+    ...merged,
     journeyGraceMinutes: DEFAULT_OVERDUE_GRACE_MINUTES,
     recentJourneyRealtimeEvents: [],
+    routeEstimates: structuredClone(SAMPLE_ROUTE_ESTIMATES),
+    routeEstimateAudit: structuredClone(SAMPLE_ROUTE_ESTIMATE_AUDIT),
+    journeyLegs: structuredClone(SAMPLE_JOURNEY_LEGS),
+    travelTimeAnomalies: structuredClone(SAMPLE_TRAVEL_TIME_ANOMALIES),
   };
 }
 
@@ -233,24 +286,98 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
     return null;
   }
 
-  const checkPosts = candidate.checkPosts as CheckPost[];
+  const samplePostMap = new Map(SAMPLE_CHECK_POSTS.map((p) => [p.id, p]));
+  const checkPosts = (candidate.checkPosts as CheckPost[]).map((cp) => {
+    if (cp.taluk && cp.verificationStatus) return cp;
+    const seed = samplePostMap.get(cp.id);
+    if (!seed) {
+      return {
+        ...cp,
+        verificationStatus: cp.verificationStatus ?? 'unverified',
+      };
+    }
+    return {
+      ...cp,
+      taluk: cp.taluk ?? seed.taluk,
+      roadName: cp.roadName ?? seed.roadName,
+      verificationStatus: cp.verificationStatus ?? seed.verificationStatus,
+      coordinateSource: cp.coordinateSource ?? seed.coordinateSource,
+      updatedAt: cp.updatedAt ?? seed.updatedAt,
+      updatedBy: cp.updatedBy ?? seed.updatedBy,
+    };
+  });
   const users =
     candidate.users !== undefined
       ? (candidate.users as User[])
       : reconcileLegacyUsers(checkPosts);
 
-  const journeys =
+  const sampleRouteMap = new Map(
+    SAMPLE_ROUTE_ESTIMATES.map((r) => [`${r.originCheckpostId}->${r.destinationCheckpostId}`, r])
+  );
+  const routeEstimates = Array.isArray(candidate.routeEstimates)
+    ? (candidate.routeEstimates as CheckpostRouteEstimate[]).map((r) => {
+        if (r.source === 'fictional_demo' && !r.configuredBy) {
+          const cached = sampleRouteMap.get(`${r.originCheckpostId}->${r.destinationCheckpostId}`);
+          if (cached) return structuredClone(cached);
+        }
+        return r;
+      })
+    : structuredClone(SAMPLE_ROUTE_ESTIMATES);
+  const routeEstimateAudit = Array.isArray(candidate.routeEstimateAudit)
+    ? (candidate.routeEstimateAudit as RouteEstimateAuditEntry[])
+    : structuredClone(SAMPLE_ROUTE_ESTIMATE_AUDIT);
+  const journeyLegs = Array.isArray(candidate.journeyLegs)
+    ? (candidate.journeyLegs as JourneyLeg[])
+    : structuredClone(SAMPLE_JOURNEY_LEGS);
+  const travelTimeAnomalies = Array.isArray(candidate.travelTimeAnomalies)
+    ? (candidate.travelTimeAnomalies as TravelTimeAnomaly[])
+    : structuredClone(SAMPLE_TRAVEL_TIME_ANOMALIES);
+
+  const rawJourneys =
     candidate.journeys !== undefined
       ? (candidate.journeys as VehicleJourney[])
       : structuredClone(SAMPLE_JOURNEYS);
-  const journeyEvents =
+  const existingJourneyIds = new Set(rawJourneys.map((j) => j.id));
+  const journeys =
+    candidate.travelTimeAnomalies === undefined
+      ? [
+          ...rawJourneys,
+          ...structuredClone(SAMPLE_TTAD_JOURNEYS).filter(
+            (j) => !existingJourneyIds.has(j.id)
+          ),
+        ]
+      : rawJourneys;
+
+  const rawEvents =
     candidate.journeyEvents !== undefined
       ? (candidate.journeyEvents as JourneyEvent[])
       : structuredClone(SAMPLE_JOURNEY_EVENTS);
-  const journeyAlerts =
+  const existingEventIds = new Set(rawEvents.map((e) => e.id));
+  const journeyEvents =
+    candidate.travelTimeAnomalies === undefined
+      ? [
+          ...rawEvents,
+          ...structuredClone(SAMPLE_TTAD_JOURNEY_EVENTS).filter(
+            (e) => !existingEventIds.has(e.id)
+          ),
+        ]
+      : rawEvents;
+
+  const rawAlerts =
     candidate.journeyAlerts !== undefined
       ? (candidate.journeyAlerts as JourneyAlert[])
       : structuredClone(SAMPLE_JOURNEY_ALERTS);
+  const existingAlertIds = new Set(rawAlerts.map((a) => a.id));
+  const journeyAlerts =
+    candidate.travelTimeAnomalies === undefined
+      ? [
+          ...rawAlerts,
+          ...structuredClone(SAMPLE_TTAD_JOURNEY_ALERTS).filter(
+            (a) => !existingAlertIds.has(a.id)
+          ),
+        ]
+      : rawAlerts;
+
   const journeyGraceMinutes =
     typeof candidate.journeyGraceMinutes === 'number' &&
     Number.isFinite(candidate.journeyGraceMinutes) &&
@@ -271,6 +398,10 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
     journeyAlerts,
     journeyGraceMinutes,
     recentJourneyRealtimeEvents,
+    routeEstimates,
+    routeEstimateAudit,
+    journeyLegs,
+    travelTimeAnomalies,
   };
 }
 
@@ -498,6 +629,11 @@ export interface StartJourneyInput {
   inspectionId?: string | null;
   officerId?: string;
   observedAt?: string;
+  vehicleType?: VehicleType;
+  driverDeclaredArrivalAt?: string | null;
+  routeEstimateSnapshot?: CheckpostRouteEstimate | null;
+  durationOverrideReason?: string | null;
+  departureTimeSource?: JourneyLeg['departureTimeSource'];
 }
 
 export interface JourneyStartAction {
@@ -516,12 +652,19 @@ export interface JourneyContinueAction {
   acknowledgeDiscrepancy?: boolean;
   driverExplanation?: string;
   flagForSupervisoryReview?: boolean;
+  vehicleType?: VehicleType;
+  anomalyAcknowledged?: boolean;
+  anomalyExplanationCategory?: TravelTimeExplanationCategory | null;
+  anomalyExplanationNotes?: string;
+  anomalyReferForReview?: boolean;
   updateNextLeg?: boolean;
   nextDestination?: string;
   nextExpectedCheckpostId?: string | null;
   nextExpectedArrivalAt?: string | null;
   nextEstimatedDurationMinutes?: number;
   nextRouteNotes?: string;
+  nextRouteEstimateSnapshot?: CheckpostRouteEstimate | null;
+  nextDurationOverrideReason?: string | null;
   routeUpdateReason?: string;
   officerRemarks?: string;
 }
@@ -533,6 +676,11 @@ export interface JourneyCompleteAction {
   acknowledgeDiscrepancy?: boolean;
   driverExplanation?: string;
   flagForSupervisoryReview?: boolean;
+  vehicleType?: VehicleType;
+  anomalyAcknowledged?: boolean;
+  anomalyExplanationCategory?: TravelTimeExplanationCategory | null;
+  anomalyExplanationNotes?: string;
+  anomalyReferForReview?: boolean;
 }
 
 export type SubmitJourneyAction =
@@ -556,8 +704,10 @@ export interface JourneyActionOutcome {
     | 'completed'
     | 'not_found';
   journey: VehicleJourney | null;
+  leg?: JourneyLeg | null;
   events: JourneyEvent[];
   alert: JourneyAlert | null;
+  travelTimeAnomaly?: TravelTimeAnomaly | null;
 }
 
 export interface SubmitInspectionResult {
@@ -591,6 +741,10 @@ export interface AppStoreState {
   journeyAlerts: JourneyAlert[];
   journeyGraceMinutes: number;
   recentJourneyRealtimeEvents: JourneyRealtimeEvent[];
+  routeEstimates: CheckpostRouteEstimate[];
+  routeEstimateAudit: RouteEstimateAuditEntry[];
+  journeyLegs: JourneyLeg[];
+  travelTimeAnomalies: TravelTimeAnomaly[];
 
   // Auth actions (sessionStorage — isolated per browser tab)
   login: (userId: string) => User | null;
@@ -647,6 +801,18 @@ export interface AppStoreState {
   detectOverdueJourneys: (graceMinutesOverride?: number) => JourneyAlert[];
   setJourneyGraceMinutes: (minutes: number) => void;
 
+  // Travel Time Anomaly Detection (TTAD) & Route Estimate Matrix actions
+  upsertRouteEstimate: (
+    estimate: CheckpostRouteEstimate,
+    action: RouteEstimateAuditEntry['action'],
+    reason?: string
+  ) => CheckpostRouteEstimate;
+  reviewTravelTimeAnomaly: (input: {
+    anomalyId: string;
+    reviewStatus: Extract<TravelTimeReviewStatus, 'ACKNOWLEDGED' | 'RESOLVED'>;
+    resolutionNotes: string;
+  }) => TravelTimeAnomaly | null;
+
   // Utility
   resetDemoData: () => void;
 }
@@ -656,6 +822,97 @@ export interface AppStoreState {
 // ---------------------------------------------------------------------------
 const initialShared = readSharedData();
 const initialSessionUser = readSessionUser(initialShared.users);
+
+function createLegSnapshot(options: {
+  journeyId: string;
+  originCheckpostId: string;
+  expectedDestinationCheckpostId: string | null;
+  departureAt: string;
+  departureTimeSource: JourneyLeg['departureTimeSource'];
+  routeEstimate: CheckpostRouteEstimate | null;
+  overrideDurationMinutes?: number;
+  durationOverrideReason?: string | null;
+  driverDeclaredArrivalAt?: string | null;
+  vehicleType?: VehicleType;
+  globalLateTolerance: number;
+  nowIso: string;
+}): JourneyLeg {
+  const {
+    journeyId,
+    originCheckpostId,
+    expectedDestinationCheckpostId,
+    departureAt,
+    departureTimeSource,
+    routeEstimate,
+    overrideDurationMinutes,
+    durationOverrideReason,
+    driverDeclaredArrivalAt,
+    vehicleType,
+    globalLateTolerance,
+    nowIso,
+  } = options;
+
+  const baseDuration =
+    overrideDurationMinutes && overrideDurationMinutes > 0
+      ? overrideDurationMinutes
+      : routeEstimate?.estimatedDurationMinutes ?? null;
+  const effectiveSource =
+    overrideDurationMinutes &&
+    overrideDurationMinutes > 0 &&
+    (!routeEstimate || overrideDurationMinutes !== routeEstimate.estimatedDurationMinutes)
+      ? 'manual_duration'
+      : routeEstimate?.source ?? 'unavailable';
+  const systemExpectedArrivalAt =
+    expectedDestinationCheckpostId && routeEstimate
+      ? calculateExpectedArrivalIso(departureAt, routeEstimate.estimatedDurationMinutes)
+      : null;
+  const effectiveExpectedArrivalAt = expectedDestinationCheckpostId
+    ? calculateExpectedArrivalIso(departureAt, baseDuration) ??
+      driverDeclaredArrivalAt ??
+      null
+    : null;
+
+  const earlyTol = computeEarlyToleranceMinutes(baseDuration, {
+    vehicleType,
+    estimate: routeEstimate,
+  });
+  const lateTol = computeLateToleranceMinutes({
+    vehicleType,
+    estimate: routeEstimate,
+    globalDefault: globalLateTolerance,
+  });
+
+  return {
+    id: createId('leg'),
+    journeyId,
+    originCheckpostId,
+    expectedDestinationCheckpostId,
+    actualDestinationCheckpostId: null,
+    departureAt,
+    departureTimeSource,
+    estimatedDistanceKm: routeEstimate?.roadDistanceKm ?? null,
+    estimatedDurationMinutes: baseDuration,
+    systemExpectedArrivalAt,
+    driverDeclaredArrivalAt: driverDeclaredArrivalAt ?? null,
+    effectiveExpectedArrivalAt,
+    durationOverrideReason: durationOverrideReason?.trim() || null,
+    actualArrivalAt: null,
+    actualDurationMinutes: null,
+    timeDeviationMinutes: null,
+    earlyToleranceMinutes: earlyTol,
+    lateToleranceMinutes: lateTol,
+    estimateSource: effectiveSource,
+    routeEstimateSnapshot: routeEstimate ? structuredClone(routeEstimate) : null,
+    arrivalClassification:
+      expectedDestinationCheckpostId && baseDuration ? 'ON_TIME' : 'INSUFFICIENT_DATA',
+    officerExplanation: null,
+    explanationCategory: null,
+    reviewedBy: null,
+    reviewedAt: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
 
 function applyJourneyMutation(
   latest: StoredSharedData,
@@ -669,6 +926,8 @@ function applyJourneyMutation(
   journeys: VehicleJourney[];
   journeyEvents: JourneyEvent[];
   journeyAlerts: JourneyAlert[];
+  journeyLegs: JourneyLeg[];
+  travelTimeAnomalies: TravelTimeAnomaly[];
   realtimeEvents: JourneyRealtimeEvent[];
   outcome: JourneyActionOutcome;
 } {
@@ -677,6 +936,8 @@ function applyJourneyMutation(
   let journeys = [...latest.journeys];
   let journeyEvents = [...latest.journeyEvents];
   let journeyAlerts = [...latest.journeyAlerts];
+  let journeyLegs = [...latest.journeyLegs];
+  let travelTimeAnomalies = [...latest.travelTimeAnomalies];
   const realtimeEvents: JourneyRealtimeEvent[] = [];
   const addedEvents: JourneyEvent[] = [];
 
@@ -691,20 +952,51 @@ function applyJourneyMutation(
         journeys,
         journeyEvents,
         journeyAlerts,
+        journeyLegs,
+        travelTimeAnomalies,
         realtimeEvents,
         outcome: {
           status: 'duplicate_active_prevented',
           journey: existingActive,
+          leg: null,
           events: [],
           alert: null,
+          travelTimeAnomaly: null,
         },
       };
     }
 
     const p = action.payload;
     const displayNo = (p.vehicleNumber ?? vehicleDisplay).trim().toUpperCase();
+    const matchedEstimate = p.expectedNextCheckpostId
+      ? p.routeEstimateSnapshot ??
+        findLocalRouteEstimate(
+          checkpostId,
+          p.expectedNextCheckpostId,
+          latest.routeEstimates
+        )
+      : null;
+
+    const journeyId = p.id ?? createId('jrn');
+    const initialLeg = createLegSnapshot({
+      journeyId,
+      originCheckpostId: checkpostId,
+      expectedDestinationCheckpostId: p.expectedNextCheckpostId || null,
+      departureAt: observedAt,
+      departureTimeSource: p.departureTimeSource ?? 'inspection_completion',
+      routeEstimate: matchedEstimate,
+      overrideDurationMinutes: p.estimatedDurationMinutes,
+      durationOverrideReason: p.durationOverrideReason,
+      driverDeclaredArrivalAt: p.expectedNextCheckpostId
+        ? p.driverDeclaredArrivalAt ?? p.expectedArrivalAt ?? null
+        : null,
+      vehicleType: p.vehicleType,
+      globalLateTolerance: latest.journeyGraceMinutes,
+      nowIso: now,
+    });
+
     const journey: VehicleJourney = {
-      id: p.id ?? createId('jrn'),
+      id: journeyId,
       vehicleNumber: normalizeVehicleNo(displayNo),
       displayVehicleNumber: displayNo,
       origin: p.origin.trim() || checkpostId,
@@ -712,8 +1004,8 @@ function applyJourneyMutation(
       purposeOfTravel: p.purposeOfTravel.trim() || 'Routine travel',
       originCheckpostId: checkpostId,
       expectedNextCheckpostId: p.expectedNextCheckpostId || null,
-      expectedArrivalAt: p.expectedNextCheckpostId ? p.expectedArrivalAt || null : null,
-      estimatedDurationMinutes: p.estimatedDurationMinutes,
+      expectedArrivalAt: initialLeg.effectiveExpectedArrivalAt,
+      estimatedDurationMinutes: initialLeg.estimatedDurationMinutes ?? undefined,
       routeNotes: p.routeNotes?.trim() || undefined,
       passengerCount: p.passengerCount,
       officerRemarks: p.officerRemarks?.trim() || undefined,
@@ -741,12 +1033,21 @@ function applyJourneyMutation(
       newDestination: journey.declaredDestination,
       newExpectedCheckpostId: journey.expectedNextCheckpostId,
       explanation: journey.expectedNextCheckpostId
-        ? `Declared destination: ${journey.declaredDestination}; expected next checkpost: ${journey.expectedNextCheckpostId}.`
+        ? `Declared destination: ${journey.declaredDestination}; expected next checkpost: ${journey.expectedNextCheckpostId}. ${
+            initialLeg.estimatedDurationMinutes
+              ? `Snapshot: ${
+                  initialLeg.estimatedDistanceKm !== null
+                    ? `${initialLeg.estimatedDistanceKm} km, `
+                    : ''
+                }${initialLeg.estimatedDurationMinutes} min (${initialLeg.estimateSource}; departure proxy: ${initialLeg.departureTimeSource.replace('_', ' ')}).`
+              : 'No reliable road estimate available (TTAD unavailable).'
+          }`
         : `Declared destination: ${journey.declaredDestination} (terminates before another checkpost).`,
       createdAt: now,
     };
 
     journeys = [journey, ...journeys];
+    journeyLegs = [initialLeg, ...journeyLegs];
     journeyEvents = [...journeyEvents, startEvent];
     addedEvents.push(startEvent);
     realtimeEvents.push(
@@ -762,12 +1063,16 @@ function applyJourneyMutation(
       journeys,
       journeyEvents,
       journeyAlerts,
+      journeyLegs,
+      travelTimeAnomalies,
       realtimeEvents,
       outcome: {
         status: 'created',
         journey,
+        leg: initialLeg,
         events: addedEvents,
         alert: null,
+        travelTimeAnomaly: null,
       },
     };
   }
@@ -778,8 +1083,17 @@ function applyJourneyMutation(
       journeys,
       journeyEvents,
       journeyAlerts,
+      journeyLegs,
+      travelTimeAnomalies,
       realtimeEvents,
-      outcome: { status: 'not_found', journey: null, events: [], alert: null },
+      outcome: {
+        status: 'not_found',
+        journey: null,
+        leg: null,
+        events: [],
+        alert: null,
+        travelTimeAnomaly: null,
+      },
     };
   }
 
@@ -790,6 +1104,12 @@ function applyJourneyMutation(
       (ev) => ev.journeyId === existing.id && ev.inspectionId === inspectionId
     );
 
+  // Locate most recent open leg (or latest leg)
+  const openLegIdx = journeyLegs.findIndex(
+    (l) => l.journeyId === existing.id && l.actualArrivalAt === null
+  );
+  let activeLeg: JourneyLeg | null = openLegIdx >= 0 ? journeyLegs[openLegIdx] : null;
+
   let updatedJourney: VehicleJourney = {
     ...existing,
     lastSeenAt: observedAt,
@@ -797,6 +1117,7 @@ function applyJourneyMutation(
     updatedAt: now,
   };
   let createdAlert: JourneyAlert | null = null;
+  let createdAnomaly: TravelTimeAnomaly | null = null;
   let outcomeStatus: JourneyActionOutcome['status'] = 'arrived';
 
   if (!alreadyRecordedForInspection) {
@@ -806,6 +1127,242 @@ function applyJourneyMutation(
       observedAt,
       latest.journeyGraceMinutes
     );
+
+    // Helper to evaluate TTAD on the applicable checkpoint pair
+    const evaluateLegTiming = (
+      legForTiming: JourneyLeg | null,
+      isUnexpectedCheckpoint: boolean
+    ) => {
+      const originCp = legForTiming?.originCheckpostId ?? existing.lastSeenCheckpostId;
+      const depAt = legForTiming?.departureAt ?? existing.lastSeenAt;
+      // Never compare arrival at an unexpected checkpoint against the duration to a different checkpoint!
+      const pairEstimate = isUnexpectedCheckpoint
+        ? findLocalRouteEstimate(originCp, checkpostId, latest.routeEstimates)
+        : legForTiming?.routeEstimateSnapshot ??
+          findLocalRouteEstimate(originCp, checkpostId, latest.routeEstimates);
+
+      const estDuration = isUnexpectedCheckpoint
+        ? pairEstimate?.estimatedDurationMinutes ?? null
+        : legForTiming?.estimatedDurationMinutes ??
+          existing.estimatedDurationMinutes ??
+          pairEstimate?.estimatedDurationMinutes ??
+          null;
+      const estSource = isUnexpectedCheckpoint
+        ? pairEstimate?.source ?? 'unavailable'
+        : legForTiming?.estimateSource ?? pairEstimate?.source ?? 'unavailable';
+      const hasReliableEstimate =
+        estDuration !== null && estDuration > 0 && estSource !== 'unavailable';
+      const earlyTol = isUnexpectedCheckpoint
+        ? computeEarlyToleranceMinutes(estDuration, {
+            vehicleType: action.vehicleType,
+            estimate: pairEstimate,
+          })
+        : legForTiming?.earlyToleranceMinutes ??
+          computeEarlyToleranceMinutes(estDuration, {
+            vehicleType: action.vehicleType,
+            estimate: pairEstimate,
+          });
+      const lateTol = isUnexpectedCheckpoint
+        ? computeLateToleranceMinutes({
+            vehicleType: action.vehicleType,
+            estimate: pairEstimate,
+            globalDefault: latest.journeyGraceMinutes,
+          })
+        : legForTiming?.lateToleranceMinutes ??
+          computeLateToleranceMinutes({
+            vehicleType: action.vehicleType,
+            estimate: pairEstimate,
+            globalDefault: latest.journeyGraceMinutes,
+          });
+
+      const timing = classifyArrivalTiming({
+        departureAt: depAt,
+        actualArrivalAt: observedAt,
+        estimatedDurationMinutes: estDuration,
+        earlyToleranceMinutes: earlyTol,
+        lateToleranceMinutes: lateTol,
+        expectedCheckpostId: isUnexpectedCheckpoint ? checkpostId : existing.expectedNextCheckpostId,
+        actualCheckpostId: checkpostId,
+        hasReliableEstimate,
+        isStaleEstimate: isEstimateStale(pairEstimate),
+      });
+
+      return {
+        originCp,
+        depAt,
+        pairEstimate,
+        estDuration,
+        estSource,
+        earlyTol,
+        lateTol,
+        timing,
+      };
+    };
+
+    const recordTtadOutcome = (
+      legObj: JourneyLeg,
+      timingCtx: ReturnType<typeof evaluateLegTiming>,
+      emitAlert: boolean
+    ): JourneyLeg => {
+      const updatedLeg: JourneyLeg = {
+        ...legObj,
+        actualDestinationCheckpostId: checkpostId,
+        actualArrivalAt: observedAt,
+        actualDurationMinutes: timingCtx.timing.actualDurationMinutes,
+        timeDeviationMinutes: timingCtx.timing.deviationMinutes,
+        arrivalClassification: timingCtx.timing.classification,
+        officerExplanation: action.anomalyExplanationNotes?.trim() || legObj.officerExplanation,
+        explanationCategory: action.anomalyExplanationCategory ?? legObj.explanationCategory ?? null,
+        updatedAt: now,
+      };
+
+      // Deduplicate anomaly for the same (inspectionId, journeyLegId)
+      const duplicateAnomaly =
+        inspectionId !== null &&
+        travelTimeAnomalies.some(
+          (a) => a.journeyLegId === legObj.id && a.inspectionId === inspectionId
+        );
+
+      if (
+        timingCtx.timing.isAnomaly &&
+        !duplicateAnomaly &&
+        (timingCtx.timing.classification === 'EARLY_ARRIVAL' ||
+          timingCtx.timing.classification === 'LATE_ARRIVAL') &&
+        timingCtx.estDuration !== null &&
+        timingCtx.timing.actualDurationMinutes !== null &&
+        timingCtx.timing.deviationMinutes !== null &&
+        timingCtx.timing.expectedArrivalAt !== null
+      ) {
+        const anomalyType = timingCtx.timing.classification;
+        const hasExplanation = Boolean(
+          action.anomalyExplanationCategory || action.anomalyExplanationNotes?.trim()
+        );
+        const reviewStatus: TravelTimeReviewStatus = action.anomalyReferForReview
+          ? 'REFERRED_FOR_REVIEW'
+          : hasExplanation
+            ? 'EXPLANATION_RECORDED'
+            : 'OPEN';
+
+        const anomaly: TravelTimeAnomaly = {
+          id: createId('tta'),
+          journeyId: existing.id,
+          journeyLegId: legObj.id,
+          inspectionId,
+          vehicleNumber: existing.vehicleNumber,
+          anomalyType,
+          expectedDurationMinutes: timingCtx.estDuration,
+          actualDurationMinutes: timingCtx.timing.actualDurationMinutes,
+          deviationMinutes: timingCtx.timing.deviationMinutes,
+          expectedArrivalAt: timingCtx.timing.expectedArrivalAt,
+          actualArrivalAt: observedAt,
+          originCheckpostId: timingCtx.originCp,
+          expectedCheckpostId: existing.expectedNextCheckpostId,
+          actualCheckpostId: checkpostId,
+          estimateSource: timingCtx.estSource,
+          earlyToleranceMinutes: timingCtx.earlyTol,
+          lateToleranceMinutes: timingCtx.lateTol,
+          explanationCategory: action.anomalyExplanationCategory ?? null,
+          explanationNotes: action.anomalyExplanationNotes?.trim() || null,
+          officerId: actorId,
+          reviewStatus,
+          reviewedBy: null,
+          resolutionNotes: null,
+          createdAt: now,
+          resolvedAt: null,
+        };
+        travelTimeAnomalies = [anomaly, ...travelTimeAnomalies];
+        createdAnomaly = anomaly;
+
+        const ttEvent: JourneyEvent = {
+          id: createId('jev'),
+          journeyId: existing.id,
+          inspectionId,
+          checkpostId,
+          officerId: actorId,
+          observedAt,
+          eventType: anomalyType,
+          previousExpectedCheckpostId: existing.expectedNextCheckpostId,
+          actualCheckpostId: checkpostId,
+          explanation: timingCtx.timing.reason,
+          createdAt: now,
+        };
+        journeyEvents = [...journeyEvents, ttEvent];
+        addedEvents.push(ttEvent);
+
+        if (hasExplanation) {
+          const catLabel = action.anomalyExplanationCategory
+            ? EXPLANATION_CATEGORY_LABELS.get(action.anomalyExplanationCategory) ??
+              action.anomalyExplanationCategory
+            : 'Note';
+          const expEvent: JourneyEvent = {
+            id: createId('jev'),
+            journeyId: existing.id,
+            inspectionId,
+            checkpostId,
+            officerId: actorId,
+            observedAt,
+            eventType: 'ANOMALY_EXPLAINED',
+            previousExpectedCheckpostId: existing.expectedNextCheckpostId,
+            actualCheckpostId: checkpostId,
+            explanation: `Category: ${catLabel}.${
+              action.anomalyExplanationNotes?.trim()
+                ? ` ${action.anomalyExplanationNotes.trim()}`
+                : ''
+            }${action.anomalyReferForReview ? ' (Referred for supervisory review.)' : ''}`,
+            createdAt: now,
+          };
+          journeyEvents = [...journeyEvents, expEvent];
+          addedEvents.push(expEvent);
+          realtimeEvents.push(
+            makeRealtimeEvent(
+              'journey.explanation.recorded',
+              updatedJourney,
+              `Travel time explanation recorded for ${existing.displayVehicleNumber ?? existing.vehicleNumber} (${catLabel}).`,
+              { checkpostId, occurredAt: observedAt }
+            )
+          );
+        }
+
+        if (emitAlert) {
+          const alert: JourneyAlert = {
+            id: createId('jal'),
+            journeyId: existing.id,
+            vehicleNumber: existing.vehicleNumber,
+            alertType: anomalyType,
+            expectedCheckpostId: existing.expectedNextCheckpostId,
+            actualCheckpostId: checkpostId,
+            expectedArrivalAt: timingCtx.timing.expectedArrivalAt,
+            observedAt,
+            status: hasExplanation && !action.anomalyReferForReview ? 'ACKNOWLEDGED' : 'OPEN',
+            driverExplanation: action.anomalyExplanationNotes?.trim() || null,
+            flaggedForSupervisoryReview: Boolean(action.anomalyReferForReview),
+            reviewedBy: null,
+            reviewedAt: null,
+            resolutionNotes: null,
+            createdAt: now,
+          };
+          journeyAlerts = [alert, ...journeyAlerts];
+          if (!createdAlert) createdAlert = alert;
+        }
+
+        realtimeEvents.push(
+          makeRealtimeEvent(
+            anomalyType === 'EARLY_ARRIVAL'
+              ? 'journey.early_arrival'
+              : 'journey.late_arrival',
+            updatedJourney,
+            `${
+              anomalyType === 'EARLY_ARRIVAL' ? 'Early' : 'Late'
+            } arrival for ${existing.displayVehicleNumber ?? existing.vehicleNumber}: ${
+              timingCtx.timing.actualDurationMinutes
+            } min actual vs ${timingCtx.estDuration} min expected.`,
+            { checkpostId, occurredAt: observedAt }
+          )
+        );
+      }
+
+      return updatedLeg;
+    };
 
     if (evalResult.kind === 'discrepancy') {
       const discEvent: JourneyEvent = {
@@ -868,6 +1425,13 @@ function applyJourneyMutation(
         addedEvents.push(ackEvent);
       }
 
+      // Separate TTAD check strictly for the ACTUAL checkpoint pair (origin -> actualCheckpostId)
+      const timingCtx = evaluateLegTiming(activeLeg, true);
+      if (activeLeg && openLegIdx >= 0) {
+        activeLeg = recordTtadOutcome(activeLeg, timingCtx, true);
+        journeyLegs[openLegIdx] = activeLeg;
+      }
+
       updatedJourney = { ...updatedJourney, status: 'DISCREPANCY' };
       outcomeStatus = 'discrepancy';
       realtimeEvents.push(
@@ -897,6 +1461,32 @@ function applyJourneyMutation(
       };
       journeyEvents = [...journeyEvents, arrivalEvent];
       addedEvents.push(arrivalEvent);
+
+      if (evalResult.kind === 'expected_arrival') {
+        const timingCtx = evaluateLegTiming(activeLeg, false);
+        const legToUpdate =
+          activeLeg ??
+          createLegSnapshot({
+            journeyId: existing.id,
+            originCheckpostId: existing.lastSeenCheckpostId,
+            expectedDestinationCheckpostId: checkpostId,
+            departureAt: existing.lastSeenAt,
+            departureTimeSource: 'recorded_departure',
+            routeEstimate: timingCtx.pairEstimate,
+            overrideDurationMinutes: existing.estimatedDurationMinutes,
+            vehicleType: action.vehicleType,
+            globalLateTolerance: latest.journeyGraceMinutes,
+            nowIso: now,
+          });
+        const finalizedLeg = recordTtadOutcome(legToUpdate, timingCtx, true);
+        if (openLegIdx >= 0) {
+          journeyLegs[openLegIdx] = finalizedLeg;
+        } else {
+          journeyLegs = [finalizedLeg, ...journeyLegs];
+        }
+        activeLeg = finalizedLeg;
+      }
+
       updatedJourney = { ...updatedJourney, status: 'ARRIVED' };
       outcomeStatus = 'arrived';
       realtimeEvents.push(
@@ -918,7 +1508,29 @@ function applyJourneyMutation(
       action.nextExpectedCheckpostId !== undefined
         ? action.nextExpectedCheckpostId || null
         : prevExp;
-    const nextEta = nextExp ? action.nextExpectedArrivalAt ?? null : null;
+
+    const nextEstimate = nextExp
+      ? action.nextRouteEstimateSnapshot ??
+        findLocalRouteEstimate(checkpostId, nextExp, latest.routeEstimates)
+      : null;
+
+    // Create a fresh immutable JourneyLeg for the new route leg (preserving all prior legs!)
+    const nextLeg = createLegSnapshot({
+      journeyId: existing.id,
+      originCheckpostId: checkpostId,
+      expectedDestinationCheckpostId: nextExp,
+      departureAt: observedAt,
+      departureTimeSource: 'inspection_completion',
+      routeEstimate: nextEstimate,
+      overrideDurationMinutes: action.nextEstimatedDurationMinutes,
+      durationOverrideReason: action.nextDurationOverrideReason,
+      driverDeclaredArrivalAt: nextExp ? action.nextExpectedArrivalAt ?? null : null,
+      vehicleType: action.vehicleType,
+      globalLateTolerance: latest.journeyGraceMinutes,
+      nowIso: now,
+    });
+    journeyLegs = [nextLeg, ...journeyLegs];
+    activeLeg = nextLeg;
 
     const modEvent: JourneyEvent = {
       id: createId('jev'),
@@ -947,9 +1559,8 @@ function applyJourneyMutation(
       ...updatedJourney,
       declaredDestination: nextDest,
       expectedNextCheckpostId: nextExp,
-      expectedArrivalAt: nextEta,
-      estimatedDurationMinutes:
-        action.nextEstimatedDurationMinutes ?? updatedJourney.estimatedDurationMinutes,
+      expectedArrivalAt: nextLeg.effectiveExpectedArrivalAt,
+      estimatedDurationMinutes: nextLeg.estimatedDurationMinutes ?? undefined,
       routeNotes: action.nextRouteNotes?.trim() || updatedJourney.routeNotes,
       officerRemarks: action.officerRemarks?.trim() || updatedJourney.officerRemarks,
       status: outcomeStatus === 'discrepancy' ? 'DISCREPANCY' : 'ACTIVE',
@@ -1004,12 +1615,16 @@ function applyJourneyMutation(
     journeys,
     journeyEvents,
     journeyAlerts,
+    journeyLegs,
+    travelTimeAnomalies,
     realtimeEvents,
     outcome: {
       status: outcomeStatus,
       journey: updatedJourney,
+      leg: activeLeg,
       events: addedEvents,
       alert: createdAlert,
+      travelTimeAnomaly: createdAnomaly,
     },
   };
 }
@@ -1034,6 +1649,10 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     journeyAlerts: initialShared.journeyAlerts,
     journeyGraceMinutes: initialShared.journeyGraceMinutes,
     recentJourneyRealtimeEvents: initialShared.recentJourneyRealtimeEvents,
+    routeEstimates: initialShared.routeEstimates,
+    routeEstimateAudit: initialShared.routeEstimateAudit,
+    journeyLegs: initialShared.journeyLegs,
+    travelTimeAnomalies: initialShared.travelTimeAnomalies,
 
     login: (userId) => {
       const user = get().users.find((u) => u.id === userId) ?? null;
@@ -1137,6 +1756,8 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       let journeys = latest.journeys;
       let journeyEvents = latest.journeyEvents;
       let journeyAlerts = latest.journeyAlerts;
+      let journeyLegs = latest.journeyLegs;
+      let travelTimeAnomalies = latest.travelTimeAnomalies;
       let recentJourneyRealtimeEvents = latest.recentJourneyRealtimeEvents;
       let journeyOutcome: JourneyActionOutcome | undefined;
 
@@ -1153,6 +1774,8 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         journeys = mutated.journeys;
         journeyEvents = mutated.journeyEvents;
         journeyAlerts = mutated.journeyAlerts;
+        journeyLegs = mutated.journeyLegs;
+        travelTimeAnomalies = mutated.travelTimeAnomalies;
         recentJourneyRealtimeEvents = prependRealtimeEvents(
           latest.recentJourneyRealtimeEvents,
           mutated.realtimeEvents
@@ -1169,6 +1792,8 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         journeys,
         journeyEvents,
         journeyAlerts,
+        journeyLegs,
+        travelTimeAnomalies,
         recentJourneyRealtimeEvents,
       };
       commitSharedData(next);
@@ -1268,13 +1893,21 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     },
 
     addCheckPost: (input) => {
+      const actor = get().currentUser;
+      if (actor && actor.role !== 'admin') {
+        throw new Error('Unauthorized: Only administrators can add check posts.');
+      }
       const latest = readSharedData();
       const id = input.id ?? createId('cp');
+      const now = new Date().toISOString();
       const officerIds = Array.from(new Set(input.officerIds ?? []));
       const record: CheckPost = {
         ...input,
         id,
         officerIds,
+        verificationStatus: input.verificationStatus ?? 'unverified',
+        updatedAt: input.updatedAt ?? now,
+        updatedBy: input.updatedBy ?? actor?.id ?? 'system',
       };
       const synced = syncCheckPostAssignment(
         latest.users,
@@ -1292,16 +1925,31 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     },
 
     updateCheckPost: (id, patch) => {
+      const actor = get().currentUser;
+      if (actor && actor.role !== 'admin') {
+        return null;
+      }
       const latest = readSharedData();
       const idx = latest.checkPosts.findIndex((cp) => cp.id === id);
       if (idx === -1) return null;
 
       const existing = latest.checkPosts[idx];
+      const now = new Date().toISOString();
+      const coordsChanged =
+        (patch.lat !== undefined && patch.lat !== existing.lat) ||
+        (patch.lng !== undefined && patch.lng !== existing.lng);
       const updated: CheckPost = {
         ...existing,
         ...patch,
         id,
         officerIds: patch.officerIds ?? existing.officerIds,
+        verificationStatus:
+          patch.verificationStatus ??
+          (coordsChanged && existing.verificationStatus === 'demo_placeholder'
+            ? 'unverified'
+            : existing.verificationStatus),
+        updatedAt: patch.updatedAt ?? now,
+        updatedBy: patch.updatedBy ?? actor?.id ?? 'system',
       };
 
       let nextCheckPosts = [...latest.checkPosts];
@@ -1353,6 +2001,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
             routeNotes: input.routeNotes,
             passengerCount: input.passengerCount,
             officerRemarks: input.officerRemarks,
+            vehicleType: input.vehicleType,
+            driverDeclaredArrivalAt: input.driverDeclaredArrivalAt,
+            routeEstimateSnapshot: input.routeEstimateSnapshot,
+            durationOverrideReason: input.durationOverrideReason,
+            departureTimeSource: input.departureTimeSource,
           },
         }
       );
@@ -1362,6 +2015,8 @@ export const useAppStore = create<AppStoreState>((set, get) => {
           journeys: mutated.journeys,
           journeyEvents: mutated.journeyEvents,
           journeyAlerts: mutated.journeyAlerts,
+          journeyLegs: mutated.journeyLegs,
+          travelTimeAnomalies: mutated.travelTimeAnomalies,
           recentJourneyRealtimeEvents: prependRealtimeEvents(
             latest.recentJourneyRealtimeEvents,
             mutated.realtimeEvents
@@ -1375,7 +2030,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       const latest = readSharedData();
       const idx = latest.journeys.findIndex((j) => j.id === input.journeyId);
       if (idx === -1) {
-        return { status: 'not_found', journey: null, events: [], alert: null };
+        return { status: 'not_found', journey: null, leg: null, events: [], alert: null, travelTimeAnomaly: null };
       }
       const existing = latest.journeys[idx];
       const now = new Date().toISOString();
@@ -1383,7 +2038,23 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       const nextDest = input.declaredDestination?.trim() || existing.declaredDestination;
       const nextPurpose = input.purposeOfTravel?.trim() || existing.purposeOfTravel;
       const nextExp = input.expectedNextCheckpostId || null;
-      const nextEta = nextExp ? input.expectedArrivalAt || null : null;
+      const matchedEstimate = nextExp
+        ? findLocalRouteEstimate(input.checkpostId, nextExp, latest.routeEstimates)
+        : null;
+
+      const newLeg = createLegSnapshot({
+        journeyId: existing.id,
+        originCheckpostId: input.checkpostId,
+        expectedDestinationCheckpostId: nextExp,
+        departureAt: now,
+        departureTimeSource: 'recorded_departure',
+        routeEstimate: matchedEstimate,
+        overrideDurationMinutes: input.estimatedDurationMinutes,
+        durationOverrideReason: input.reason,
+        driverDeclaredArrivalAt: nextExp ? input.expectedArrivalAt ?? null : null,
+        globalLateTolerance: latest.journeyGraceMinutes,
+        nowIso: now,
+      });
 
       const modEvent: JourneyEvent = {
         id: createId('jev'),
@@ -1407,9 +2078,8 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         declaredDestination: nextDest,
         purposeOfTravel: nextPurpose,
         expectedNextCheckpostId: nextExp,
-        expectedArrivalAt: nextEta,
-        estimatedDurationMinutes:
-          input.estimatedDurationMinutes ?? existing.estimatedDurationMinutes,
+        expectedArrivalAt: newLeg.effectiveExpectedArrivalAt,
+        estimatedDurationMinutes: newLeg.estimatedDurationMinutes ?? undefined,
         routeNotes: input.routeNotes?.trim() || existing.routeNotes,
         status: existing.status === 'OVERDUE' ? 'ACTIVE' : existing.status,
         updatedAt: now,
@@ -1427,6 +2097,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       commitSharedData({
         ...latest,
         journeys: nextJourneys,
+        journeyLegs: [newLeg, ...latest.journeyLegs],
         journeyEvents: [...latest.journeyEvents, modEvent],
         recentJourneyRealtimeEvents: prependRealtimeEvents(
           latest.recentJourneyRealtimeEvents,
@@ -1434,7 +2105,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         ),
       });
 
-      return { status: 'updated', journey: updated, events: [modEvent], alert: null };
+      return { status: 'updated', journey: updated, leg: newLeg, events: [modEvent], alert: null, travelTimeAnomaly: null };
     },
 
     acknowledgeJourneyDiscrepancy: (input) => {
@@ -1686,10 +2357,44 @@ export const useAppStore = create<AppStoreState>((set, get) => {
           ]
         : [];
 
+      // Sync any linked TravelTimeAnomaly so alert queue and TTAD panel stay consistent
+      const nextAnomalies = latest.travelTimeAnomalies.map((an) =>
+        an.journeyId === existingAlert.journeyId &&
+        an.anomalyType === existingAlert.alertType &&
+        an.reviewStatus !== 'RESOLVED'
+          ? {
+              ...an,
+              reviewStatus: input.status,
+              reviewedBy: actorId,
+              resolutionNotes: input.resolutionNotes.trim(),
+              resolvedAt: input.status === 'RESOLVED' ? now : an.resolvedAt,
+            }
+          : an
+      );
+      const touchedLegIds = new Set(
+        nextAnomalies
+          .filter(
+            (an) =>
+              an.journeyId === existingAlert.journeyId &&
+              an.anomalyType === existingAlert.alertType
+          )
+          .map((an) => an.journeyLegId)
+      );
+      const nextLegs =
+        touchedLegIds.size > 0
+          ? latest.journeyLegs.map((leg) =>
+              touchedLegIds.has(leg.id)
+                ? { ...leg, reviewedBy: actorId, reviewedAt: now, updatedAt: now }
+                : leg
+            )
+          : latest.journeyLegs;
+
       commitSharedData({
         ...latest,
         journeys: nextJourneys,
         journeyAlerts: nextAlerts,
+        journeyLegs: nextLegs,
+        travelTimeAnomalies: nextAnomalies,
         journeyEvents: [...latest.journeyEvents, reviewEvent],
         recentJourneyRealtimeEvents: prependRealtimeEvents(
           latest.recentJourneyRealtimeEvents,
@@ -1792,6 +2497,148 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         ...latest,
         journeyGraceMinutes: clamped,
       });
+    },
+
+    upsertRouteEstimate: (estimate, action, reason) => {
+      const latest = readSharedData();
+      const now = new Date().toISOString();
+      const actorId = get().currentUser?.id ?? 'system';
+      const idx = latest.routeEstimates.findIndex(
+        (e) =>
+          e.originCheckpostId === estimate.originCheckpostId &&
+          e.destinationCheckpostId === estimate.destinationCheckpostId
+      );
+      const previous = idx >= 0 ? latest.routeEstimates[idx] : null;
+      const saved: CheckpostRouteEstimate = {
+        ...estimate,
+        id: previous?.id ?? estimate.id,
+        configuredBy:
+          estimate.source === 'admin_configured' ? actorId : estimate.configuredBy,
+      };
+      const nextEstimates = [...latest.routeEstimates];
+      if (idx >= 0) nextEstimates[idx] = saved;
+      else nextEstimates.unshift(saved);
+
+      const auditEntry: RouteEstimateAuditEntry = {
+        id: createId('raud'),
+        routeEstimateId: saved.id,
+        originCheckpostId: saved.originCheckpostId,
+        destinationCheckpostId: saved.destinationCheckpostId,
+        action,
+        previousDistanceKm: previous?.roadDistanceKm ?? null,
+        previousDurationMinutes: previous?.estimatedDurationMinutes ?? null,
+        newDistanceKm: saved.roadDistanceKm,
+        newDurationMinutes: saved.estimatedDurationMinutes,
+        source: saved.source,
+        reason:
+          reason?.trim() ||
+          saved.overrideReason ||
+          `Route estimate ${action.toLowerCase()} (${saved.source}).`,
+        actorId,
+        createdAt: now,
+      };
+
+      const rtEvent: JourneyRealtimeEvent = {
+        id: createId('jevt'),
+        type: 'journey.estimate.updated',
+        journeyId: saved.id,
+        vehicleNumber: `${saved.originCheckpostId}→${saved.destinationCheckpostId}`,
+        checkpostId: saved.originCheckpostId,
+        occurredAt: now,
+        summary: `Route estimate ${saved.originCheckpostId} → ${saved.destinationCheckpostId}: ${
+          saved.roadDistanceKm !== null ? `${saved.roadDistanceKm} km, ` : ''
+        }${saved.estimatedDurationMinutes} min (${saved.source}).`,
+      };
+
+      commitSharedData({
+        ...latest,
+        routeEstimates: nextEstimates,
+        routeEstimateAudit: [auditEntry, ...latest.routeEstimateAudit].slice(0, 100),
+        recentJourneyRealtimeEvents: prependRealtimeEvents(
+          latest.recentJourneyRealtimeEvents,
+          [rtEvent]
+        ),
+      });
+      return saved;
+    },
+
+    reviewTravelTimeAnomaly: (input) => {
+      const latest = readSharedData();
+      const idx = latest.travelTimeAnomalies.findIndex((a) => a.id === input.anomalyId);
+      if (idx === -1) return null;
+      const existing = latest.travelTimeAnomalies[idx];
+      const now = new Date().toISOString();
+      const actorId = get().currentUser?.id ?? 'system';
+
+      const updated: TravelTimeAnomaly = {
+        ...existing,
+        reviewStatus: input.reviewStatus,
+        reviewedBy: actorId,
+        resolutionNotes: input.resolutionNotes.trim(),
+        resolvedAt: input.reviewStatus === 'RESOLVED' ? now : existing.resolvedAt,
+      };
+      const nextAnomalies = [...latest.travelTimeAnomalies];
+      nextAnomalies[idx] = updated;
+
+      // Sync corresponding JourneyAlert (no duplicate alert system)
+      const nextAlerts = latest.journeyAlerts.map((al) =>
+        al.journeyId === existing.journeyId &&
+        al.alertType === existing.anomalyType &&
+        al.status !== 'RESOLVED'
+          ? {
+              ...al,
+              status: input.reviewStatus,
+              reviewedBy: actorId,
+              reviewedAt: now,
+              resolutionNotes: input.resolutionNotes.trim(),
+            }
+          : al
+      );
+
+      const ev: JourneyEvent = {
+        id: createId('jev'),
+        journeyId: existing.journeyId,
+        inspectionId: existing.inspectionId,
+        checkpostId: existing.actualCheckpostId,
+        officerId: actorId,
+        observedAt: now,
+        eventType: 'ALERT_REVIEWED',
+        previousExpectedCheckpostId: existing.expectedCheckpostId,
+        actualCheckpostId: existing.actualCheckpostId,
+        explanation: `Travel time anomaly (${existing.anomalyType}) ${input.reviewStatus}. ${input.resolutionNotes.trim()}`,
+        createdAt: now,
+      };
+
+      const journey = latest.journeys.find((j) => j.id === existing.journeyId);
+      const rtEvents = journey
+        ? [
+            makeRealtimeEvent(
+              'journey.alert.reviewed',
+              journey,
+              `Travel time anomaly ${updated.id} marked ${input.reviewStatus} for ${journey.displayVehicleNumber ?? journey.vehicleNumber}.`,
+              { alertId: updated.id, occurredAt: now }
+            ),
+          ]
+        : [];
+
+      const nextLegs = latest.journeyLegs.map((leg) =>
+        leg.id === existing.journeyLegId
+          ? { ...leg, reviewedBy: actorId, reviewedAt: now, updatedAt: now }
+          : leg
+      );
+
+      commitSharedData({
+        ...latest,
+        travelTimeAnomalies: nextAnomalies,
+        journeyLegs: nextLegs,
+        journeyAlerts: nextAlerts,
+        journeyEvents: [...latest.journeyEvents, ev],
+        recentJourneyRealtimeEvents: prependRealtimeEvents(
+          latest.recentJourneyRealtimeEvents,
+          rtEvents
+        ),
+      });
+      return updated;
     },
 
     resetDemoData: () => {

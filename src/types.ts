@@ -16,6 +16,23 @@ export type CheckPostCategory =
   | 'Border'
   | 'Town Entry';
 
+export type CheckPostVerificationStatus =
+  | 'verified_official'
+  | 'demo_placeholder'
+  | 'unverified';
+
+export const SHIVAMOGGA_TALUKS = [
+  'Shivamogga',
+  'Bhadravati',
+  'Sagar',
+  'Shikaripura',
+  'Soraba',
+  'Thirthahalli',
+  'Hosanagara',
+] as const;
+
+export type ShivamoggaTaluk = (typeof SHIVAMOGGA_TALUKS)[number];
+
 export interface CheckPost {
   id: string;
   name: string;
@@ -25,6 +42,13 @@ export interface CheckPost {
   category: CheckPostCategory;
   status: CheckPostStatus;
   officerIds: string[];
+  // Real GIS registry metadata (additive; optional for backwards compatibility)
+  taluk?: string;
+  roadName?: string;
+  verificationStatus?: CheckPostVerificationStatus;
+  coordinateSource?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface Person {
@@ -197,14 +221,22 @@ export type JourneyEventType =
   | 'JOURNEY_STARTED'
   | 'CHECKPOINT_ARRIVED'
   | 'ROUTE_DISCREPANCY'
+  | 'EARLY_ARRIVAL'
+  | 'LATE_ARRIVAL'
   | 'JOURNEY_OVERDUE'
   | 'ROUTE_MODIFIED'
+  | 'ROUTE_ESTIMATE_UPDATED'
   | 'DISCREPANCY_ACKNOWLEDGED'
+  | 'ANOMALY_EXPLAINED'
   | 'ALERT_REVIEWED'
   | 'JOURNEY_COMPLETED'
   | 'JOURNEY_CANCELLED';
 
-export type JourneyAlertType = 'ROUTE_DISCREPANCY' | 'OVERDUE_ARRIVAL';
+export type JourneyAlertType =
+  | 'ROUTE_DISCREPANCY'
+  | 'OVERDUE_ARRIVAL'
+  | 'EARLY_ARRIVAL'
+  | 'LATE_ARRIVAL';
 
 export type JourneyAlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
 
@@ -214,6 +246,10 @@ export type JourneyRealtimeEventType =
   | 'journey.arrived'
   | 'journey.overdue'
   | 'journey.discrepancy'
+  | 'journey.estimate.updated'
+  | 'journey.early_arrival'
+  | 'journey.late_arrival'
+  | 'journey.explanation.recorded'
   | 'journey.alert.reviewed'
   | 'journey.completed';
 
@@ -298,3 +334,165 @@ export const JOURNEY_STATUSES: JourneyStatus[] = [
 ];
 
 export const DEFAULT_OVERDUE_GRACE_MINUTES = 30;
+
+// ---------------------------------------------------------------------------
+// Travel Time Anomaly Detection (TTAD) Contracts (additive; P0)
+// ---------------------------------------------------------------------------
+export type RouteEstimateSource =
+  | 'osrm'
+  | 'valhalla'
+  | 'authorized_provider'
+  | 'admin_configured'
+  | 'cached_road'
+  | 'fictional_demo'
+  | 'manual_duration'
+  | 'unavailable';
+
+export type EstimateQuality = 'high' | 'medium' | 'low' | 'fictional' | 'unavailable';
+
+export type ArrivalClassification =
+  | 'ON_TIME'
+  | 'EARLY_ARRIVAL'
+  | 'LATE_ARRIVAL'
+  | 'OVERDUE_NOT_ARRIVED'
+  | 'INSUFFICIENT_DATA';
+
+export type TravelTimeAnomalyType = 'EARLY_ARRIVAL' | 'LATE_ARRIVAL';
+
+export type TravelTimeReviewStatus =
+  | 'OPEN'
+  | 'EXPLANATION_RECORDED'
+  | 'REFERRED_FOR_REVIEW'
+  | 'ACKNOWLEDGED'
+  | 'RESOLVED';
+
+export type TravelTimeExplanationCategory =
+  | 'traffic_congestion'
+  | 'road_closure_diversion'
+  | 'vehicle_breakdown'
+  | 'intermediate_stop'
+  | 'passenger_requirement'
+  | 'business_personal_stop'
+  | 'alternative_route'
+  | 'incorrect_initial_estimate'
+  | 'incorrect_departure_time'
+  | 'explanation_unavailable'
+  | 'other';
+
+export interface VehicleCategoryTolerance {
+  earlyToleranceMinutes?: number;
+  lateToleranceMinutes?: number;
+}
+
+export interface CheckpostRouteEstimate {
+  id: string;
+  originCheckpostId: string;
+  destinationCheckpostId: string;
+  roadDistanceKm: number | null;
+  estimatedDurationMinutes: number;
+  source: RouteEstimateSource;
+  calculatedAt: string;
+  expiresAt: string | null;
+  estimateQuality: EstimateQuality;
+  optionalRouteGeometry?: [number, number][]; // [lat, lng] polyline points (estimated road path, NOT GPS track)
+  configuredBy: string | null;
+  overrideReason: string | null;
+  earlyToleranceMinutes?: number;
+  lateToleranceMinutes?: number;
+  vehicleCategoryTolerances?: Partial<Record<VehicleType, VehicleCategoryTolerance>>;
+}
+
+export interface RouteEstimateAuditEntry {
+  id: string;
+  routeEstimateId: string;
+  originCheckpostId: string;
+  destinationCheckpostId: string;
+  action: 'CREATED' | 'OVERRIDDEN' | 'REFRESHED' | 'TOLERANCES_UPDATED';
+  previousDistanceKm: number | null;
+  previousDurationMinutes: number | null;
+  newDistanceKm: number | null;
+  newDurationMinutes: number;
+  source: RouteEstimateSource;
+  reason: string;
+  actorId: string;
+  createdAt: string;
+}
+
+export interface JourneyLeg {
+  id: string;
+  journeyId: string;
+  originCheckpostId: string;
+  expectedDestinationCheckpostId: string | null;
+  actualDestinationCheckpostId: string | null;
+  departureAt: string;
+  departureTimeSource: 'inspection_completion' | 'recorded_departure' | 'manual';
+  estimatedDistanceKm: number | null;
+  estimatedDurationMinutes: number | null;
+  systemExpectedArrivalAt: string | null;
+  driverDeclaredArrivalAt: string | null;
+  effectiveExpectedArrivalAt: string | null;
+  durationOverrideReason?: string | null;
+  actualArrivalAt: string | null;
+  actualDurationMinutes: number | null;
+  timeDeviationMinutes: number | null;
+  earlyToleranceMinutes: number;
+  lateToleranceMinutes: number;
+  estimateSource: RouteEstimateSource;
+  routeEstimateSnapshot: CheckpostRouteEstimate | null;
+  arrivalClassification: ArrivalClassification;
+  officerExplanation: string | null;
+  explanationCategory?: TravelTimeExplanationCategory | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TravelTimeAnomaly {
+  id: string;
+  journeyId: string;
+  journeyLegId: string;
+  inspectionId: string | null;
+  vehicleNumber: string;
+  anomalyType: TravelTimeAnomalyType;
+  expectedDurationMinutes: number;
+  actualDurationMinutes: number;
+  deviationMinutes: number; // negative for early, positive for late
+  expectedArrivalAt: string;
+  actualArrivalAt: string;
+  originCheckpostId: string;
+  expectedCheckpostId: string | null;
+  actualCheckpostId: string;
+  estimateSource: RouteEstimateSource;
+  earlyToleranceMinutes: number;
+  lateToleranceMinutes: number;
+  explanationCategory: TravelTimeExplanationCategory | null;
+  explanationNotes: string | null;
+  officerId: string;
+  reviewStatus: TravelTimeReviewStatus;
+  reviewedBy?: string | null;
+  resolutionNotes?: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export const DEFAULT_LATE_TOLERANCE_MINUTES = 30;
+export const DEFAULT_EARLY_TOLERANCE_MIN_MINUTES = 5;
+export const DEFAULT_EARLY_TOLERANCE_RATIO = 0.25;
+
+export const TRAVEL_TIME_EXPLANATION_CATEGORIES: {
+  value: TravelTimeExplanationCategory;
+  label: string;
+}[] = [
+  { value: 'traffic_congestion', label: 'Traffic congestion' },
+  { value: 'road_closure_diversion', label: 'Road closure or diversion' },
+  { value: 'vehicle_breakdown', label: 'Vehicle breakdown' },
+  { value: 'intermediate_stop', label: 'Intermediate stop' },
+  { value: 'passenger_requirement', label: 'Passenger requirement' },
+  { value: 'business_personal_stop', label: 'Business or personal stop' },
+  { value: 'alternative_route', label: 'Alternative route' },
+  { value: 'incorrect_initial_estimate', label: 'Incorrect initial estimate' },
+  { value: 'incorrect_departure_time', label: 'Incorrect recorded departure time' },
+  { value: 'explanation_unavailable', label: 'Driver unable to provide an explanation' },
+  { value: 'other', label: 'Other' },
+];

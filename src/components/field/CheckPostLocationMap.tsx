@@ -1,6 +1,7 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import L from 'leaflet';
 import {
+  GeoJSON,
   MapContainer,
   Marker,
   Popup,
@@ -8,9 +9,15 @@ import {
   useMap,
   useMapEvents,
 } from 'react-leaflet';
+import {
+  SHIVAMOGGA_DISTRICT_BOUNDS,
+  SHIVAMOGGA_DISTRICT_CENTER,
+  loadShivamoggaGeoBundle,
+  type ShivamoggaGeoBundle,
+} from '../../lib/geoData';
 import type { CheckPost } from '../../types';
 
-export const SHIVAMOGGA_CENTER: [number, number] = [13.9299, 75.5681];
+export const SHIVAMOGGA_CENTER: [number, number] = SHIVAMOGGA_DISTRICT_CENTER;
 
 function makePinIcon(color: string, label: string, selected = false): L.DivIcon {
   const size = selected ? 32 : 24;
@@ -70,6 +77,47 @@ function ClickPicker({ onPick }: { onPick: (lat: number, lng: number) => void })
   return null;
 }
 
+function DistrictBoundaryOverlay({ bundle }: { bundle: ShivamoggaGeoBundle | null }) {
+  if (!bundle) return null;
+  return (
+    <>
+      <GeoJSON
+        key="picker-neighbours"
+        data={bundle.neighbours as unknown as GeoJSON.GeoJsonObject}
+        interactive={false}
+        style={{
+          color: '#cbd5e1',
+          weight: 1,
+          fillColor: '#f1f5f9',
+          fillOpacity: 0.45,
+        }}
+      />
+      <GeoJSON
+        key="picker-taluks"
+        data={bundle.taluks as unknown as GeoJSON.GeoJsonObject}
+        interactive={false}
+        style={{
+          color: '#64748b',
+          weight: 1,
+          dashArray: '4 3',
+          fillColor: '#ffffff',
+          fillOpacity: 0.25,
+        }}
+      />
+      <GeoJSON
+        key="picker-district"
+        data={bundle.district as unknown as GeoJSON.GeoJsonObject}
+        interactive={false}
+        style={{
+          color: '#0f1f3d',
+          weight: 2.2,
+          fill: false,
+        }}
+      />
+    </>
+  );
+}
+
 export interface CheckPostLocationPickerProps {
   lat: number;
   lng: number;
@@ -81,7 +129,8 @@ export interface CheckPostLocationPickerProps {
 
 /**
  * Interactive Leaflet coordinate picker for creating/editing check posts.
- * Uses inline DivIcons so marker graphics never break in Vite builds.
+ * Displays verified local Shivamogga district & taluk boundaries so picking
+ * works offline even when background OSM tiles fail.
  */
 export function CheckPostLocationPicker({
   lat,
@@ -91,6 +140,21 @@ export function CheckPostLocationPicker({
   existingPosts = [],
   editingPostId,
 }: CheckPostLocationPickerProps) {
+  const [geoBundle, setGeoBundle] = useState<ShivamoggaGeoBundle | null>(null);
+  const [tileError, setTileError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    loadShivamoggaGeoBundle()
+      .then((b) => {
+        if (active) setGeoBundle(b);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const validCoords =
     Number.isFinite(lat) &&
     Number.isFinite(lng) &&
@@ -116,20 +180,30 @@ export function CheckPostLocationPicker({
   );
 
   return (
-    <div className="rounded-xl border border-slate-300 overflow-hidden bg-slate-100 h-64 sm:h-72 w-full">
+    <div className="relative rounded-xl border border-slate-300 overflow-hidden bg-slate-100 h-64 sm:h-72 w-full">
+      {tileError && (
+        <div className="pointer-events-none absolute top-2 left-2 z-[450] rounded bg-amber-50/95 border border-amber-300 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+          Vector fallback active (tiles offline)
+        </div>
+      )}
       <MapContainer
         center={[displayLat, displayLng]}
-        zoom={10}
+        zoom={9}
         className="h-full w-full"
         scrollWheelZoom
+        style={{ background: '#e2e8f0' }}
       >
         <ResizeInvalidator />
         <RecenterController lat={displayLat} lng={displayLng} />
         <ClickPicker onPick={onChange} />
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        {!tileError && (
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            eventHandlers={{ tileerror: () => setTileError(true) }}
+          />
+        )}
+        <DistrictBoundaryOverlay bundle={geoBundle} />
 
         {otherPosts.map((cp) => (
           <Marker
@@ -141,6 +215,7 @@ export function CheckPostLocationPicker({
               <div className="text-xs">
                 <p className="font-semibold text-navy-900">{cp.name}</p>
                 <p className="text-slate-600">
+                  {cp.taluk ? `${cp.taluk} • ` : ''}
                   {cp.policeStation} • {cp.status === 'active' ? 'Active' : 'Inactive'}
                 </p>
               </div>
@@ -189,22 +264,47 @@ export function CheckPostOverviewMap({
   posts,
   onSelectPost,
 }: CheckPostOverviewMapProps) {
+  const [geoBundle, setGeoBundle] = useState<ShivamoggaGeoBundle | null>(null);
+  const [tileError, setTileError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    loadShivamoggaGeoBundle()
+      .then((b) => {
+        if (active) setGeoBundle(b);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const activeIcon = useMemo(() => makePinIcon('#059669', 'A', false), []);
   const inactiveIcon = useMemo(() => makePinIcon('#64748b', 'I', false), []);
 
   return (
-    <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-100 h-72 w-full">
+    <div className="relative rounded-xl border border-slate-200 overflow-hidden bg-slate-100 h-72 w-full">
+      {tileError && (
+        <div className="pointer-events-none absolute top-2 left-2 z-[450] rounded bg-amber-50/95 border border-amber-300 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+          Offline vector boundaries active
+        </div>
+      )}
       <MapContainer
-        center={SHIVAMOGGA_CENTER}
-        zoom={9}
+        bounds={SHIVAMOGGA_DISTRICT_BOUNDS}
+        boundsOptions={{ padding: [16, 16] }}
         className="h-full w-full"
         scrollWheelZoom={false}
+        style={{ background: '#e2e8f0' }}
       >
         <ResizeInvalidator />
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        {!tileError && (
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            eventHandlers={{ tileerror: () => setTileError(true) }}
+          />
+        )}
+        <DistrictBoundaryOverlay bundle={geoBundle} />
         {posts.map((post) => (
           <Marker
             key={post.id}
@@ -222,10 +322,19 @@ export function CheckPostOverviewMap({
               <div className="text-xs space-y-1">
                 <p className="font-semibold text-navy-900">{post.name}</p>
                 <p className="text-slate-600">
+                  {post.taluk ? `${post.taluk} • ` : ''}
                   {post.policeStation} • {post.category}
                 </p>
+                {post.roadName && (
+                  <p className="text-[11px] text-slate-600">Road: {post.roadName}</p>
+                )}
                 <p className="font-medium">
                   Status: {post.status === 'active' ? 'Active' : 'Inactive'}
+                  {post.verificationStatus === 'demo_placeholder'
+                    ? ' (Demo placeholder)'
+                    : post.verificationStatus === 'verified_official'
+                      ? ' (Official verified)'
+                      : ''}
                 </p>
                 <p className="font-mono text-[11px] text-slate-500">
                   {post.lat.toFixed(5)}, {post.lng.toFixed(5)}

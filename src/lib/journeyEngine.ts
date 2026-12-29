@@ -65,9 +65,13 @@ export const JOURNEY_EVENT_LABELS: Record<JourneyEventType, string> = {
   JOURNEY_STARTED: 'Journey started',
   CHECKPOINT_ARRIVED: 'Checkpoint arrived',
   ROUTE_DISCREPANCY: 'Route discrepancy observed',
+  EARLY_ARRIVAL: 'Early arrival discrepancy',
+  LATE_ARRIVAL: 'Late arrival discrepancy',
   JOURNEY_OVERDUE: 'Expected arrival overdue',
   ROUTE_MODIFIED: 'Declared route modified',
+  ROUTE_ESTIMATE_UPDATED: 'Route estimate updated',
   DISCREPANCY_ACKNOWLEDGED: 'Discrepancy acknowledged',
+  ANOMALY_EXPLAINED: 'Travel time explanation recorded',
   ALERT_REVIEWED: 'Supervisory alert review',
   JOURNEY_COMPLETED: 'Journey completed',
   JOURNEY_CANCELLED: 'Journey cancelled',
@@ -76,6 +80,8 @@ export const JOURNEY_EVENT_LABELS: Record<JourneyEventType, string> = {
 export const JOURNEY_ALERT_TYPE_LABELS: Record<JourneyAlertType, string> = {
   ROUTE_DISCREPANCY: 'Route discrepancy',
   OVERDUE_ARRIVAL: 'Overdue arrival',
+  EARLY_ARRIVAL: 'Early arrival',
+  LATE_ARRIVAL: 'Late arrival',
 };
 
 export const JOURNEY_ALERT_STATUS_META: Record<

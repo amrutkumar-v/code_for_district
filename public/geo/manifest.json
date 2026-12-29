@@ -1,0 +1,107 @@
+{
+  "district": "Shivamogga (Shimoga), Karnataka, India",
+  "lgdDistrictCode": "547",
+  "wikidataId": "Q2981389",
+  "osmRelationId": 2020649,
+  "crs": "EPSG:4326 (WGS84)",
+  "license": "ODbL 1.0 (Open Database License)",
+  "attribution": "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)",
+  "routingProvider": "OSRM Public Demo Server (https://router.project-osrm.org) — coordinates only, fair-use demo only",
+  "generatedAt": "2026-12-29T10:28:05.771014+00:00",
+  "dataLimitations": [
+    "OSM administrative boundaries are community-maintained and simplified slightly (0.0006°–0.004°) for fast offline web rendering; consult Karnataka State Remote Sensing Applications Centre (KSRSAC) / Survey of India for legally binding cadastral boundaries.",
+    "Road classifications (NH/SH/MDR) are derived from OpenStreetMap highway and ref tags.",
+    "Demonstration checkposts are placed on verified real OSM roads within each taluk and are explicitly marked demo_placeholder — they are NOT official police installations.",
+    "OSRM driving durations are baseline free-flow estimates and do not account for live traffic, monsoon closures, or enforcement queues."
+  ],
+  "datasets": [
+    {
+      "file": "shivamogga-district.geojson",
+      "path": "/geo/shivamogga-district.geojson",
+      "sizeBytes": 19704,
+      "featureCount": 1,
+      "metadata": {
+        "source": "OpenStreetMap (Overpass API)",
+        "license": "ODbL 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "crs": "EPSG:4326 (WGS84)",
+        "fetchedAt": "2026-12-29T10:25:16.449464+00:00",
+        "osmRelationId": 2020649,
+        "simplificationDeg": 0.0006
+      }
+    },
+    {
+      "file": "shivamogga-taluks.geojson",
+      "path": "/geo/shivamogga-taluks.geojson",
+      "sizeBytes": 35092,
+      "featureCount": 7,
+      "metadata": {
+        "source": "OpenStreetMap (Overpass API)",
+        "license": "ODbL 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "crs": "EPSG:4326 (WGS84)",
+        "fetchedAt": "2026-12-29T10:25:16.449464+00:00",
+        "simplificationDeg": 0.0007
+      }
+    },
+    {
+      "file": "neighbouring-districts.geojson",
+      "path": "/geo/neighbouring-districts.geojson",
+      "sizeBytes": 20609,
+      "featureCount": 5,
+      "metadata": {
+        "source": "OpenStreetMap (Overpass API)",
+        "license": "ODbL 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "crs": "EPSG:4326 (WGS84)",
+        "fetchedAt": "2026-12-29T10:25:16.449464+00:00",
+        "simplificationDeg": 0.004
+      }
+    },
+    {
+      "file": "shivamogga-places.geojson",
+      "path": "/geo/shivamogga-places.geojson",
+      "sizeBytes": 6489,
+      "featureCount": 26,
+      "metadata": {
+        "source": "OpenStreetMap (Overpass API)",
+        "license": "ODbL 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "crs": "EPSG:4326 (WGS84)",
+        "fetchedAt": "2026-12-29T10:25:16.449464+00:00"
+      }
+    },
+    {
+      "file": "shivamogga-roads.geojson",
+      "path": "/geo/shivamogga-roads.geojson",
+      "sizeBytes": 580406,
+      "featureCount": 1853,
+      "metadata": {
+        "source": "OpenStreetMap (Overpass API)",
+        "license": "ODbL 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "crs": "EPSG:4326 (WGS84)",
+        "fetchedAt": "2026-12-29T10:25:16.449464+00:00",
+        "note": "Classified from OSM highway & ref tags (NH=trunk/NH-ref, SH=primary/SH-ref, MDR=secondary/tertiary).",
+        "counts": {
+          "NH": 218,
+          "SH": 332,
+          "MDR": 1303
+        }
+      }
+    },
+    {
+      "file": "shivamogga-water.geojson",
+      "path": "/geo/shivamogga-water.geojson",
+      "sizeBytes": 153943,
+      "featureCount": 58,
+      "metadata": {
+        "source": "OpenStreetMap (Overpass API)",
+        "license": "ODbL 1.0",
+        "attribution": "© OpenStreetMap contributors",
+        "crs": "EPSG:4326 (WGS84)",
+        "fetchedAt": "2026-12-29T10:25:16.449464+00:00"
+      }
+    }
+  ]
+}

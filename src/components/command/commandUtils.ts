@@ -96,7 +96,7 @@ export const INSPECTION_RESULT_META: Record<
   },
 };
 
-export const SHIVAMOGGA_CENTER: [number, number] = [13.98, 75.34];
+export const SHIVAMOGGA_CENTER: [number, number] = [14.0557, 75.2381];
 export const SHIVAMOGGA_DEFAULT_ZOOM = 9;
 
 export function formatCurrency(amount: number): string {

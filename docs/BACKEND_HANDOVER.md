@@ -233,3 +233,55 @@ Replace the browser-local `localStorage` `storage` event adapter (`attachCrossTa
 - Scheduled background worker running overdue-arrival detection (configurable grace period, default `30` minutes) and publishing `journey.overdue`.
 - PII access audit logging and defined retention policy.
 - **No GPS tracking claimed**: Map polylines on `/map` strictly distinguish observed checkpoint sequences (solid navy) from declared next checkpoints (dashed amber) and never claim live vehicle GPS tracking.
+
+---
+
+## 8. P0 Real Shivamogga District GIS, Routing & Spatial Analytics
+
+Upgraded `/map`, `/checkposts`, and local geographical assets on branch `feat/vehicle-journeys` using **verified WGS84 OpenStreetMap data** (cached locally under `public/geo/`).
+
+### 8.1 Data Provenance Matrix (Verified vs Demo vs Fictional)
+
+| Category | Dataset / Records | Source & License | Status |
+| --- | --- | --- | --- |
+| **Verified real geography** | Shivamogga district boundary (`osm/relation/2020649`, LGD `547`, Wikidata `Q2981389`), 7 taluk boundaries (`Shivamogga`, `Bhadravati`, `Sagar`, `Shikaripura`, `Soraba`, `Thirthahalli`, `Hosanagara`), 5 neighbouring districts (`Uttara Kannada`, `Haveri`, `Davanagere`, `Chikkamagaluru`, `Udupi`), 26 major cities/towns/villages, 1,853 road segments (`NH`, `SH`, `MDR`), 58 rivers & reservoirs | OpenStreetMap via Overpass API, **ODbL 1.0** (`© OpenStreetMap contributors`), fetched `2026-12-29T10:25:16Z`, CRS `EPSG:4326 (WGS84)` — see `public/geo/manifest.json` | **Real public GIS data** (modestly simplified `0.0006°–0.004°` for offline speed; not survey/cadastral legal boundaries) |
+| **Cached road estimates** | 16 checkpoint-pair road distances, durations, and simplified route polylines (`src/data/cachedRoadRoutes.ts`) | OSRM Public Demo Server (`router.project-osrm.org`), coordinates only (zero PII), fetched `2026-12-29T10:28:00Z` | **Real road-network baseline** (free-flow demo server; replace with self-hosted OSRM/Valhalla or authorized proxy in production) |
+| **Demo checkpost installations** | `cp-1` .. `cp-7` snapped onto verified real OSM roads inside each matching taluk | Snapped to verified OSM ways (`way/231726963`, `way/1022328783`, `way/122442447`, `way/384785262`, `way/156780881`, `way/902667872`, `way/167174351`) | **Demonstration placeholder (`verificationStatus: 'demo_placeholder'`) — NOT official police installations** |
+| **Fictional operational data** | Users, inspections, documents, incidents, vehicle journeys, route discrepancies, travel time anomalies | Synthetic hackathon seed (`src/data/sample.ts`, `sampleJourneys.ts`, `sampleRouteEstimates.ts`) | **Fictional demo data only** |
+
+### 8.2 Extended Geographical Data Contracts & PostGIS-Compatible Schema
+
+Additive optional fields added to `CheckPost` in `src/types.ts`:
+- `taluk?: string` (one of the 7 canonical Shivamogga taluks or border zone)
+- `roadName?: string` (e.g., `NH69 (Sagar Road)`, `SH62 (Sagar)`)
+- `verificationStatus?: 'verified_official' | 'demo_placeholder' | 'unverified'`
+- `coordinateSource?: string`
+- `updatedAt?: string`, `updatedBy?: string`
+
+Recommended PostGIS-compatible columns in the existing relational database (**do not introduce a competing database**):
+- `admin_boundaries`: `id TEXT PK`, `level TEXT CHECK (level IN ('district','taluk','neighbour'))`, `name TEXT`, `lgd_code TEXT`, `osm_id BIGINT`, `geom GEOMETRY(MultiPolygon, 4326)`, `source_license TEXT`, `fetched_at TIMESTAMPTZ` (with `GIST(geom)` index).
+- `check_posts`: add `location GEOGRAPHY(Point, 4326)` generated/maintained alongside `lat DOUBLE PRECISION`, `lng DOUBLE PRECISION`, `taluk TEXT`, `road_name TEXT`, `verification_status TEXT`, `coordinate_source TEXT`, `updated_at TIMESTAMPTZ`, `updated_by TEXT`.
+- `checkpost_route_estimates`: `id TEXT PK`, `origin_checkpost_id TEXT FK`, `destination_checkpost_id TEXT FK`, `road_distance_km NUMERIC(6,1)`, `estimated_duration_minutes INT`, `source TEXT`, `calculated_at TIMESTAMPTZ`, `expires_at TIMESTAMPTZ`, `estimate_quality TEXT`, `route_geom GEOMETRY(LineString, 4326)` *(nullable — estimated road path, NOT GPS track)*, `early_tolerance_minutes INT`, `late_tolerance_minutes INT`, `configured_by TEXT`, `override_reason TEXT`, `UNIQUE(origin_checkpost_id, destination_checkpost_id)`.
+- `route_estimate_audit`: immutable append-only audit log of every `CREATED | OVERRIDDEN | REFRESHED | TOLERANCES_UPDATED` change.
+
+### 8.3 GIS, Checkpost Coordinate & Routing API Requirements
+
+- `GET /api/geo/layers/:layer` — Returns cached GeoJSON (`district`, `taluks`, `neighbours`, `roads`, `water`, `places`) with `ETag`/`Cache-Control` for authenticated command-centre sessions.
+- `GET /api/geo/checkposts?taluk=...&status=...` — Authenticated operational endpoint. **Never expose operational checkpoint coordinates or layouts through public unauthenticated endpoints.**
+- `PATCH /api/checkposts/:id/coordinates` — **Admin-only.** Validates WGS84 bounds (`-90..90`, `-180..180`), optionally verifies containment via `ST_Contains(district.geom, ST_SetSRID(ST_MakePoint(lng, lat), 4326))`, auto-derives `taluk`, sets `verification_status` and `updated_by`/`updated_at` from session, appends immutable audit entry, and marks affected `checkpost_route_estimates` as stale for refresh.
+- `POST /api/routing/estimate` — Authenticated backend routing proxy forwarding **strictly origin/destination WGS84 coordinates** (never vehicle registration numbers, driver names, phones, or inspection records!) to self-hosted OSRM/Valhalla or an authorized routing provider. Caches responses in `checkpost_route_estimates` with configurable TTL (default 7 days). On provider failure/timeout, falls back to stale cache or `admin_configured` estimate — **never substitutes straight-line distance for road distance**.
+- `PUT /api/routing/estimates/:originId/:destId` — **Admin-only** fallback/override with required `overrideReason` and audit log entry.
+- **Safety restriction:** Routing endpoints and UI must **never** provide route-avoidance recommendations, enforcement coverage gap maps, or checkpoint-evasion tooling.
+
+### 8.4 Aggregate Geographical Analytics API & Privacy Safeguards
+
+- `GET /api/analytics/geo?from=...&to=...&taluk=...&checkPostId=...&category=...` — Restricted to `supervisor | admin`. Returns strictly **aggregate counts** (`byTaluk[]`, `byCheckPost[]`, `totals`) covering inspections, open/total incidents, expected vs recorded arrivals, overdue journeys, route discrepancies, and travel time anomalies.
+- **Privacy rule:** Zero driver names, phone numbers, ID numbers, or vehicle plates returned in aggregate geographical analytics endpoints.
+- **Non-inference rule:** Discrepancy and anomaly aggregates must be presented as operational observations requiring human verification — never criminality scores or predictive profiling from geographical patterns.
+
+### 8.5 Authorization, Audit Logging & Dataset Update Procedure
+
+1. **Server-side RBAC:** Every `/api/geo/*`, `/api/routing/*`, `/api/analytics/geo`, and `/api/checkposts/*` endpoint enforces session authentication and role scope (`officer` restricted to assigned checkpost only; `supervisor` read-only GIS/analytics; `admin` coordinate/registry & fallback estimate mutations).
+2. **Audit logging:** Log actor ID, role, IP, timestamp, before/after coordinates, `verificationStatus`, and reason for every checkpost relocation, routing override, and analytics export.
+3. **Dataset update procedure:** Re-run the OSM Overpass extraction script quarterly (or after official Karnataka government boundary notifications), verify `osmRelationId` (`2020649`) and LGD code (`547`), inspect diff polygon areas/taluk counts (must remain 7 taluks unless officially reorganized), update `public/geo/manifest.json` (`fetchedAt`, `sizeBytes`, `featureCount`), regenerate cached OSRM baseline estimates only after official checkpoint coordinates are approved, and verify offline vector rendering in a clean production build.
+4. **Offline tile compliance:** Local `public/geo/*.geojson` assets are bundled for offline vector fallback without bulk-downloading public `tile.openstreetmap.org` raster tiles (which violates OSM tile usage policies). For air-gapped deployments, host licensed vector tiles (PMTiles / OpenMapTiles) internally.

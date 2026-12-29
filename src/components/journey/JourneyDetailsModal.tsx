@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Map as MapIcon,
   ShieldCheck,
+  Timer,
 } from 'lucide-react';
 import { Badge, Button, Modal } from '../ui';
 import { JourneyTimeline } from './JourneyTimeline';
@@ -15,8 +16,20 @@ import {
   formatDurationMinutes,
   getEffectiveJourneyStatus,
 } from '../../lib/journeyEngine';
+import {
+  ARRIVAL_CLASSIFICATION_META,
+  EXPLANATION_CATEGORY_LABELS,
+  REVIEW_STATUS_META,
+  ROUTE_SOURCE_META,
+  formatDeviationText,
+} from '../../lib/travelTimeEngine';
 import { useAppStore } from '../../store';
-import type { JourneyAlert, VehicleJourney } from '../../types';
+import type {
+  JourneyAlert,
+  JourneyLeg,
+  TravelTimeAnomaly,
+  VehicleJourney,
+} from '../../types';
 
 export interface JourneyDetailsModalProps {
   journey: VehicleJourney | null;
@@ -45,11 +58,16 @@ export function JourneyDetailsModal({
   const users = useAppStore((s) => s.users);
   const journeyEvents = useAppStore((s) => s.journeyEvents);
   const journeyAlerts = useAppStore((s) => s.journeyAlerts);
+  const journeyLegs = useAppStore((s) => s.journeyLegs);
+  const travelTimeAnomalies = useAppStore((s) => s.travelTimeAnomalies);
   const graceMinutes = useAppStore((s) => s.journeyGraceMinutes);
   const reviewJourneyAlert = useAppStore((s) => s.reviewJourneyAlert);
+  const reviewTravelTimeAnomaly = useAppStore((s) => s.reviewTravelTimeAnomaly);
 
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [anomalyNotes, setAnomalyNotes] = useState<Record<string, string>>({});
   const [reviewError, setReviewError] = useState<string>('');
+  const [anomalyError, setAnomalyError] = useState<string>('');
   const [feedback, setFeedback] = useState<string>('');
 
   const canReview =
@@ -69,6 +87,12 @@ export function JourneyDetailsModal({
   const alerts: JourneyAlert[] = journeyAlerts.filter(
     (al) => al.journeyId === journey.id
   );
+  const legs: JourneyLeg[] = journeyLegs
+    .filter((l) => l.journeyId === journey.id)
+    .sort((a, b) => new Date(a.departureAt).getTime() - new Date(b.departureAt).getTime());
+  const anomalies: TravelTimeAnomaly[] = travelTimeAnomalies.filter(
+    (a) => a.journeyId === journey.id
+  );
 
   const handleReview = (
     alertId: string,
@@ -86,6 +110,25 @@ export function JourneyDetailsModal({
       resolutionNotes: note || 'Acknowledged by command centre supervisor.',
     });
     setFeedback(`Alert ${alertId} marked ${nextStatus}.`);
+    window.setTimeout(() => setFeedback(''), 4000);
+  };
+
+  const handleReviewAnomaly = (
+    anomalyId: string,
+    nextStatus: 'ACKNOWLEDGED' | 'RESOLVED'
+  ) => {
+    const note = (anomalyNotes[anomalyId] ?? '').trim();
+    if (nextStatus === 'RESOLVED' && !note) {
+      setAnomalyError('Enter supervisory resolution notes before resolving this anomaly.');
+      return;
+    }
+    setAnomalyError('');
+    reviewTravelTimeAnomaly({
+      anomalyId,
+      reviewStatus: nextStatus,
+      resolutionNotes: note || 'Travel time discrepancy acknowledged by supervisor.',
+    });
+    setFeedback(`Travel time anomaly ${anomalyId} marked ${nextStatus} (original record preserved).`);
     window.setTimeout(() => setFeedback(''), 4000);
   };
 
@@ -194,12 +237,228 @@ export function JourneyDetailsModal({
           </div>
         )}
 
-        {/* Journey Alerts & Supervisory Review */}
+        {/* Immutable Journey Legs & TTAD Estimate Snapshots */}
+        {legs.length > 0 && (
+          <div className="space-y-2.5 pt-2 border-t border-slate-200">
+            <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
+              <Timer className="h-4 w-4 text-navy-700" aria-hidden="true" />
+              Journey Legs &amp; Route Estimate Snapshots ({legs.length})
+            </h3>
+            <div className="space-y-2.5">
+              {legs.map((leg, i) => {
+                const classMeta = ARRIVAL_CLASSIFICATION_META[leg.arrivalClassification];
+                const srcMeta = ROUTE_SOURCE_META[leg.estimateSource];
+                return (
+                  <div
+                    key={leg.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-navy-900">
+                          Leg {i + 1}: {cpName(leg.originCheckpostId)} →{' '}
+                          {cpName(
+                            leg.actualDestinationCheckpostId ??
+                              leg.expectedDestinationCheckpostId
+                          )}
+                        </span>
+                        <Badge variant={classMeta.variant}>{classMeta.label}</Badge>
+                        <Badge variant={srcMeta.variant} dot={false}>
+                          {srcMeta.label}
+                        </Badge>
+                      </div>
+                      <span className="font-mono text-[10px] text-slate-500">{leg.id}</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-slate-500 block">Departure</span>
+                        <span className="font-medium text-slate-900">
+                          {formatDateTime(leg.departureAt)}
+                        </span>
+                        <span className="block text-[10px] text-slate-500">
+                          {leg.departureTimeSource.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Snapshot Estimate</span>
+                        <span className="font-medium text-slate-900">
+                          {leg.estimatedDistanceKm !== null
+                            ? `${leg.estimatedDistanceKm} km • `
+                            : ''}
+                          {leg.estimatedDurationMinutes !== null
+                            ? formatDurationMinutes(leg.estimatedDurationMinutes)
+                            : 'Unavailable'}
+                        </span>
+                        <span className="block text-[10px] text-slate-500">
+                          Tol: -{leg.earlyToleranceMinutes}m / +{leg.lateToleranceMinutes}m
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">System / Driver ETA</span>
+                        <span className="font-medium text-slate-900 block">
+                          Sys: {formatDateTime(leg.systemExpectedArrivalAt)}
+                        </span>
+                        <span className="text-[10px] text-slate-600 block">
+                          Driver: {formatDateTime(leg.driverDeclaredArrivalAt)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Actual Arrival &amp; Deviation</span>
+                        <span className="font-medium text-slate-900 block">
+                          {leg.actualArrivalAt ? formatDateTime(leg.actualArrivalAt) : 'Not arrived'}
+                        </span>
+                        <span className="text-[10px] font-semibold text-navy-900 block">
+                          {leg.actualDurationMinutes !== null
+                            ? `${formatDurationMinutes(leg.actualDurationMinutes)} (${formatDeviationText(
+                                leg.timeDeviationMinutes
+                              )})`
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {leg.durationOverrideReason && (
+                      <p className="text-[11px] text-navy-900 bg-white border border-slate-200 rounded px-2 py-1">
+                        <strong>Duration adjustment reason:</strong> {leg.durationOverrideReason}
+                      </p>
+                    )}
+
+                    {(leg.explanationCategory || leg.officerExplanation) && (
+                      <p className="text-[11px] text-slate-800 bg-white border border-slate-200 rounded px-2 py-1">
+                        <strong>Officer enquiry:</strong>{' '}
+                        {leg.explanationCategory
+                          ? `[${EXPLANATION_CATEGORY_LABELS.get(leg.explanationCategory) ?? leg.explanationCategory}] `
+                          : ''}
+                        {leg.officerExplanation ?? 'No remarks added.'}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Travel Time Anomalies & Supervisory Review */}
+        {anomalies.length > 0 && (
+          <div className="space-y-2.5 pt-2 border-t border-slate-200">
+            <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
+              <Timer className="h-4 w-4 text-amber-600" aria-hidden="true" />
+              Travel Time Anomalies ({anomalies.length})
+            </h3>
+            <p className="text-[11px] text-slate-600">
+              Original travel time discrepancies remain permanently recorded for auditability even after supervisory resolution.
+            </p>
+            {anomalyError && (
+              <p role="alert" className="text-xs font-medium text-red-700">
+                {anomalyError}
+              </p>
+            )}
+            <div className="space-y-3">
+              {anomalies.map((an) => {
+                const rMeta = REVIEW_STATUS_META[an.reviewStatus];
+                const srcMeta = ROUTE_SOURCE_META[an.estimateSource];
+                return (
+                  <div
+                    key={an.id}
+                    className="rounded-xl border border-amber-400 bg-amber-50/70 p-3.5 space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="amber">
+                          {an.anomalyType === 'EARLY_ARRIVAL' ? 'Early arrival' : 'Late arrival'}
+                        </Badge>
+                        <Badge variant={rMeta.variant}>{rMeta.label}</Badge>
+                        <Badge variant={srcMeta.variant} dot={false}>
+                          {srcMeta.label}
+                        </Badge>
+                      </div>
+                      <span className="font-mono font-semibold text-amber-950">
+                        {formatDeviationText(an.deviationMinutes)}
+                      </span>
+                    </div>
+
+                    <p className="text-slate-800">
+                      {cpName(an.originCheckpostId)} → {cpName(an.actualCheckpostId)} • Expected:{' '}
+                      <strong>{formatDurationMinutes(an.expectedDurationMinutes)}</strong> • Actual:{' '}
+                      <strong>{formatDurationMinutes(an.actualDurationMinutes)}</strong> (tol: -
+                      {an.earlyToleranceMinutes}m / +{an.lateToleranceMinutes}m)
+                    </p>
+
+                    {(an.explanationCategory || an.explanationNotes) && (
+                      <p className="rounded bg-white border border-amber-200 px-2.5 py-1.5 text-slate-800">
+                        <strong>Driver explanation:</strong>{' '}
+                        {an.explanationCategory
+                          ? `${EXPLANATION_CATEGORY_LABELS.get(an.explanationCategory) ?? an.explanationCategory}`
+                          : ''}
+                        {an.explanationNotes ? ` — ${an.explanationNotes}` : ''}
+                      </p>
+                    )}
+
+                    {an.reviewStatus === 'RESOLVED' ? (
+                      <div className="rounded bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-emerald-900 inline-flex items-start gap-1.5 w-full">
+                        <ShieldCheck className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>
+                          <strong>
+                            Resolved by{' '}
+                            {userNameMap.get(an.reviewedBy ?? '') ?? an.reviewedBy ?? 'Supervisor'}
+                          </strong>{' '}
+                          ({formatDateTime(an.resolvedAt)}): {an.resolutionNotes}
+                        </span>
+                      </div>
+                    ) : canReview ? (
+                      <div className="space-y-2 pt-1">
+                        <textarea
+                          rows={2}
+                          value={anomalyNotes[an.id] ?? ''}
+                          onChange={(e) => {
+                            setAnomalyNotes((prev) => ({
+                              ...prev,
+                              [an.id]: e.target.value,
+                            }));
+                            if (anomalyError) setAnomalyError('');
+                          }}
+                          placeholder="Supervisory verification notes / resolution reason (required to resolve)..."
+                          className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          {an.reviewStatus !== 'ACKNOWLEDGED' && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => handleReviewAnomaly(an.id, 'ACKNOWLEDGED')}
+                            >
+                              Acknowledge anomaly
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="success"
+                            onClick={() => handleReviewAnomaly(an.id, 'RESOLVED')}
+                          >
+                            Resolve anomaly
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-600 italic">
+                        Supervisor or administrator role required to resolve travel time anomalies.
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Journey Alerts & Supervisory Review (route discrepancy / overdue / linked TTAD) */}
         {alerts.length > 0 && (
           <div className="space-y-2.5 pt-2 border-t border-slate-200">
             <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
               <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
-              Journey Alerts ({alerts.length})
+              Unified Journey Alert Queue ({alerts.length})
             </h3>
             {reviewError && (
               <p role="alert" className="text-xs font-medium text-red-700">
@@ -251,8 +510,13 @@ export function JourneyDetailsModal({
                       <div className="rounded bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-emerald-900 inline-flex items-start gap-1.5 w-full">
                         <ShieldCheck className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                         <span>
-                          <strong>Resolved by {userNameMap.get(alert.reviewedBy ?? '') ?? alert.reviewedBy ?? 'Supervisor'}</strong>
-                          {' '}({formatDateTime(alert.reviewedAt)}): {alert.resolutionNotes}
+                          <strong>
+                            Resolved by{' '}
+                            {userNameMap.get(alert.reviewedBy ?? '') ??
+                              alert.reviewedBy ??
+                              'Supervisor'}
+                          </strong>{' '}
+                          ({formatDateTime(alert.reviewedAt)}): {alert.resolutionNotes}
                         </span>
                       </div>
                     ) : canReview ? (
