@@ -4,226 +4,55 @@ import {
   Camera,
   Check,
   Loader2,
+  RefreshCw,
   ScanText,
+  ShieldCheck,
   Upload,
   X,
 } from 'lucide-react';
-import { normalizeVehicleNo } from '../../store';
+import { useI18n } from '../../i18n';
+import {
+  formatReadablePlate,
+  normalizePlateCompact,
+  runLocalOcr,
+  type OcrExtractionResult,
+} from '../../lib/ocrAssistant';
+import { normalizeVehicleNo, useAppStore } from '../../store';
+import type { OcrReviewRecord } from '../../types';
 import { Badge, Button, Input } from '../ui';
 
-const STANDARD_PLATE_RE = /^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/;
-const BH_PLATE_RE = /^\d{2}BH\d{4}[A-Z]{1,2}$/;
-
-const DIGIT_FIX_MAP: Record<string, string> = {
-  O: '0',
-  Q: '0',
-  D: '0',
-  I: '1',
-  L: '1',
-  Z: '2',
-  S: '5',
-  B: '8',
-  G: '6',
-};
-
-const ALPHA_FIX_MAP: Record<string, string> = {
-  '0': 'O',
-  '1': 'I',
-  '2': 'Z',
-  '5': 'S',
-  '6': 'G',
-  '8': 'B',
-};
-
-function fixChars(text: string, mode: 'alpha' | 'digit'): string {
-  const map = mode === 'alpha' ? ALPHA_FIX_MAP : DIGIT_FIX_MAP;
-  return text
-    .split('')
-    .map((ch) => map[ch] ?? ch)
-    .join('');
-}
-
-function tryCoercePlate(token: string): string | null {
-  const clean = normalizeVehicleNo(token).replace(/[^A-Z0-9]/g, '');
-  if (clean.length < 6 || clean.length > 12) return null;
-
-  if (STANDARD_PLATE_RE.test(clean) || BH_PLATE_RE.test(clean)) {
-    return clean;
-  }
-
-  // Try coercing standard Indian plate pattern: SS DD SSS DDDD
-  const match = clean.match(/^([A-Z0-9]{2})([A-Z0-9]{1,2})([A-Z0-9]{0,3})([A-Z0-9]{4})$/);
-  if (match) {
-    const [, state, rto, series, number] = match;
-    const candidate = `${fixChars(state, 'alpha')}${fixChars(rto, 'digit')}${series}${fixChars(
-      number,
-      'digit'
-    )}`;
-    if (STANDARD_PLATE_RE.test(candidate)) {
-      return candidate;
-    }
-  }
-
-  // Try coercing BH series: YY BH DDDD AA
-  const bhMatch = clean.match(/^([A-Z0-9]{2})([A-Z0-9]{2})([A-Z0-9]{4})([A-Z0-9]{1,2})$/);
-  if (bhMatch) {
-    const [, yy, bh, digits, suffix] = bhMatch;
-    const candidate = `${fixChars(yy, 'digit')}${fixChars(bh, 'alpha')}${fixChars(
-      digits,
-      'digit'
-    )}${fixChars(suffix, 'alpha')}`;
-    if (BH_PLATE_RE.test(candidate)) {
-      return candidate;
-    }
-  }
-
-  return null;
-}
-
-function extractPlateCandidates(rawText: string): string[] {
-  const cleanedLines = rawText
-    .toUpperCase()
-    .split(/\r?\n/)
-    .map((line) => line.replace(/[^A-Z0-9\s-]/g, ' ').trim())
-    .filter(Boolean);
-
-  const candidates = new Set<string>();
-
-  for (const line of cleanedLines) {
-    const fullLineCandidate = tryCoercePlate(line);
-    if (fullLineCandidate) candidates.add(fullLineCandidate);
-
-    const words = line.split(/[\s-]+/).filter(Boolean);
-    for (let start = 0; start < words.length; start += 1) {
-      let joined = '';
-      for (let len = 1; len <= 4 && start + len <= words.length; len += 1) {
-        joined += words[start + len - 1];
-        const candidate = tryCoercePlate(joined);
-        if (candidate) candidates.add(candidate);
-      }
-    }
-  }
-
-  // Fallback: match embedded plate-like sequences inside collapsed text
-  const collapsed = normalizeVehicleNo(rawText).replace(/[^A-Z0-9]/g, '');
-  const embeddedMatches = collapsed.match(
-    /(?:[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}|\d{2}BH\d{4}[A-Z]{1,2})/g
-  );
-  if (embeddedMatches) {
-    for (const m of embeddedMatches) {
-      candidates.add(m);
-    }
-  }
-
-  return Array.from(candidates);
-}
-
-function formatReadablePlate(normalized: string): string {
-  const std = normalized.match(/^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{4})$/);
-  if (std) {
-    return [std[1], std[2], std[3], std[4]].filter(Boolean).join('-');
-  }
-  const bh = normalized.match(/^(\d{2})(BH)(\d{4})([A-Z]{1,2})$/);
-  if (bh) {
-    return `${bh[1]}-${bh[2]}-${bh[3]}-${bh[4]}`;
-  }
-  return normalized;
-}
-
-async function preprocessPlateImage(file: File): Promise<Blob> {
-  return new Promise<Blob>((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
-
-    img.onload = () => {
-      try {
-        const maxWidth = 1400;
-        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          URL.revokeObjectURL(objectUrl);
-          resolve(file);
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, width, height);
-        const imageData = ctx.getImageData(0, 0, width, height);
-        const data = imageData.data;
-
-        // Grayscale + gentle contrast boost for plate legibility
-        const contrast = 1.45;
-        for (let i = 0; i < data.length; i += 4) {
-          const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-          const adjusted = Math.max(0, Math.min(255, (gray - 128) * contrast + 128));
-          data[i] = adjusted;
-          data[i + 1] = adjusted;
-          data[i + 2] = adjusted;
-        }
-        ctx.putImageData(imageData, 0, 0);
-
-        canvas.toBlob(
-          (blob) => {
-            URL.revokeObjectURL(objectUrl);
-            resolve(blob ?? file);
-          },
-          'image/png',
-          0.95
-        );
-      } catch (err) {
-        URL.revokeObjectURL(objectUrl);
-        reject(err);
-      }
-    };
-
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error('Could not decode the selected image. Try a JPG or PNG photo.'));
-    };
-
-    img.src = objectUrl;
-  });
-}
-
-type OcrWorker = {
-  setParameters: (params: Record<string, string>) => Promise<unknown>;
-  recognize: (image: Blob | File | string) => Promise<{ data: { text: string } }>;
-  terminate: () => Promise<unknown>;
-};
-
 export interface PlateOcrPanelProps {
+  currentVehicleNo?: string;
   onApplyPlate: (plate: string) => void;
+  onReviewRecorded?: (review: OcrReviewRecord) => void;
 }
 
-export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
+export function PlateOcrPanel({
+  currentVehicleNo = '',
+  onApplyPlate,
+  onReviewRecorded,
+}: PlateOcrPanelProps) {
+  const { t } = useI18n();
+  const currentUser = useAppStore((s) => s.currentUser);
   const [expanded, setExpanded] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
-  const [rawText, setRawText] = useState('');
-  const [candidates, setCandidates] = useState<string[]>([]);
+  const [extraction, setExtraction] = useState<OcrExtractionResult | null>(null);
   const [editablePlate, setEditablePlate] = useState('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [appliedNotice, setAppliedNotice] = useState('');
+  const [rejectedNotice, setRejectedNotice] = useState('');
 
-  const workerRef = useRef<OcrWorker | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
   const runIdRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     return () => {
       cancelledRef.current = true;
-      if (workerRef.current) {
-        void workerRef.current.terminate().catch(() => {});
-        workerRef.current = null;
-      }
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
         previewUrlRef.current = null;
@@ -231,21 +60,12 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
     };
   }, []);
 
-  const stopWorker = async () => {
-    const active = workerRef.current;
-    workerRef.current = null;
-    if (active) {
-      await active.terminate().catch(() => {});
-    }
-  };
-
-  const handleCancel = async () => {
+  const handleCancel = () => {
     cancelledRef.current = true;
     runIdRef.current += 1;
     setScanning(false);
     setProgress(0);
-    setStage('Scan cancelled');
-    await stopWorker();
+    setStage(t('ocr.scanCancelled'));
   };
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -254,19 +74,20 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
     if (!file) return;
 
     if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|bmp)$/i.test(file.name)) {
+      setExpanded(true);
       setError('Please choose an image file (JPG, PNG, or WebP) of the number plate.');
       return;
     }
 
     setExpanded(true);
     setError('');
-    setRawText('');
-    setCandidates([]);
+    setExtraction(null);
     setEditablePlate('');
     setAppliedNotice('');
+    setRejectedNotice('');
     setScanning(true);
     setProgress(5);
-    setStage('Preparing image...');
+    setStage('Preparing image locally...');
 
     if (previewUrlRef.current) {
       URL.revokeObjectURL(previewUrlRef.current);
@@ -279,73 +100,72 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
     cancelledRef.current = false;
 
     try {
-      const processedBlob = await preprocessPlateImage(file);
-      if (cancelledRef.current || runIdRef.current !== currentRun) return;
-
-      setStage('Loading OCR engine...');
-      setProgress(15);
-
-      // Lazy-load Tesseract.js only when an officer explicitly scans a plate
-      const tesseract = await import('tesseract.js');
-      if (cancelledRef.current || runIdRef.current !== currentRun) return;
-
-      const worker = (await tesseract.createWorker('eng', 1, {
-        logger: (message: { status?: string; progress?: number }) => {
+      const { extraction: res } = await runLocalOcr(file, {
+        docType: 'plate',
+        onProgress: (pct, msg) => {
           if (cancelledRef.current || runIdRef.current !== currentRun) return;
-          if (message.status) {
-            setStage(message.status.replace(/^\w/, (c) => c.toUpperCase()));
-          }
-          if (typeof message.progress === 'number') {
-            setProgress(Math.min(98, Math.max(15, Math.round(message.progress * 100))));
-          }
+          setProgress(pct);
+          setStage(msg);
         },
-      })) as unknown as OcrWorker;
-
-      if (cancelledRef.current || runIdRef.current !== currentRun) {
-        await worker.terminate().catch(() => {});
-        return;
-      }
-
-      workerRef.current = worker;
-
-      await worker.setParameters({
-        tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ',
+        isCancelled: () => cancelledRef.current || runIdRef.current !== currentRun,
       });
 
-      const result = await worker.recognize(processedBlob);
       if (cancelledRef.current || runIdRef.current !== currentRun) return;
 
-      const text = result.data.text?.trim() ?? '';
-      setRawText(text);
-      const found = extractPlateCandidates(text);
-      setCandidates(found);
-      if (found.length > 0) {
-        setEditablePlate(formatReadablePlate(found[0]));
+      setExtraction(res);
+      if (res.plateCandidates.length > 0) {
+        setEditablePlate(formatReadablePlate(res.plateCandidates[0]));
       } else {
-        setEditablePlate(normalizeVehicleNo(text.replace(/[^A-Za-z0-9]/g, '')).slice(0, 12));
+        setEditablePlate(
+          normalizeVehicleNo(res.rawText.replace(/[^A-Za-z0-9]/g, '')).slice(0, 12)
+        );
         setError(
-          'No clear Indian plate pattern was detected. Edit the text below or enter the vehicle number manually.'
+          'No clear Indian plate pattern was detected. Edit the text below, scan again, or enter the vehicle number manually.'
         );
       }
       setProgress(100);
-      setStage('Scan complete — confirm before using');
+      setStage('Scan complete — officer confirmation required');
     } catch (err) {
       if (cancelledRef.current || runIdRef.current !== currentRun) return;
       const msg =
-        err instanceof Error
-          ? err.message
-          : 'OCR failed to load or read the image.';
-      setError(
-        `Unable to scan plate on this device: ${msg}. Manual entry remains available above.`
-      );
+        err instanceof Error ? err.message : 'Local OCR failed to load or read the image.';
+      setError(`Unable to scan plate locally: ${msg} Manual entry remains available.`);
       setStage('');
       setProgress(0);
     } finally {
-      await stopWorker();
       if (runIdRef.current === currentRun) {
         setScanning(false);
       }
     }
+  };
+
+  const emitReview = (decision: 'confirmed' | 'edited' | 'rejected', finalVal: string) => {
+    if (!extraction || !onReviewRecorded) return;
+    const rawCandidate = extraction.plateCandidates[0]
+      ? formatReadablePlate(extraction.plateCandidates[0])
+      : '';
+    const fieldMeta = extraction.fields[0];
+    onReviewRecorded({
+      id: `ocr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      docType: 'plate',
+      scannedAt: extraction.scannedAt,
+      reviewedAt: new Date().toISOString(),
+      reviewedBy: currentUser?.id ?? 'system',
+      assetMode: extraction.assetMode,
+      engineConfidence: extraction.engineConfidence,
+      confidenceNote: extraction.confidenceNote,
+      verificationSource: 'officer_confirmed_local_ocr',
+      fields: [
+        {
+          field: 'vehicleNo',
+          extractedPreview: rawCandidate || undefined,
+          finalPreview: decision === 'rejected' ? undefined : finalVal,
+          confidenceSource: fieldMeta?.confidenceSource ?? 'unavailable',
+          confidenceScore: fieldMeta?.confidenceScore ?? null,
+          decision,
+        },
+      ],
+    });
   };
 
   const handleConfirmPlate = () => {
@@ -355,10 +175,35 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
       return;
     }
     const formatted = formatReadablePlate(cleaned);
+    const extractedCompact = extraction?.plateCandidates[0]
+      ? normalizePlateCompact(extraction.plateCandidates[0])
+      : '';
+    const decision = extractedCompact && extractedCompact === normalizePlateCompact(cleaned)
+      ? 'confirmed'
+      : 'edited';
     onApplyPlate(formatted);
-    setAppliedNotice(`Applied ${formatted} to Vehicle Number. Please double-check it.`);
+    emitReview(decision, formatted);
+    setAppliedNotice(
+      decision === 'confirmed'
+        ? `Confirmed & applied ${formatted} to Vehicle Number.`
+        : `Edited & applied ${formatted} to Vehicle Number.`
+    );
+    setRejectedNotice('');
     setError('');
   };
+
+  const handleReject = () => {
+    emitReview('rejected', '');
+    setEditablePlate('');
+    setAppliedNotice('');
+    setRejectedNotice('OCR reading rejected. Enter the vehicle number manually above.');
+  };
+
+  const currentCompact = normalizePlateCompact(currentVehicleNo);
+  const candidateCompact = normalizePlateCompact(editablePlate);
+  const hasMismatchWithForm = Boolean(
+    !scanning && currentCompact && candidateCompact && currentCompact !== candidateCompact
+  );
 
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
@@ -368,14 +213,15 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-xs font-semibold text-navy-900">
-                Optional Number Plate Scan (OCR)
+                {t('ocr.plateTitle')}
               </p>
-              <Badge variant="neutral" dot={false}>
-                Lazy-loaded • Client-side
+              <Badge variant="cleared" dot={false}>
+                <ShieldCheck className="h-3 w-3 mr-1 inline" aria-hidden="true" />
+                {t('ocr.localBadge')}
               </Badge>
             </div>
             <p className="text-[11px] text-slate-600 mt-0.5">
-              Assists reading only. Does <strong>not</strong> verify registration with any government database. Always confirm manually.
+              {t('ocr.privacyHint')}
             </p>
           </div>
         </div>
@@ -383,7 +229,7 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <label className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-navy-900 hover:bg-navy-50 hover:border-navy-600 transition-colors cursor-pointer">
             <Camera className="h-4 w-4 text-navy-700" aria-hidden="true" />
-            <span>Capture plate</span>
+            <span>{t('ocr.capturePlate')}</span>
             <input
               type="file"
               accept="image/*"
@@ -395,8 +241,9 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
           </label>
           <label className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 hover:border-slate-400 transition-colors cursor-pointer">
             <Upload className="h-4 w-4 text-slate-700" aria-hidden="true" />
-            <span>Upload photo</span>
+            <span>{t('ocr.uploadPhoto')}</span>
             <input
+              ref={fileInputRef}
               type="file"
               accept="image/*"
               className="sr-only"
@@ -407,14 +254,14 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
         </div>
       </div>
 
-      {expanded && (previewUrl || scanning || error || rawText || appliedNotice) && (
+      {expanded && (previewUrl || scanning || error || extraction || appliedNotice || rejectedNotice) && (
         <div className="space-y-3 pt-2 border-t border-slate-200">
           {scanning && (
             <div className="space-y-2 rounded-lg border border-navy-100 bg-navy-50 px-3.5 py-3">
               <div className="flex items-center justify-between gap-2 text-xs font-medium text-navy-900">
                 <span className="inline-flex items-center gap-2">
                   <Loader2 className="h-4 w-4 animate-spin text-navy-700" aria-hidden="true" />
-                  {stage || 'Scanning number plate...'}
+                  {stage || 'Scanning number plate locally...'}
                 </span>
                 <span className="font-mono">{progress}%</span>
               </div>
@@ -430,9 +277,9 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
                 size="sm"
                 className="min-h-[44px] sm:min-h-[36px]"
                 leftIcon={<X className="h-3.5 w-3.5" />}
-                onClick={() => void handleCancel()}
+                onClick={handleCancel}
               >
-                Cancel scan
+                {t('ocr.cancelScan')}
               </Button>
             </div>
           )}
@@ -457,23 +304,61 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
             </div>
           )}
 
-          {!scanning && (previewUrl || rawText) && (
-            <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr] gap-3 items-start">
+          {rejectedNotice && (
+            <div
+              role="status"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700"
+            >
+              {rejectedNotice}
+            </div>
+          )}
+
+          {!scanning && (previewUrl || extraction) && (
+            <div className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-3 items-start">
               {previewUrl && (
                 <img
                   src={previewUrl}
                   alt="Scanned number plate preview"
-                  className="h-24 w-full sm:w-[140px] rounded-lg border border-slate-200 object-cover bg-slate-900"
+                  className="h-24 w-full sm:w-[150px] rounded-lg border border-slate-200 object-cover bg-slate-900"
                 />
               )}
               <div className="space-y-2.5 min-w-0">
-                {candidates.length > 1 && (
+                {extraction && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <Badge
+                      variant={
+                        extraction.engineConfidence !== null && extraction.engineConfidence >= 75
+                          ? 'cleared'
+                          : 'amber'
+                      }
+                      dot={false}
+                    >
+                      {extraction.engineConfidence !== null
+                        ? `Engine estimate: ${extraction.engineConfidence}%`
+                        : t('ocr.confUnavailable')}
+                    </Badge>
+                    <Badge variant="neutral" dot={false}>
+                      {t('ocr.needsReview')}
+                    </Badge>
+                  </div>
+                )}
+
+                {hasMismatchWithForm && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                    <strong>Discrepancy:</strong> Form has{' '}
+                    <span className="font-mono">{formatReadablePlate(currentCompact)}</span> vs
+                    OCR <span className="font-mono">{formatReadablePlate(candidateCompact)}</span>.
+                    Review observation — not a confirmed violation.
+                  </div>
+                )}
+
+                {extraction && extraction.plateCandidates.length > 1 && (
                   <div className="space-y-1">
                     <p className="text-[11px] font-semibold text-slate-600">
                       Detected candidates (tap to select)
                     </p>
                     <div className="flex flex-wrap gap-1.5">
-                      {candidates.map((cand) => (
+                      {extraction.plateCandidates.map((cand) => (
                         <button
                           key={cand}
                           type="button"
@@ -489,11 +374,12 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
 
                 <div className="flex flex-col sm:flex-row sm:items-end gap-2">
                   <Input
-                    label="Confirm or correct plate"
+                    label="Confirm or edit plate"
                     value={editablePlate}
                     onChange={(e) => {
                       setEditablePlate(e.target.value);
                       setAppliedNotice('');
+                      setRejectedNotice('');
                     }}
                     placeholder="e.g. KA-14-MC-4821"
                     wrapperClassName="flex-1"
@@ -505,13 +391,34 @@ export function PlateOcrPanel({ onApplyPlate }: PlateOcrPanelProps) {
                     leftIcon={<Check className="h-4 w-4" />}
                     onClick={handleConfirmPlate}
                   >
-                    Use this number
+                    {t('ocr.confirmUse')}
                   </Button>
                 </div>
 
-                {rawText && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<X className="h-3.5 w-3.5" />}
+                    onClick={handleReject}
+                  >
+                    {t('ocr.rejectBtn')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {t('ocr.scanAgain')}
+                  </Button>
+                </div>
+
+                {extraction?.rawText && (
                   <p className="text-[11px] text-slate-500 break-words">
-                    Raw OCR text: <span className="font-mono">{rawText}</span>
+                    Raw OCR text: <span className="font-mono">{extraction.rawText}</span>
                   </p>
                 )}
               </div>

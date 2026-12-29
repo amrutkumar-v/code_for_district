@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { NAV_ITEMS, type NavItemConfig } from '../../config/routes';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { computeOperationalInsights } from '../../lib/anomalyAnalytics';
 import { isAssignmentExpiredNeedsRenewal, isAssignmentExpiringSoon } from '../../lib/deploymentEngine';
 import { useAppStore } from '../../store';
 import { Badge } from '../ui';
@@ -59,6 +60,9 @@ export function AppLayout() {
   const coordMessages = useAppStore((s) => s.coordMessages);
   const officerAssignments = useAppStore((s) => s.officerAssignments);
   const reinforcementRequests = useAppStore((s) => s.reinforcementRequests);
+  const inspections = useAppStore((s) => s.inspections);
+  const anomalyConfig = useAppStore((s) => s.anomalyConfig);
+  const insightReviews = useAppStore((s) => s.insightReviews);
   const dataMode = useAppStore((s) => s.dataMode);
   const connectionStatus = useAppStore((s) => s.connectionStatus);
   const lastSyncError = useAppStore((s) => s.lastSyncError);
@@ -94,20 +98,31 @@ export function AppLayout() {
             (a) => isAssignmentExpiredNeedsRenewal(a) || isAssignmentExpiringSoon(a)
           )
         : [];
+    const openInsightsCount = isOfficer
+      ? 0
+      : computeOperationalInsights({
+          checkPosts,
+          inspections,
+          incidents,
+          config: anomalyConfig,
+        }).insights.filter((ins) => (insightReviews[ins.dedupKey]?.status ?? 'open') === 'open')
+          .length;
     return {
       reportedIncidents,
       pendingCoords,
       openJourneys,
       pendingReinforcements,
       renewalDueAssignments,
+      openInsightsCount,
       total:
         reportedIncidents.length +
         pendingCoords.length +
         openJourneys.length +
         pendingReinforcements.length +
-        renewalDueAssignments.length,
+        renewalDueAssignments.length +
+        openInsightsCount,
     };
-  }, [currentUser, incidents, coordMessages, journeyAlerts, reinforcementRequests, officerAssignments]);
+  }, [currentUser, checkPosts, inspections, incidents, coordMessages, journeyAlerts, reinforcementRequests, officerAssignments, anomalyConfig, insightReviews]);
 
   if (!currentUser) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
@@ -436,6 +451,19 @@ export function AppLayout() {
                             <p className="text-[11px] font-semibold text-red-900">
                               {t('app.notifications.renewals')} (
                               {notificationSummary.renewalDueAssignments.length})
+                            </p>
+                          </Link>
+                        )}
+
+                        {notificationSummary.openInsightsCount > 0 && (
+                          <Link
+                            to="/dashboard#operational-insights"
+                            onClick={() => setNotifOpen(false)}
+                            className="block rounded border border-navy-200 bg-navy-50/70 px-2.5 py-1.5 hover:bg-navy-50"
+                          >
+                            <p className="text-[11px] font-semibold text-navy-900">
+                              {t('app.notifications.insights')} (
+                              {notificationSummary.openInsightsCount})
                             </p>
                           </Link>
                         )}

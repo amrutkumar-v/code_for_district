@@ -22,6 +22,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { OperationalInsightsPanel } from '../components/command/OperationalInsightsPanel';
 import { PersonnelAllocationSummary } from '../components/command/PersonnelAllocationSummary';
 import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
 import { JourneyMonitoringSection } from '../components/journey/JourneyMonitoringSection';
@@ -955,6 +956,9 @@ export function DashboardPage() {
 
       {/* P0/P1: District-Wide Vehicle Journey Monitoring */}
       <JourneyMonitoringSection />
+
+      {/* Phase 17: Explainable Operational Anomaly Detection (supervisor/admin only) */}
+      <OperationalInsightsPanel />
 
       {/* Phase 12: Real-Time Operational Coordination (with Phase 15 Reinforcement Requests) */}
       <CoordinationPanel />

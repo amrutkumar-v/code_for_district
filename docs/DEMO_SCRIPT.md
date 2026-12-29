@@ -74,3 +74,7 @@
    - As Officer (**Raghavendra Kulkarni**) on `/inspect`, open **Operational Coordination → Reinforcement Requests** and submit an urgent `+1` request; verify personnel summary is hidden from officers.
    - As Supervisor (**Anand Rao**) on `/dashboard`, show **Personnel Allocation & Staffing Summary** and the Notification Bell count, then acknowledge the request.
    - As Admin on `/dashboard`, approve & assign a temporary officer — verifying original weekly cycle remains preserved.
+8. **Intelligent Inspection Assistant & Operational Insights (Phases 16 & 17):**
+   - On `/inspect`, expand **Relevant Document Verification** (still collapsed by default), add a Driving Licence or RC row, click **Scan image** / **Capture & scan** to run **100% local WASM OCR** (`public/ocr/`), inspect source image + honest confidence badge (`Needs review`), confirm/edit/reject individual fields, view **Explainable Consistency Checks**, and apply.
+   - Re-submit the same plate at the same checkpost within 30 minutes to demonstrate accidental repeat (`≤ 5 min`) vs legitimate subsequent inspection (`5..30 min`) acknowledgement.
+   - As Supervisor (**Anand Rao**) on `/dashboard`, scroll to **Operational Insights (Explainable Aggregate Analytics)**, toggle **Rules & thresholds**, inspect supporting period-comparison chart, open **Filtered report →**, and **Mark reviewed / Dismiss (mandatory reason) / Resolve** — verifying persistence across reload and audit history.

@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  Camera,
   ChevronDown,
   ChevronUp,
   FileCheck2,
+  Loader2,
   Plus,
+  ScanText,
   ShieldAlert,
   Trash2,
   Upload,
@@ -19,14 +22,19 @@ import {
   saveMediaFile,
   validateDocumentFile,
 } from '../../lib/mediaDb';
+import { runLocalOcr, type OcrExtractionResult } from '../../lib/ocrAssistant';
 import { useAppStore } from '../../store';
 import {
   DOCUMENT_VERIFICATION_STATUSES,
   RELEVANT_DOCUMENT_TYPES,
+  type ConsistencyObservation,
   type DocumentStatus,
   type DocumentType,
+  type OcrReviewRecord,
+  type SupportedOcrDocType,
 } from '../../types';
 import { Badge, Button, Input, Select, type BadgeVariant } from '../ui';
+import { DocumentOcrAssistantModal } from './DocumentOcrAssistantModal';
 
 export interface DocumentAttachmentPreview {
   id: string;
@@ -65,7 +73,16 @@ export interface RelevantDocumentsPanelProps {
   createTrackedObjectUrl: (blob: Blob) => string;
   revokeTrackedObjectUrl: (url: string) => void;
   onUploadingChange?: (uploading: boolean) => void;
+  formVehicleNo?: string;
+  onOcrReviewRecorded?: (review: OcrReviewRecord, observations: ConsistencyObservation[]) => void;
 }
+
+const OCR_SUPPORTED_TYPES: Partial<Record<DocumentType, SupportedOcrDocType>> = {
+  rc: 'rc',
+  licence: 'licence',
+  insurance: 'insurance',
+  permit: 'permit',
+};
 
 function makeLocalId(): string {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -88,6 +105,8 @@ export function RelevantDocumentsPanel({
   createTrackedObjectUrl,
   revokeTrackedObjectUrl,
   onUploadingChange,
+  formVehicleNo = '',
+  onOcrReviewRecorded,
 }: RelevantDocumentsPanelProps) {
   const { t, docTypeLabel, docStatusLabel } = useI18n();
   const currentUser = useAppStore((s) => s.currentUser);
@@ -100,6 +119,123 @@ export function RelevantDocumentsPanel({
   const [addType, setAddType] = useState<DocumentType>('licence');
   const [uploadingRowId, setUploadingRowId] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [ocrScanningRowId, setOcrScanningRowId] = useState<string | null>(null);
+  const [ocrProgress, setOcrProgress] = useState<{ pct: number; stage: string }>({ pct: 0, stage: '' });
+  const [ocrModalState, setOcrModalState] = useState<{
+    row: DocumentDraftRow;
+    docType: SupportedOcrDocType;
+    file: File;
+    previewUrl: string;
+    extraction: OcrExtractionResult;
+  } | null>(null);
+  const ocrInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const handleScanDocumentOcr = async (
+    row: DocumentDraftRow,
+    docType: SupportedOcrDocType,
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|bmp)$/i.test(file.name)) {
+      setRowErrors((prev) => ({
+        ...prev,
+        [row.localId]: 'OCR supports image files (JPG, PNG, WebP). PDFs can still be attached directly below.',
+      }));
+      return;
+    }
+
+    setOcrScanningRowId(row.localId);
+    setOcrProgress({ pct: 5, stage: 'Preparing document locally...' });
+    setRowErrors((prev) => ({ ...prev, [row.localId]: '' }));
+    const previewUrl = createTrackedObjectUrl(file);
+    try {
+      const { extraction } = await runLocalOcr(file, {
+        docType,
+        onProgress: (pct, stage) => setOcrProgress({ pct, stage }),
+      });
+      setOcrModalState({ row, docType, file, previewUrl, extraction });
+    } catch (err) {
+      revokeTrackedObjectUrl(previewUrl);
+      setRowErrors((prev) => ({
+        ...prev,
+        [row.localId]:
+          err instanceof Error
+            ? `${err.message} Manual entry remains available.`
+            : 'Document OCR failed. Manual entry remains available.',
+      }));
+    } finally {
+      setOcrScanningRowId(null);
+      setOcrProgress({ pct: 0, stage: '' });
+    }
+  };
+
+  const handleApplyOcrModal = async (payload: {
+    appliedDocNumber?: string;
+    appliedExpiryDate?: string;
+    appliedRemarksNote?: string;
+    reviewRecord: OcrReviewRecord;
+    observations: ConsistencyObservation[];
+    attachSourceImage: boolean;
+  }) => {
+    if (!ocrModalState) return;
+    const targetRowId = ocrModalState.row.localId;
+    const sourceFile = ocrModalState.file;
+    let attachedPreview: DocumentAttachmentPreview | null = null;
+    if (payload.attachSourceImage) {
+      try {
+        const saved = await saveMediaFile(sourceFile, 'document');
+        const scopeCheckPostId =
+          currentUser?.role === 'officer' ? currentUser.checkPostId : undefined;
+        const dup = saved.sha256
+          ? findDuplicateEvidenceInScope({
+              sha256: saved.sha256,
+              excludeMediaId: saved.id,
+              evidenceRecords,
+              inspections,
+              incidents,
+              scopeCheckPostId,
+            })
+          : null;
+        attachedPreview = {
+          id: saved.id,
+          name: saved.name,
+          mimeType: saved.mimeType,
+          size: saved.size,
+          url: createTrackedObjectUrl(saved.blob),
+          sha256: saved.sha256,
+          duplicateOfMediaId: dup?.existing.mediaId,
+          duplicateOfRef: dup?.matchRef,
+        };
+      } catch {
+        // Non-fatal: still apply confirmed text fields.
+      }
+    }
+
+    onChange((prev) =>
+      prev.map((r) => {
+        if (r.localId !== targetRowId) return r;
+        const nextRemarks = payload.appliedRemarksNote
+          ? [r.remarks.trim(), payload.appliedRemarksNote].filter(Boolean).join(' | ')
+          : r.remarks;
+        return {
+          ...r,
+          number: payload.appliedDocNumber ?? r.number,
+          expiryDate: payload.appliedExpiryDate ?? r.expiryDate,
+          remarks: nextRemarks,
+          attachments: attachedPreview ? [...r.attachments, attachedPreview] : r.attachments,
+        };
+      })
+    );
+
+    const reviewWithMedia: OcrReviewRecord = attachedPreview
+      ? { ...payload.reviewRecord, mediaId: attachedPreview.id }
+      : payload.reviewRecord;
+    onOcrReviewRecorded?.(reviewWithMedia, payload.observations);
+    revokeTrackedObjectUrl(ocrModalState.previewUrl);
+    setOcrModalState(null);
+  };
 
   const setUploading = (id: string | null) => {
     setUploadingRowId(id);
@@ -391,23 +527,78 @@ export function RelevantDocumentsPanel({
                       className="min-h-[44px]"
                     />
 
-                    {/* Optional photo/PDF evidence attachment (SHA-256 hashed via mediaDb) */}
+                    {/* Optional local OCR + photo/PDF evidence attachment (SHA-256 hashed via mediaDb) */}
                     <div className="space-y-2 border-t border-slate-200 pt-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-[11px] text-slate-600">{t('doc.attachHint')}</p>
-                        <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50">
-                          <Upload className="h-3.5 w-3.5 text-navy-700" aria-hidden="true" />
-                          {isUploading ? t('doc.attaching') : t('doc.attachBtn')}
-                          <input
-                            type="file"
-                            accept="image/*,application/pdf,.pdf"
-                            multiple
-                            className="sr-only"
-                            disabled={isUploading}
-                            onChange={(e) => void handleAttachFiles(row, e)}
-                          />
-                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {OCR_SUPPORTED_TYPES[row.type] && (
+                            <>
+                              <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-md border border-navy-200 bg-navy-50 px-3 py-1.5 text-xs font-semibold text-navy-900 hover:bg-navy-100">
+                                {ocrScanningRowId === row.localId ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-navy-700" aria-hidden="true" />
+                                ) : (
+                                  <Camera className="h-3.5 w-3.5 text-navy-700" aria-hidden="true" />
+                                )}
+                                {ocrScanningRowId === row.localId
+                                  ? `${ocrProgress.pct}%`
+                                  : t('ocr.scanDocBtn')}
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  capture="environment"
+                                  className="sr-only"
+                                  disabled={ocrScanningRowId === row.localId}
+                                  onChange={(e) =>
+                                    void handleScanDocumentOcr(
+                                      row,
+                                      OCR_SUPPORTED_TYPES[row.type]!,
+                                      e
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-md border border-navy-200 bg-white px-3 py-1.5 text-xs font-medium text-navy-900 hover:bg-navy-50">
+                                <ScanText className="h-3.5 w-3.5 text-navy-700" aria-hidden="true" />
+                                {t('ocr.uploadDocScanBtn')}
+                                <input
+                                  ref={(el) => {
+                                    ocrInputRefs.current[row.localId] = el;
+                                  }}
+                                  type="file"
+                                  accept="image/*"
+                                  className="sr-only"
+                                  disabled={ocrScanningRowId === row.localId}
+                                  onChange={(e) =>
+                                    void handleScanDocumentOcr(
+                                      row,
+                                      OCR_SUPPORTED_TYPES[row.type]!,
+                                      e
+                                    )
+                                  }
+                                />
+                              </label>
+                            </>
+                          )}
+                          <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50">
+                            <Upload className="h-3.5 w-3.5 text-navy-700" aria-hidden="true" />
+                            {isUploading ? t('doc.attaching') : t('doc.attachBtn')}
+                            <input
+                              type="file"
+                              accept="image/*,application/pdf,.pdf"
+                              multiple
+                              className="sr-only"
+                              disabled={isUploading}
+                              onChange={(e) => void handleAttachFiles(row, e)}
+                            />
+                          </label>
+                        </div>
                       </div>
+                      {ocrScanningRowId === row.localId && (
+                        <p className="text-[11px] text-navy-800">
+                          {ocrProgress.stage} ({ocrProgress.pct}%) — local browser WASM processing
+                        </p>
+                      )}
 
                       {rowErrors[row.localId] && (
                         <p role="alert" className="text-xs font-medium text-red-700">
@@ -463,6 +654,30 @@ export function RelevantDocumentsPanel({
           )}
         </div>
       )}
+
+      <DocumentOcrAssistantModal
+        open={Boolean(ocrModalState)}
+        onClose={() => {
+          if (ocrModalState) revokeTrackedObjectUrl(ocrModalState.previewUrl);
+          setOcrModalState(null);
+        }}
+        docType={ocrModalState?.docType ?? 'licence'}
+        previewUrl={ocrModalState?.previewUrl ?? null}
+        extraction={ocrModalState?.extraction ?? null}
+        formVehicleNo={formVehicleNo}
+        currentDocNumber={ocrModalState?.row.number ?? ''}
+        currentExpiryDate={ocrModalState?.row.expiryDate ?? ''}
+        otherDocs={rows
+          .filter((r) => r.localId !== ocrModalState?.row.localId)
+          .map((r) => ({ type: r.type, number: r.number, expiryDate: r.expiryDate }))}
+        onScanAgain={() => {
+          const rowId = ocrModalState?.row.localId;
+          if (ocrModalState) revokeTrackedObjectUrl(ocrModalState.previewUrl);
+          setOcrModalState(null);
+          if (rowId) ocrInputRefs.current[rowId]?.click();
+        }}
+        onApply={(payload) => void handleApplyOcrModal(payload)}
+      />
     </div>
   );
 }

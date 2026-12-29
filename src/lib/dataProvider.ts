@@ -3,22 +3,28 @@ import type {
   AuditLogEntry,
   CheckPost,
   CheckpostRouteEstimate,
+  ConsistencyObservation,
   CoordinationMessage,
   CoordMessagePriority,
   CoordMessageType,
   CorrectableInspectionField,
+  DuplicateReviewAcknowledgement,
   EvidenceMetadataRecord,
   Incident,
   IncidentCategory,
   IncidentStatus,
+  InsightReviewRecord,
+  InsightReviewStatus,
   Inspection,
   InspectionCorrection,
   JourneyAlert,
   JourneyAlertStatus,
   JourneyEvent,
   JourneyLeg,
+  OcrReviewRecord,
   OfficerAssignment,
   OfficerAssignmentKind,
+  OperationalInsight,
   ReinforcementRequest,
   ReinforcementRequestStatus,
   ReinforcementUrgency,
@@ -71,6 +77,23 @@ export interface HydratedWorkspaceSnapshot {
   auditLogs?: AuditLogEntry[];
   officerAssignments?: OfficerAssignment[];
   reinforcementRequests?: ReinforcementRequest[];
+  insightReviews?: Record<string, InsightReviewRecord>;
+}
+
+export interface SubmitOcrReviewRequest {
+  inspectionId: string;
+  review: OcrReviewRecord;
+  consistencyObservations?: ConsistencyObservation[];
+}
+
+export interface ReviewOperationalInsightRequest {
+  dedupKey: string;
+  title: string;
+  scopeLabel: string;
+  status: InsightReviewStatus;
+  note: string;
+  dismissalReason?: string;
+  followUpNote?: string;
 }
 
 export interface CreateOfficerAssignmentRequest {
@@ -272,6 +295,11 @@ export interface DataProvider {
   createReinforcementRequest(req: CreateReinforcementRequestPayload): Promise<ReinforcementRequest>;
   updateReinforcementRequest(id: string, req: UpdateReinforcementRequestPayload): Promise<ReinforcementRequest>;
   fetchStaffingSummary(signal?: AbortSignal): Promise<Record<string, unknown>>;
+  // Phase 16 & 17 — OCR review metadata, duplicate acknowledgement & explainable operational insights
+  submitOcrReview(req: SubmitOcrReviewRequest): Promise<OcrReviewRecord>;
+  acknowledgeDuplicateInspection(inspectionId: string, ack: DuplicateReviewAcknowledgement): Promise<DuplicateReviewAcknowledgement>;
+  fetchOperationalInsights(params: { periodDays?: 7 | 14 | 30; from?: string; to?: string; taluk?: string; checkPostId?: string }, signal?: AbortSignal): Promise<{ insights: OperationalInsight[]; reviews: Record<string, InsightReviewRecord> }>;
+  reviewOperationalInsight(req: ReviewOperationalInsightRequest): Promise<InsightReviewRecord>;
 }
 
 /**
@@ -561,6 +589,35 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
 
     fetchStaffingSummary(signal) {
       return client.get<Record<string, unknown>>('/api/deployments/summary', { signal });
+    },
+
+    submitOcrReview(req) {
+      return client.post<OcrReviewRecord>(
+        `/api/inspections/${encodeURIComponent(req.inspectionId)}/ocr-reviews`,
+        req,
+        { idempotencyKey: generateIdempotencyKey('ocr') }
+      );
+    },
+
+    acknowledgeDuplicateInspection(inspectionId, ack) {
+      return client.post<DuplicateReviewAcknowledgement>(
+        `/api/inspections/${encodeURIComponent(inspectionId)}/duplicate-acknowledgement`,
+        ack
+      );
+    },
+
+    fetchOperationalInsights(params, signal) {
+      return client.get<{ insights: OperationalInsight[]; reviews: Record<string, InsightReviewRecord> }>(
+        '/api/analytics/insights',
+        { query: { ...params }, signal }
+      );
+    },
+
+    reviewOperationalInsight(req) {
+      return client.post<InsightReviewRecord>(
+        `/api/analytics/insights/${encodeURIComponent(req.dedupKey)}/review`,
+        req
+      );
     },
   };
 }

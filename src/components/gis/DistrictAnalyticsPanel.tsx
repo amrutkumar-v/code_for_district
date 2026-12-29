@@ -15,6 +15,8 @@ import {
   presetToDateRange,
   type DateRangePreset,
 } from '../command/commandUtils';
+import { Link } from 'react-router-dom';
+import { computeOperationalInsights } from '../../lib/anomalyAnalytics';
 import {
   computeDistrictGeoAnalytics,
   type GeoEventCategory,
@@ -54,7 +56,24 @@ export function DistrictAnalyticsPanel({
   const journeyEvents = useAppStore((s) => s.journeyEvents);
   const journeyAlerts = useAppStore((s) => s.journeyAlerts);
   const travelTimeAnomalies = useAppStore((s) => s.travelTimeAnomalies);
+  const currentUser = useAppStore((s) => s.currentUser);
+  const anomalyConfig = useAppStore((s) => s.anomalyConfig);
+  const insightReviews = useAppStore((s) => s.insightReviews);
   const graceMinutes = useAppStore((s) => s.journeyGraceMinutes);
+
+  const openGeoInsightsCount = useMemo(() => {
+    if (!currentUser || currentUser.role === 'officer') return 0;
+    return computeOperationalInsights({
+      checkPosts,
+      inspections,
+      incidents,
+      config: anomalyConfig,
+      filter: {
+        taluk: selectedTaluk,
+        checkPostId: selectedCheckPostId ?? 'all',
+      },
+    }).insights.filter((i) => (insightReviews[i.dedupKey]?.status ?? 'open') === 'open').length;
+  }, [currentUser, checkPosts, inspections, incidents, anomalyConfig, insightReviews, selectedTaluk, selectedCheckPostId]);
 
   const [datePreset, setDatePreset] = useState<DateRangePreset>('all');
   const [fromDate, setFromDate] = useState('');
@@ -134,6 +153,14 @@ export function DistrictAnalyticsPanel({
       subtitle="Aggregated counts across Shivamogga district's 7 taluks — no personal driver data displayed."
       action={
         <div className="flex flex-wrap items-center gap-2">
+          {openGeoInsightsCount > 0 && (
+            <Link
+              to="/dashboard#operational-insights"
+              className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              {openGeoInsightsCount} operational insight(s) for review →
+            </Link>
+          )}
           <Badge variant="navy" dot={false}>
             <ShieldCheck className="h-3 w-3 mr-1 inline" aria-hidden="true" />
             Privacy-safe aggregates

@@ -112,3 +112,15 @@ All Phase 15 methods are already declared on `DataProvider` and wired in `backen
 1. Never auto-terminate active checkpost coverage when a weekly cycle expires — return expired rows for admin renewal.
 2. Never auto-redeploy personnel from traffic or anomaly counts — require human approval with `note`.
 3. Hydrate `officerAssignments` and `reinforcementRequests` as part of initial backend snapshot (or parallel fetch) restricted by the authenticated user's role scope.
+
+---
+
+## 8. Phases 16 & 17 Integration Points — Intelligent Inspection Assistant & Operational Insights
+
+| Feature | Frontend Module / Component | Backend Endpoint Contract |
+| --- | --- | --- |
+| Self-hosted local OCR assets | `public/ocr/` (`worker.min.js`, `tesseract-core-*-lstm.wasm.js`, `eng.traineddata.gz`, Apache-2.0) | Zero server upload — served statically with cache headers |
+| Plate & Document OCR review | `src/lib/ocrAssistant.ts`, `PlateOcrPanel.tsx`, `DocumentOcrAssistantModal.tsx`, `RelevantDocumentsPanel.tsx` | `POST /api/inspections/:id/ocr-reviews` (redacted previews, never govt-verified) |
+| Configurable duplicate detection | `src/lib/duplicateDetection.ts`, `InspectPage.tsx` duplicate modal | `POST /api/inspections/:id/duplicate-acknowledgement` |
+| Explainable operational insights | `src/lib/anomalyAnalytics.ts`, `OperationalInsightsPanel.tsx` (`DashboardPage.tsx`), `AppLayout.tsx` notification bell, `DistrictAnalyticsPanel.tsx` | `GET /api/analytics/insights`, `POST /api/analytics/insights/:dedupKey/review` (`supervisor`/`admin` only) |
+| Filtered report deep links | `ReportsPage.tsx` reads `?from=&to=&checkPostId=&category=` | `GET /api/reports/consolidated` |

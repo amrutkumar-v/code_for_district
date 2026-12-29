@@ -171,6 +171,10 @@ export interface Inspection {
   /** Optional officer observation regarding relevant transport documentation (NOT routine RC/DL/insurance verification; Module 3 clarification pending). */
   transportDocObservation?: string;
   result: InspectionResult;
+  // Phase 16 — Intelligent Inspection Assistant (additive, optional)
+  ocrReviews?: OcrReviewRecord[];
+  consistencyObservations?: ConsistencyObservation[];
+  duplicateReview?: DuplicateReviewAcknowledgement;
 }
 
 export type IncidentCategory = 'cash' | 'liquor' | 'drugs' | 'weapons' | 'other';
@@ -633,7 +637,9 @@ export type AuditEntityType =
   | 'check_post'
   | 'user'
   | 'officer_assignment'
-  | 'reinforcement_request';
+  | 'reinforcement_request'
+  | 'ocr_review'
+  | 'operational_insight';
 
 export interface AuditLogEntry {
   id: string;
@@ -761,7 +767,9 @@ export type CoordinationRealtimeEventType =
   | 'assignment.reassigned'
   | 'checkpost.extended'
   | 'reinforcement.created'
-  | 'reinforcement.updated';
+  | 'reinforcement.updated'
+  | 'ocr.reviewed'
+  | 'insight.reviewed';
 
 export interface AppLanguagePreference {
   language: 'en' | 'kn';
@@ -850,4 +858,184 @@ export const REINFORCEMENT_STATUSES: ReinforcementRequestStatus[] = [
 ];
 
 export const DEFAULT_WEEKLY_CYCLE_DAYS = 7;
+
+// ---------------------------------------------------------------------------
+// Phase 16 — Intelligent Inspection Assistant (OCR, Consistency, Duplicates)
+// ---------------------------------------------------------------------------
+export type SupportedOcrDocType =
+  | 'plate'
+  | 'rc'
+  | 'licence'
+  | 'insurance'
+  | 'permit';
+
+export type OcrFieldKey =
+  | 'vehicleNo'
+  | 'documentNumber'
+  | 'issueDate'
+  | 'expiryDate'
+  | 'holderName'
+  | 'documentCategory';
+
+export type OcrConfidenceSource =
+  | 'word_level'
+  | 'line_level'
+  | 'document_level'
+  | 'unavailable';
+
+export type OcrFieldDecision = 'confirmed' | 'edited' | 'rejected' | 'manual';
+
+export interface OcrFieldReviewEntry {
+  field: OcrFieldKey;
+  /** Masked for sensitive document numbers when persisted in logs; full value lives on Inspection.documents only. */
+  extractedPreview?: string;
+  finalPreview?: string;
+  confidenceSource: OcrConfidenceSource;
+  confidenceScore: number | null;
+  decision: OcrFieldDecision;
+  remark?: string;
+}
+
+export interface OcrReviewRecord {
+  id: string;
+  docType: SupportedOcrDocType;
+  mediaId?: string;
+  scannedAt: string;
+  reviewedAt: string;
+  reviewedBy: string;
+  assetMode: 'local_self_hosted' | 'cdn_fallback';
+  engineConfidence: number | null;
+  confidenceNote: string;
+  fields: OcrFieldReviewEntry[];
+  /** Explicitly separates officer-confirmed OCR reading from government DB verification. */
+  verificationSource: 'officer_confirmed_local_ocr';
+}
+
+export type ConsistencyWarningCode =
+  | 'vehicle_mismatch'
+  | 'document_number_mismatch'
+  | 'expired_before_inspection'
+  | 'invalid_date_format'
+  | 'ambiguous_date_format'
+  | 'issue_after_expiry'
+  | 'missing_expected_field'
+  | 'cross_document_mismatch';
+
+export interface ConsistencyObservation {
+  id: string;
+  code: ConsistencyWarningCode;
+  severity: 'warning' | 'info';
+  field: string;
+  comparedLeft: string;
+  comparedRight: string;
+  message: string;
+  reason: string;
+  status: 'open' | 'corrected' | 'dismissed';
+  dismissalRemark?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+export interface DuplicateReviewAcknowledgement {
+  previousInspectionIds: string[];
+  previousRefNos: string[];
+  windowMinutes: number;
+  classification: 'accidental_repeat_risk' | 'legitimate_subsequent_candidate';
+  acknowledgedBy: string;
+  acknowledgedAt: string;
+  remark?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 17 — Explainable Operational Anomaly Detection (Aggregate Only)
+// ---------------------------------------------------------------------------
+export type InsightCategory =
+  | 'unusual_activity_for_review'
+  | 'data_requires_review';
+
+export type InsightRuleCode =
+  | 'incident_rate_change'
+  | 'inspection_volume_change'
+  | 'category_mix_shift'
+  | 'data_completeness_gap'
+  | 'reporting_total_mismatch'
+  | 'unrecorded_period_gap';
+
+export type InsightReviewStatus =
+  | 'open'
+  | 'reviewed'
+  | 'dismissed'
+  | 'resolved';
+
+export interface AnomalyRuleConfig {
+  minBaselineInspections: number;
+  minCurrentInspections: number;
+  /** Minimum % change in rate per 100 inspections to surface an incident-rate observation. */
+  incidentRateChangePct: number;
+  /** Minimum absolute change in incidents to avoid low-volume noise (e.g. 0 → 1). */
+  incidentAbsMinDelta: number;
+  /** Minimum % change in inspections per active operating day. */
+  volumeChangePct: number;
+  /** Minimum percentage-point shift in a reported incident category's share. */
+  categoryShareDeltaPts: number;
+  /** Minimum incident count inside the current period before evaluating category shifts. */
+  minCategoryPeriodIncidents: number;
+  /** Minimum % of records missing key operational fields to raise a data-quality warning. */
+  missingDataThresholdPct: number;
+  /** Default comparison period length in days. */
+  defaultPeriodDays: 7 | 14 | 30;
+}
+
+export interface InsightReviewHistoryEntry {
+  id: string;
+  time: string;
+  actorId: string;
+  status: InsightReviewStatus;
+  note: string;
+  reason?: string;
+}
+
+export interface InsightReviewRecord {
+  dedupKey: string;
+  status: InsightReviewStatus;
+  reviewedBy: string;
+  reviewedAt: string;
+  note: string;
+  dismissalReason?: string;
+  followUpNotes: string[];
+  history: InsightReviewHistoryEntry[];
+}
+
+export interface InsightPeriodSeriesPoint {
+  label: string;
+  baseline: number;
+  current: number;
+}
+
+export interface OperationalInsight {
+  id: string;
+  dedupKey: string;
+  ruleCode: InsightRuleCode;
+  category: InsightCategory;
+  title: string;
+  scopeType: 'district' | 'taluk' | 'checkpost';
+  scopeId: string;
+  scopeLabel: string;
+  periodStart: string;
+  periodEnd: string;
+  comparisonStart: string;
+  comparisonEnd: string;
+  baselineCount: number;
+  observedCount: number;
+  baselineRate?: number;
+  observedRate?: number;
+  rateUnit?: string;
+  absoluteDiff: number;
+  percentDiff: number | null;
+  thresholdUsed: string;
+  exactReason: string;
+  supportingData: Record<string, string | number>;
+  periodSeries: InsightPeriodSeriesPoint[];
+  suggestedReportLink: string;
+}
 

@@ -19,6 +19,8 @@ import {
   SAMPLE_TTAD_JOURNEYS,
   SAMPLE_TRAVEL_TIME_ANOMALIES,
 } from './data/sampleRouteEstimates';
+import { DEFAULT_ANOMALY_CONFIG } from './lib/anomalyAnalytics';
+import { DEFAULT_DUPLICATE_WINDOW_MINUTES } from './lib/duplicateDetection';
 import { isMeaningfulDocumentCheck, summarizeDocumentChecksForAudit } from './lib/documentUtils';
 import {
   evaluateArrivalOutcome,
@@ -55,9 +57,12 @@ import {
   INCIDENT_CATEGORIES,
   AUTHORIZATION_REQUIRED_DISPOSITIONS,
   violationIssues,
+  type AnomalyRuleConfig,
   type AuditLogEntry,
   type CheckPost,
   type CheckpostRouteEstimate,
+  type InsightReviewRecord,
+  type InsightReviewStatus,
   type CoordinationMessage,
   type CoordMessagePriority,
   type CoordMessageType,
@@ -241,6 +246,10 @@ interface StoredSharedData extends SharedData {
   auditLogs: AuditLogEntry[];
   officerAssignments: OfficerAssignment[];
   reinforcementRequests: ReinforcementRequest[];
+  // Phase 16 & 17
+  duplicateWindowMinutes: number;
+  anomalyConfig: AnomalyRuleConfig;
+  insightReviews: Record<string, InsightReviewRecord>;
 }
 
 function mergeSeedJourneys(): {
@@ -288,6 +297,9 @@ function buildSeedData(): StoredSharedData {
     auditLogs: structuredClone(SAMPLE_AUDIT_LOGS),
     officerAssignments: structuredClone(SAMPLE_OFFICER_ASSIGNMENTS),
     reinforcementRequests: structuredClone(SAMPLE_REINFORCEMENT_REQUESTS),
+    duplicateWindowMinutes: DEFAULT_DUPLICATE_WINDOW_MINUTES,
+    anomalyConfig: { ...DEFAULT_ANOMALY_CONFIG },
+    insightReviews: {},
   };
 }
 
@@ -459,6 +471,21 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
   const reinforcementRequests = Array.isArray(candidate.reinforcementRequests)
     ? (candidate.reinforcementRequests as ReinforcementRequest[])
     : structuredClone(SAMPLE_REINFORCEMENT_REQUESTS);
+  const duplicateWindowMinutes =
+    typeof candidate.duplicateWindowMinutes === 'number' &&
+    Number.isFinite(candidate.duplicateWindowMinutes) &&
+    candidate.duplicateWindowMinutes >= 5 &&
+    candidate.duplicateWindowMinutes <= 240
+      ? Math.round(candidate.duplicateWindowMinutes)
+      : DEFAULT_DUPLICATE_WINDOW_MINUTES;
+  const anomalyConfig: AnomalyRuleConfig =
+    candidate.anomalyConfig && typeof candidate.anomalyConfig === 'object'
+      ? { ...DEFAULT_ANOMALY_CONFIG, ...(candidate.anomalyConfig as Partial<AnomalyRuleConfig>) }
+      : { ...DEFAULT_ANOMALY_CONFIG };
+  const insightReviews: Record<string, InsightReviewRecord> =
+    candidate.insightReviews && typeof candidate.insightReviews === 'object'
+      ? (candidate.insightReviews as Record<string, InsightReviewRecord>)
+      : {};
 
   return {
     users,
@@ -481,6 +508,9 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
     auditLogs,
     officerAssignments,
     reinforcementRequests,
+    duplicateWindowMinutes,
+    anomalyConfig,
+    insightReviews,
   };
 }
 
@@ -532,6 +562,9 @@ function buildEmptyBackendData(): StoredSharedData {
     auditLogs: [],
     officerAssignments: [],
     reinforcementRequests: [],
+    duplicateWindowMinutes: DEFAULT_DUPLICATE_WINDOW_MINUTES,
+    anomalyConfig: { ...DEFAULT_ANOMALY_CONFIG },
+    insightReviews: {},
   };
 }
 
@@ -864,6 +897,10 @@ export interface AppStoreState {
   auditLogs: AuditLogEntry[];
   officerAssignments: OfficerAssignment[];
   reinforcementRequests: ReinforcementRequest[];
+  // Phase 16 & 17
+  duplicateWindowMinutes: number;
+  anomalyConfig: AnomalyRuleConfig;
+  insightReviews: Record<string, InsightReviewRecord>;
 
   // Integration & Auth lifecycle actions
   setSessionStatus: (status: SessionStatus) => void;
@@ -1043,6 +1080,19 @@ export interface AppStoreState {
     allowEarlyReassignment?: boolean;
     earlyReassignmentReason?: string;
   }) => ReinforcementRequest | null;
+
+  // Phase 16 & 17 — Duplicate window, anomaly thresholds & insight review
+  setDuplicateWindowMinutes: (minutes: number) => void;
+  updateAnomalyConfig: (patch: Partial<AnomalyRuleConfig>) => void;
+  reviewOperationalInsight: (input: {
+    dedupKey: string;
+    title: string;
+    scopeLabel: string;
+    status: InsightReviewStatus;
+    note: string;
+    dismissalReason?: string;
+    followUpNote?: string;
+  }) => InsightReviewRecord;
 
   // Utility
   resetDemoData: () => void;
@@ -1904,6 +1954,9 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     auditLogs: initialShared.auditLogs,
     officerAssignments: initialShared.officerAssignments,
     reinforcementRequests: initialShared.reinforcementRequests,
+    duplicateWindowMinutes: initialShared.duplicateWindowMinutes,
+    anomalyConfig: initialShared.anomalyConfig,
+    insightReviews: initialShared.insightReviews,
 
     setSessionStatus: (sessionStatus) => set({ sessionStatus }),
     setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
@@ -1944,6 +1997,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         auditLogs: snapshot.auditLogs ?? [],
         officerAssignments: snapshot.officerAssignments ?? [],
         reinforcementRequests: snapshot.reinforcementRequests ?? [],
+        insightReviews: snapshot.insightReviews ?? {},
         lastSyncError: null,
       });
     },
@@ -2085,23 +2139,73 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       const meaningfulDocs = (inspectionRecord.documents ?? []).filter(
         isMeaningfulDocumentCheck
       );
-      const docAuditEntries: AuditLogEntry[] =
-        meaningfulDocs.length > 0
-          ? [
-              {
-                id: createId('aud'),
-                time: createdAt,
-                actorId,
-                actorRole: get().currentUser?.role ?? 'officer',
-                entityType: 'inspection',
-                entityId: inspectionRecord.id,
-                checkPostId: inspectionRecord.checkPostId,
-                action: 'documents.recorded',
-                summary: `Officer-recorded relevant document checks on ${inspectionRecord.refNo}: ${summarizeDocumentChecksForAudit(meaningfulDocs)} (not government-verified; raw numbers omitted from audit summary).`,
-                source: isBackendMode() ? 'server_authoritative' : 'demo_local',
-              },
-            ]
-          : [];
+      const docAuditEntries: AuditLogEntry[] = [];
+      const actorRole = get().currentUser?.role ?? 'officer';
+      const auditSource = isBackendMode() ? 'server_authoritative' : 'demo_local';
+      if (meaningfulDocs.length > 0) {
+        docAuditEntries.push({
+          id: createId('aud'),
+          time: createdAt,
+          actorId,
+          actorRole,
+          entityType: 'inspection',
+          entityId: inspectionRecord.id,
+          checkPostId: inspectionRecord.checkPostId,
+          action: 'documents.recorded',
+          summary: `Officer-recorded relevant document checks on ${inspectionRecord.refNo}: ${summarizeDocumentChecksForAudit(meaningfulDocs)} (not government-verified; raw numbers omitted from audit summary).`,
+          source: auditSource,
+        });
+      }
+      if (inspectionRecord.ocrReviews && inspectionRecord.ocrReviews.length > 0) {
+        for (const rev of inspectionRecord.ocrReviews) {
+          const confirmedCount = rev.fields.filter((f) => f.decision === 'confirmed').length;
+          const editedCount = rev.fields.filter((f) => f.decision === 'edited').length;
+          const rejectedCount = rev.fields.filter((f) => f.decision === 'rejected').length;
+          docAuditEntries.push({
+            id: createId('aud'),
+            time: rev.reviewedAt || createdAt,
+            actorId: rev.reviewedBy || actorId,
+            actorRole,
+            entityType: 'ocr_review',
+            entityId: inspectionRecord.id,
+            checkPostId: inspectionRecord.checkPostId,
+            action: 'ocr.reviewed',
+            summary: `Local OCR review (${rev.docType}) on ${inspectionRecord.refNo}: ${confirmedCount} confirmed, ${editedCount} edited, ${rejectedCount} rejected (${rev.assetMode}; not govt-verified; sensitive values omitted).`,
+            source: auditSource,
+          });
+        }
+      }
+      if (inspectionRecord.consistencyObservations && inspectionRecord.consistencyObservations.length > 0) {
+        const dismissed = inspectionRecord.consistencyObservations.filter((o) => o.status === 'dismissed').length;
+        const corrected = inspectionRecord.consistencyObservations.filter((o) => o.status === 'corrected').length;
+        docAuditEntries.push({
+          id: createId('aud'),
+          time: createdAt,
+          actorId,
+          actorRole,
+          entityType: 'ocr_review',
+          entityId: inspectionRecord.id,
+          checkPostId: inspectionRecord.checkPostId,
+          action: 'consistency.reviewed',
+          summary: `Inspection consistency checks on ${inspectionRecord.refNo}: ${inspectionRecord.consistencyObservations.length} observation(s) (${corrected} corrected, ${dismissed} dismissed).`,
+          source: auditSource,
+        });
+      }
+      if (inspectionRecord.duplicateReview) {
+        docAuditEntries.push({
+          id: createId('aud'),
+          time: inspectionRecord.duplicateReview.acknowledgedAt || createdAt,
+          actorId: inspectionRecord.duplicateReview.acknowledgedBy || actorId,
+          actorRole,
+          entityType: 'inspection',
+          entityId: inspectionRecord.id,
+          checkPostId: inspectionRecord.checkPostId,
+          action: 'inspection.duplicate_acknowledged',
+          summary: `Duplicate window review (${inspectionRecord.duplicateReview.windowMinutes}m, ${inspectionRecord.duplicateReview.classification}) acknowledged on ${inspectionRecord.refNo} vs ${inspectionRecord.duplicateReview.previousRefNos.join(', ')}.`,
+          reason: inspectionRecord.duplicateReview.remark,
+          source: auditSource,
+        });
+      }
 
       const next: StoredSharedData = {
         ...latest,
@@ -3946,6 +4050,108 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         ...latest,
         officerAssignments: nextAssignments,
         reinforcementRequests: nextRequests,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return updated;
+    },
+
+    setDuplicateWindowMinutes: (minutes) => {
+      const actor = get().currentUser;
+      if (actor && actor.role === 'officer') {
+        throw new Error('Unauthorized: Supervisors or administrators configure the duplicate window.');
+      }
+      const clamped = Math.max(5, Math.min(240, Math.round(minutes) || DEFAULT_DUPLICATE_WINDOW_MINUTES));
+      const latest = readSharedData();
+      commitSharedData({ ...latest, duplicateWindowMinutes: clamped });
+    },
+
+    updateAnomalyConfig: (patch) => {
+      const actor = get().currentUser;
+      if (!actor || actor.role === 'officer') {
+        throw new Error('Unauthorized: Supervisors or administrators configure operational insight thresholds.');
+      }
+      const latest = readSharedData();
+      const nextCfg: AnomalyRuleConfig = {
+        ...latest.anomalyConfig,
+        ...patch,
+      };
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: new Date().toISOString(),
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'operational_insight',
+        entityId: 'anomaly-config',
+        action: 'insight.config_updated',
+        summary: `Updated explainable anomaly thresholds (incRate±${nextCfg.incidentRateChangePct}%, vol±${nextCfg.volumeChangePct}%, minBase=${nextCfg.minBaselineInspections}).`,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        anomalyConfig: nextCfg,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+    },
+
+    reviewOperationalInsight: (input) => {
+      const actor = get().currentUser;
+      if (!actor || (actor.role !== 'supervisor' && actor.role !== 'admin')) {
+        throw new Error('Unauthorized: Only supervisors or administrators can review operational insights.');
+      }
+      if (input.status === 'dismissed' && !input.dismissalReason?.trim()) {
+        throw new Error('A mandatory reason is required to dismiss an operational insight.');
+      }
+      const cleanNote = input.note.trim() || (input.dismissalReason?.trim() ?? `Marked ${input.status}.`);
+      const latest = readSharedData();
+      const now = new Date().toISOString();
+      const existing = latest.insightReviews[input.dedupKey];
+      const followUpNotes = [
+        ...(existing?.followUpNotes ?? []),
+        ...(input.followUpNote?.trim() ? [input.followUpNote.trim()] : []),
+      ];
+      const updated: InsightReviewRecord = {
+        dedupKey: input.dedupKey,
+        status: input.status,
+        reviewedBy: actor.id,
+        reviewedAt: now,
+        note: cleanNote,
+        dismissalReason:
+          input.status === 'dismissed'
+            ? input.dismissalReason?.trim()
+            : existing?.dismissalReason,
+        followUpNotes,
+        history: [
+          ...(existing?.history ?? []),
+          {
+            id: createId('inh'),
+            time: now,
+            actorId: actor.id,
+            status: input.status,
+            note: cleanNote,
+            reason: input.dismissalReason?.trim() || undefined,
+          },
+        ],
+      };
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'operational_insight',
+        entityId: input.dedupKey,
+        action: `insight.${input.status}`,
+        summary: `Operational insight "${input.title}" (${input.scopeLabel}) marked ${input.status}.`,
+        previousValue: existing?.status ?? 'open',
+        newValue: input.status,
+        reason: input.dismissalReason?.trim() || cleanNote,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        insightReviews: {
+          ...latest.insightReviews,
+          [input.dedupKey]: updated,
+        },
         auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
       });
       return updated;

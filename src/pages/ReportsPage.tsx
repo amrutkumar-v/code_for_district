@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Download, ExternalLink, Printer, RotateCcw } from 'lucide-react';
 import {
   Bar,
@@ -211,13 +211,22 @@ export function ReportsPage() {
   const travelTimeAnomalies = useAppStore((s) => s.travelTimeAnomalies);
   const auditLogs = useAppStore((s) => s.auditLogs);
 
+  const [searchParams] = useSearchParams();
+  const qpFrom = searchParams.get('from') ?? '';
+  const qpTo = searchParams.get('to') ?? '';
+  const qpPost = searchParams.get('checkPostId') ?? 'all';
+  const qpCat = searchParams.get('category') ?? 'all';
+  const validCat = (['all', 'cash', 'liquor', 'drugs', 'weapons', 'other'] as string[]).includes(qpCat)
+    ? (qpCat as CategoryFilter)
+    : 'all';
+
   const [activeTab, setActiveTab] = useState<ReportTab>('consolidated');
-  const [datePreset, setDatePreset] = useState<DateRangePreset>('all');
+  const [datePreset, setDatePreset] = useState<DateRangePreset>(qpFrom || qpTo ? 'custom' : 'all');
   const [singleDay, setSingleDay] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [checkPostFilter, setCheckPostFilter] = useState<string>('all');
+  const [fromDate, setFromDate] = useState(qpFrom);
+  const [toDate, setToDate] = useState(qpTo);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(validCat);
+  const [checkPostFilter, setCheckPostFilter] = useState<string>(qpPost);
   const [stationFilter, setStationFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [cashOnlyPositive, setCashOnlyPositive] = useState(false);

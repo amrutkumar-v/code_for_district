@@ -35,6 +35,10 @@ import {
 } from '../components/field/RelevantDocumentsPanel';
 import { ENV_CONFIG } from '../config/env';
 import { useI18n } from '../i18n';
+import {
+  detectDuplicateInspections,
+  type DuplicateDetectionResult,
+} from '../lib/duplicateDetection';
 import { isMeaningfulDocumentCheck } from '../lib/documentUtils';
 import {
   findDuplicateEvidenceInScope,
@@ -91,13 +95,16 @@ import {
   inspectionOutcome,
   violationIssues,
   type CheckpostRouteEstimate,
+  type ConsistencyObservation,
   type DocumentCheck,
   type DocumentStatus,
   type DocumentType,
+  type DuplicateReviewAcknowledgement,
   type EvidenceMetadataRecord,
   type Incident,
   type IncidentCategory,
   type Inspection,
+  type OcrReviewRecord,
   type Person,
   type TravelTimeExplanationCategory,
   type VehicleType,
@@ -109,7 +116,6 @@ const FULL_PLATE_RE =
 const PHONE_RE = /^\+?\d{10,13}$/;
 
 const DRAFT_STORAGE_PREFIX = 'ecpms_inspect_draft_v1:';
-const DUPLICATE_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 
 const ISSUE_LABEL_MAP = new Map<IncidentCategory, string>(
   INCIDENT_CATEGORIES.map((i) => [i.value, i.label])
@@ -257,6 +263,7 @@ export function InspectPage() {
   const journeyLegs = useAppStore((s) => s.journeyLegs);
   const routeEstimates = useAppStore((s) => s.routeEstimates);
   const journeyGraceMinutes = useAppStore((s) => s.journeyGraceMinutes);
+  const duplicateWindowMinutes = useAppStore((s) => s.duplicateWindowMinutes);
   const upsertRouteEstimate = useAppStore((s) => s.upsertRouteEstimate);
   const submitInspection = useAppStore((s) => s.submitInspection);
 
@@ -347,7 +354,11 @@ export function InspectPage() {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [previewModal, setPreviewModal] = useState<PreviewModalState | null>(null);
   const [discardModalOpen, setDiscardModalOpen] = useState<boolean>(false);
-  const [duplicateCandidate, setDuplicateCandidate] = useState<Inspection | null>(null);
+  const [duplicateResult, setDuplicateResult] = useState<DuplicateDetectionResult | null>(null);
+  const [duplicateAckChecked, setDuplicateAckChecked] = useState<boolean>(false);
+  const [duplicateAckRemark, setDuplicateAckRemark] = useState<string>('');
+  const [ocrReviews, setOcrReviews] = useState<OcrReviewRecord[]>([]);
+  const [consistencyObservations, setConsistencyObservations] = useState<ConsistencyObservation[]>([]);
   const [copiedRef, setCopiedRef] = useState<boolean>(false);
 
   // Draft status state
@@ -975,7 +986,11 @@ export function InspectPage() {
     setDraftSavedAt(null);
     setDraftRestoredNotice('');
     setDraftWarning('');
-    setDuplicateCandidate(null);
+    setDuplicateResult(null);
+    setDuplicateAckChecked(false);
+    setDuplicateAckRemark('');
+    setOcrReviews([]);
+    setConsistencyObservations([]);
     setDiscardModalOpen(false);
     setCopiedRef(false);
 
@@ -1507,6 +1522,21 @@ export function InspectPage() {
           remarks: remarks.trim() || savedIssueDescription || '',
           transportDocObservation: transportDocObservation.trim() || undefined,
           result,
+          ...(ocrReviews.length > 0 ? { ocrReviews } : {}),
+          ...(consistencyObservations.length > 0 ? { consistencyObservations } : {}),
+          ...(duplicateResult?.classification && duplicateResult.matches.length > 0
+            ? {
+                duplicateReview: {
+                  previousInspectionIds: duplicateResult.matches.map((m) => m.inspection.id),
+                  previousRefNos: duplicateResult.matches.map((m) => m.inspection.refNo),
+                  windowMinutes: duplicateResult.windowMinutes,
+                  classification: duplicateResult.classification,
+                  acknowledgedBy: recordedOfficerId,
+                  acknowledgedAt: nowIsoForDocs,
+                  remark: duplicateAckRemark.trim() || undefined,
+                } satisfies DuplicateReviewAcknowledgement,
+              }
+            : {}),
         },
         incident: incidentPayload,
         journeyAction,
@@ -1576,7 +1606,11 @@ export function InspectPage() {
       setDraftSavedAt(null);
       setDraftRestoredNotice('');
       setDraftWarning('');
-      setDuplicateCandidate(null);
+      setDuplicateResult(null);
+      setDuplicateAckChecked(false);
+      setDuplicateAckRemark('');
+      setOcrReviews([]);
+      setConsistencyObservations([]);
 
       setSavedResult({
         inspection,
@@ -1712,17 +1746,19 @@ export function InspectPage() {
 
     setFormErrors({});
 
-    // Accidental duplicate guard: same vehicle at same post within 5 minutes
-    const nowMs = Date.now();
-    const recentDuplicate = inspections.find(
-      (ins) =>
-        ins.checkPostId === checkPostId &&
-        normalizeVehicleNo(ins.vehicleNo) === normPlate &&
-        nowMs - new Date(ins.createdAt).getTime() <= DUPLICATE_WINDOW_MS
-    );
+    // Configurable duplicate inspection check (accidental repeat <= 5m vs subsequent repeat)
+    const detected = detectDuplicateInspections({
+      inspections,
+      vehicleNo: normPlate,
+      checkPostId,
+      nowMs: Date.now(),
+      windowMinutes: duplicateWindowMinutes,
+    });
 
-    if (recentDuplicate) {
-      setDuplicateCandidate(recentDuplicate);
+    if (detected.matches.length > 0) {
+      setDuplicateAckChecked(false);
+      setDuplicateAckRemark('');
+      setDuplicateResult(detected);
       return;
     }
 
@@ -2166,8 +2202,9 @@ export function InspectPage() {
             <span>Temporary / non-standard plate (allow custom format)</span>
           </label>
 
-          {/* Optional lazy-loaded Tesseract.js OCR */}
+          {/* Optional self-hosted local Tesseract.js OCR */}
           <PlateOcrPanel
+            currentVehicleNo={vehicleNo}
             onApplyPlate={(plate) => {
               setVehicleNo(plate);
               if (formErrors.vehicleNo) {
@@ -2177,6 +2214,7 @@ export function InspectPage() {
                 });
               }
             }}
+            onReviewRecorded={(rev) => setOcrReviews((prev) => [...prev, rev])}
           />
 
           {/* Intelligent Active Journey Lookup, Discrepancy Alert & Unresolved Incidents */}
@@ -2541,6 +2579,13 @@ export function InspectPage() {
                 createTrackedObjectUrl={createTrackedObjectUrl}
                 revokeTrackedObjectUrl={revokeTrackedObjectUrl}
                 onUploadingChange={setDocUploading}
+                formVehicleNo={vehicleNo}
+                onOcrReviewRecorded={(rev, obs) => {
+                  setOcrReviews((prev) => [...prev, rev]);
+                  if (obs.length > 0) {
+                    setConsistencyObservations((prev) => [...prev, ...obs]);
+                  }
+                }}
               />
             </div>
           )}
@@ -3526,46 +3571,87 @@ export function InspectPage() {
         </p>
       </Modal>
 
-      {/* Duplicate submission warning modal */}
+      {/* Configurable Duplicate Inspection Review Modal */}
       <Modal
-        open={Boolean(duplicateCandidate)}
-        onClose={() => setDuplicateCandidate(null)}
-        title="Possible Duplicate Inspection"
+        open={Boolean(duplicateResult && duplicateResult.matches.length > 0)}
+        onClose={() => setDuplicateResult(null)}
+        title={
+          duplicateResult?.classification === 'accidental_repeat_risk'
+            ? t('dup.titleAccidental')
+            : t('dup.titleSubsequent')
+        }
         size="sm"
         footer={
           <>
             <Button
               variant="secondary"
               className="min-h-[44px]"
-              onClick={() => setDuplicateCandidate(null)}
+              onClick={() => setDuplicateResult(null)}
             >
               Cancel & review
             </Button>
             <Button
-              variant="danger"
+              variant={
+                duplicateResult?.classification === 'accidental_repeat_risk'
+                  ? 'danger'
+                  : 'primary'
+              }
               className="min-h-[44px]"
+              disabled={!duplicateAckChecked}
               onClick={() => commitSubmission()}
             >
-              Submit anyway
+              {t('dup.confirmSubmit')}
             </Button>
           </>
         }
       >
-        {duplicateCandidate && (
-          <div className="space-y-2.5 text-sm text-slate-700">
-            <p>
+        {duplicateResult && duplicateResult.matches.length > 0 && (
+          <div className="space-y-3 text-sm text-slate-700">
+            <p className="text-xs">
               <strong className="font-mono text-navy-900">
-                {duplicateCandidate.vehicleNo}
+                {duplicateResult.matches[0].inspection.vehicleNo}
               </strong>{' '}
-              was already recorded at this check post within the last 5 minutes:
+              appears in {duplicateResult.matches.length} recent record(s) at this check post
+              within the configured <strong>{duplicateResult.windowMinutes}-minute</strong> window.{' '}
+              {duplicateResult.classification === 'accidental_repeat_risk'
+                ? 'One or more entries were recorded ≤5 minutes ago — check for accidental resubmission.'
+                : 'These appear outside 5 minutes and may represent a legitimate repeat visit.'}
             </p>
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
-              <p className="font-mono font-semibold">{duplicateCandidate.refNo}</p>
-              <p>{formatDateTime(duplicateCandidate.createdAt)}</p>
-              <p>Result: {resultBadgeMeta(duplicateCandidate.result).label}</p>
-            </div>
-            <p className="text-xs text-slate-600">
-              Confirm only if this is a separate physical re-inspection.
+            <ul className="space-y-1.5">
+              {duplicateResult.matches.slice(0, 3).map((m) => (
+                <li
+                  key={m.inspection.id}
+                  className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950 space-y-0.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono font-semibold">{m.inspection.refNo}</span>
+                    <Badge variant="amber" dot={false}>
+                      {m.elapsedMinutes}m ago
+                    </Badge>
+                  </div>
+                  <p>{formatDateTime(m.inspection.createdAt)}</p>
+                  <p>Result: {resultBadgeMeta(m.inspection.result).label}</p>
+                </li>
+              ))}
+            </ul>
+            <label className="flex items-start gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={duplicateAckChecked}
+                onChange={(e) => setDuplicateAckChecked(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-navy-800"
+              />
+              <span>{t('dup.ackCheckbox')}</span>
+            </label>
+            <Input
+              label={t('dup.remarkLabel')}
+              placeholder="e.g. Returning trip from town market / separate inspection"
+              value={duplicateAckRemark}
+              onChange={(e) => setDuplicateAckRemark(e.target.value)}
+              className="min-h-[40px] text-xs"
+            />
+            <p className="text-[11px] text-slate-500">
+              {t('dup.neutralNote')}
             </p>
           </div>
         )}

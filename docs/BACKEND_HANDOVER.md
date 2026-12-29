@@ -551,3 +551,35 @@ Extend `DomainRealtimeEnvelope` with:
 - `reinforcement.updated` — synchronizes lifecycle badge, history, and staffing summary across connected command consoles.
 
 Scheduled worker recommendation: run daily (e.g., `06:00 IST`) to emit renewal-due notifications for weekly cycles expiring within `2 days`, expired cycles still active (`expired_needs_renewal`), and temporary checkposts ending within `3 days`.
+
+---
+
+## 12. Phases 16 & 17 — Intelligent Inspection Assistant & Explainable Operational Analytics
+
+All additions below are **strictly additive** and preserve every prior contract (Modules 1–7, Phases 1–15).
+
+### 12.1 Phase 16 — Local OCR Review, Consistency & Duplicate Window Contracts
+
+- **Client-side OCR privacy:** Worker (`worker.min.js`), WASM cores (`tesseract-core-*-lstm.wasm.js`), and Apache-2.0 `eng.traineddata.gz` are self-hosted in `public/ocr/`. No document photos, IDs, or plates are sent to external AI/OCR services.
+- **Additive optional fields on `inspections`:**
+  - `ocr_reviews JSONB` (`OcrReviewRecord[]`): `{ id, docType, mediaId?, scannedAt, reviewedAt, reviewedBy, assetMode, engineConfidence, confidenceNote, fields[], verificationSource: 'officer_confirmed_local_ocr' }`. **Never** label as `government_verified` or Vahan-verified.
+  - `consistency_observations JSONB` (`ConsistencyObservation[]`): `{ id, code, severity, field, comparedLeft, comparedRight, message, reason, status, dismissalRemark?, reviewedBy?, reviewedAt? }`.
+  - `duplicate_review JSONB` (`DuplicateReviewAcknowledgement`): `{ previousInspectionIds[], previousRefNos[], windowMinutes, classification: 'accidental_repeat_risk' | 'legitimate_subsequent_candidate', acknowledgedBy, acknowledgedAt, remark? }`.
+- **Sensitive identifier handling:** Persist full document numbers only in access-controlled `inspections.documents`; redact/mask document numbers in `ocr_reviews.fields[].extractedPreview` / `finalPreview` and `audit_logs` summaries.
+- **Proposed API endpoints:**
+  - `POST /api/inspections/:id/ocr-reviews` (`Idempotency-Key` supported) — validates officer role + checkpost scope, persists redacted review metadata & consistency observations, appends `audit_logs` (`ocr.reviewed`, `consistency.reviewed`).
+  - `POST /api/inspections/:id/duplicate-acknowledgement` — records acknowledged legitimate repeat inspection inside configurable `duplicate_window_minutes` (default `30` min; accidental double-submit guard `≤ 5` min).
+- **Non-violation invariant:** Missing, expired, ambiguous, or inconsistent OCR results **must never** automatically create an `Incident` or set `result = 'suspected'`.
+
+### 12.2 Phase 17 — Explainable Aggregate Operational Insights Contracts
+
+- **No predictive policing / individual scoring:** Compute strictly over aggregate period counts normalized by inspection volume and active operating days. Never rank or score individual officers, drivers, passengers, or vehicles, never expose staffing/coverage vulnerabilities, and never recommend detention/seizure/searches.
+- **Proposed DB tables:**
+  - `operational_insight_reviews`: `dedup_key TEXT PK`, `status TEXT CHECK (status IN ('open','reviewed','dismissed','resolved'))`, `reviewed_by TEXT FK`, `reviewed_at TIMESTAMPTZ`, `note TEXT`, `dismissal_reason TEXT`, `follow_up_notes TEXT[]`, `updated_at TIMESTAMPTZ`.
+  - `operational_insight_review_history` (**append-only**): `id PK`, `dedup_key FK`, `time`, `actor_id`, `status`, `note`, `reason`.
+  - `anomaly_rule_config`: single row / district-scoped config mirroring `AnomalyRuleConfig` (`min_baseline_inspections`, `min_current_inspections`, `incident_rate_change_pct`, `incident_abs_min_delta`, `volume_change_pct`, `category_share_delta_pts`, `min_category_period_incidents`, `missing_data_threshold_pct`, `default_period_days`).
+- **Deterministic deduplication key:** `${ruleCode}:${scopeType}:${scopeId}:${periodStart}:${periodEnd}` guarantees no duplicate insights for the same metric, scope, and window.
+- **Proposed API endpoints (`supervisor | admin` ONLY — return `403` for `officer`):**
+  - `GET /api/analytics/insights?periodDays=7|14|30&from=&to=&taluk=&checkPostId=` → `{ insights: OperationalInsight[], reviews: Record<string, InsightReviewRecord> }`.
+  - `POST /api/analytics/insights/:dedupKey/review` → validates non-empty `dismissalReason` when `status === 'dismissed'`, appends `operational_insight_review_history` & `audit_logs` (`entity_type: 'operational_insight'`).
+- **Real-time event types:** `ocr.reviewed`, `insight.reviewed` (scoped strictly to authorized `supervisor`/`admin` channels for insights).

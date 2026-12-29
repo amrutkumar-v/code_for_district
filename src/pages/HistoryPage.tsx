@@ -741,6 +741,77 @@ export function HistoryPage() {
                     checkPostId={selectedInspection.checkPostId}
                   />
                 </div>
+
+                {/* Phase 16: Local OCR review, consistency observations & duplicate ack history */}
+                {(selectedInspection.ocrReviews?.length ||
+                  selectedInspection.consistencyObservations?.length ||
+                  selectedInspection.duplicateReview) && (
+                  <div className="border-t border-slate-200 pt-3 space-y-2.5 text-xs">
+                    {selectedInspection.ocrReviews && selectedInspection.ocrReviews.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="font-semibold text-navy-900">
+                          Local OCR Assistant Review History ({selectedInspection.ocrReviews.length})
+                        </p>
+                        {selectedInspection.ocrReviews.map((rev) => (
+                          <div
+                            key={rev.id}
+                            className="rounded border border-slate-200 bg-slate-50 px-3 py-2 space-y-1"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant="navy" dot={false}>{rev.docType}</Badge>
+                              <Badge variant="neutral" dot={false}>
+                                Officer-confirmed local OCR (not govt-verified)
+                              </Badge>
+                              <span className="text-[10.5px] text-slate-500">
+                                {formatDateTime(rev.reviewedAt)} •{' '}
+                                {userNameMap.get(rev.reviewedBy) ?? rev.reviewedBy}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-700">
+                              {rev.fields
+                                .map((f) => `${f.field}:${f.decision}`)
+                                .join(', ')}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {selectedInspection.consistencyObservations &&
+                      selectedInspection.consistencyObservations.length > 0 && (
+                        <div className="space-y-1">
+                          <p className="font-semibold text-navy-900">
+                            Consistency Review Observations ({selectedInspection.consistencyObservations.length})
+                          </p>
+                          {selectedInspection.consistencyObservations.map((obs) => (
+                            <div
+                              key={obs.id}
+                              className="rounded border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-950"
+                            >
+                              <p className="font-semibold">{obs.message}</p>
+                              <p className="font-mono">{obs.comparedLeft} ↔ {obs.comparedRight}</p>
+                              {obs.dismissalRemark && (
+                                <p className="italic mt-0.5">Dismissed: {obs.dismissalRemark}</p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    {selectedInspection.duplicateReview && (
+                      <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+                        <p className="font-semibold text-navy-900">
+                          Duplicate Window Acknowledgement ({selectedInspection.duplicateReview.windowMinutes}m)
+                        </p>
+                        <p>
+                          Refs: {selectedInspection.duplicateReview.previousRefNos.join(', ')} •{' '}
+                          {selectedInspection.duplicateReview.classification}
+                        </p>
+                        {selectedInspection.duplicateReview.remark && (
+                          <p className="mt-0.5">Remark: {selectedInspection.duplicateReview.remark}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </section>
 

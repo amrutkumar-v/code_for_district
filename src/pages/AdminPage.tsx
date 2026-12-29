@@ -47,6 +47,8 @@ export function AdminPage() {
   const incidents = useAppStore((s) => s.incidents);
   const updateUser = useAppStore((s) => s.updateUser);
   const resetDemoData = useAppStore((s) => s.resetDemoData);
+  const duplicateWindowMinutes = useAppStore((s) => s.duplicateWindowMinutes);
+  const setDuplicateWindowMinutes = useAppStore((s) => s.setDuplicateWindowMinutes);
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
@@ -475,6 +477,40 @@ export function AdminPage() {
               );
             })
           )}
+        </div>
+      </Card>
+
+      {/* Phase 16: Duplicate Inspection Detection Window */}
+      <Card
+        title="Duplicate Inspection Detection Window"
+        subtitle="Entries at the same check post for the same normalized plate within this window prompt officer review. Submissions ≤ 5 min are flagged as accidental repeat risk."
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <Select
+            label="Configured window (minutes)"
+            value={String(duplicateWindowMinutes)}
+            onChange={(e) => {
+              const nextMin = Number(e.target.value);
+              setDuplicateWindowMinutes(nextMin);
+              setFeedback({
+                kind: 'success',
+                text: `Duplicate inspection review window set to ${nextMin} minutes.`,
+              });
+              window.setTimeout(() => setFeedback(null), 4000);
+            }}
+            wrapperClassName="sm:w-64"
+            className="min-h-[44px]"
+            options={[
+              { value: '5', label: '5 minutes (accidental repeat only)' },
+              { value: '15', label: '15 minutes' },
+              { value: '30', label: '30 minutes (recommended)' },
+              { value: '60', label: '60 minutes' },
+              { value: '120', label: '120 minutes' },
+            ]}
+          />
+          <p className="text-xs text-slate-600 pb-2">
+            Repeated vehicle appearances are never treated as evidence of wrongdoing; officers may acknowledge legitimate repeat inspections.
+          </p>
         </div>
       </Card>
 

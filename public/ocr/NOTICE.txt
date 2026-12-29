@@ -1,0 +1,10 @@
+Self-hosted browser OCR assets (Apache License 2.0)
+
+- worker.min.js & worker.min.js.LICENSE.txt: tesseract.js v7.0.0
+- tesseract-core-lstm.wasm.js, tesseract-core-simd-lstm.wasm.js,
+  tesseract-core-relaxedsimd-lstm.wasm.js, LICENSE: tesseract.js-core
+- eng.traineddata.gz: @tesseract.js-data/eng (4.0.0_best_int, Apache-2.0)
+
+All OCR execution occurs strictly client-side in WebAssembly. No document
+images, registration numbers, or extracted personal details are transmitted
+to external AI or OCR services.
