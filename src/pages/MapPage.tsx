@@ -1197,7 +1197,10 @@ export function MapPage() {
                   onEachFeature={(feat, layer) => {
                     const props = feat.properties as WaterProps;
                     if (props.name) {
-                      layer.bindTooltip(`${props.name} (${props.kind})`, { sticky: true });
+                      layer.bindTooltip(
+                        `${escapeHtml(props.name)} (${escapeHtml(props.kind)})`,
+                        { sticky: true }
+                      );
                     }
                   }}
                 />
@@ -1233,10 +1236,8 @@ export function MapPage() {
                   onEachFeature={(feat, layer) => {
                     const p = feat.properties as RoadProps;
                     if (p.ref || p.name) {
-                      layer.bindTooltip(
-                        `${p.roadClass}: ${p.ref ?? ''}${p.ref && p.name && p.name !== p.ref ? ` — ${p.name}` : !p.ref ? p.name ?? '' : ''}`,
-                        { sticky: true }
-                      );
+                      const rawRoadLabel = `${p.roadClass}: ${p.ref ?? ''}${p.ref && p.name && p.name !== p.ref ? ` — ${p.name}` : !p.ref ? p.name ?? '' : ''}`;
+                      layer.bindTooltip(escapeHtml(rawRoadLabel), { sticky: true });
                     }
                   }}
                 />
@@ -1879,7 +1880,12 @@ export function MapPage() {
                               </Badge>
                             </div>
                             <p className="text-slate-700">
-                              Distance:{' '}
+                              {leg.actualDestinationCheckpostId &&
+                              leg.expectedDestinationCheckpostId &&
+                              leg.actualDestinationCheckpostId !==
+                                leg.expectedDestinationCheckpostId
+                                ? 'Declared est.: '
+                                : 'Distance: '}
                               <strong>
                                 {leg.estimatedDistanceKm !== null
                                   ? `${leg.estimatedDistanceKm.toFixed(1)} km`
@@ -1894,7 +1900,7 @@ export function MapPage() {
                             </p>
                             <p className="text-slate-600">
                               {leg.actualDurationMinutes !== null
-                                ? `Actual: ${leg.actualDurationMinutes} min (${formatDeviationText(leg.timeDeviationMinutes)})`
+                                ? `Actual (${leg.originCheckpostId}→${leg.actualDestinationCheckpostId ?? leg.expectedDestinationCheckpostId}): ${leg.actualDurationMinutes} min (${formatDeviationText(leg.timeDeviationMinutes)})`
                                 : `Pending arrival (${formatDeviationText(leg.timeDeviationMinutes)})`}
                             </p>
                           </div>
