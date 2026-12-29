@@ -13,6 +13,7 @@ import { formatDateTime } from '../command/commandUtils';
 import { isBackendMode } from '../../config/env';
 import { useI18n } from '../../i18n';
 import { useAppStore } from '../../store';
+import { ReinforcementRequestsView } from './ReinforcementRequestsView';
 import type {
   CoordMessagePriority,
   CoordMessageType,
@@ -39,9 +40,12 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
   const users = useAppStore((s) => s.users);
   const incidents = useAppStore((s) => s.incidents);
   const coordMessages = useAppStore((s) => s.coordMessages);
+  const reinforcementRequests = useAppStore((s) => s.reinforcementRequests);
   const sendCoordMessage = useAppStore((s) => s.sendCoordMessage);
   const acknowledgeCoordMessage = useAppStore((s) => s.acknowledgeCoordMessage);
   const resolveCoordMessage = useAppStore((s) => s.resolveCoordMessage);
+
+  const [panelTab, setPanelTab] = useState<'messages' | 'reinforcements'>('messages');
 
   const [unresolvedOnly, setUnresolvedOnly] = useState(false);
   const [pendingAckOnly, setPendingAckOnly] = useState(false);
@@ -174,6 +178,9 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
   const unresolvedTotal = coordMessages.filter(
     (m) => !m.resolvedAt && (!incidentId || m.incidentId === incidentId)
   ).length;
+  const openReinforcements = reinforcementRequests.filter(
+    (r) => r.status === 'pending' || r.status === 'acknowledged'
+  ).length;
 
   return (
     <Card
@@ -185,19 +192,52 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
             <Bell className="h-3 w-3" aria-hidden="true" />
             {unresolvedTotal} open
           </Badge>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            leftIcon={<MessageSquarePlus className="h-3.5 w-3.5" />}
-            onClick={() => setComposeOpen((p) => !p)}
-          >
-            {t('coord.newMessage')}
-          </Button>
+          {panelTab === 'messages' && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              leftIcon={<MessageSquarePlus className="h-3.5 w-3.5" />}
+              onClick={() => setComposeOpen((p) => !p)}
+            >
+              {t('coord.newMessage')}
+            </Button>
+          )}
         </div>
       }
     >
       <div className="space-y-4">
+        {!incidentId && (
+          <div className="flex flex-wrap gap-1 border-b border-slate-200 pb-2">
+            <button
+              type="button"
+              onClick={() => setPanelTab('messages')}
+              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold ${
+                panelTab === 'messages'
+                  ? 'bg-navy-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {t('rf.tab.messages')} ({unresolvedTotal})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPanelTab('reinforcements')}
+              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold ${
+                panelTab === 'reinforcements'
+                  ? 'bg-navy-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {t('rf.tab.requests')} ({openReinforcements})
+            </button>
+          </div>
+        )}
+
+        {!incidentId && panelTab === 'reinforcements' ? (
+          <ReinforcementRequestsView />
+        ) : (
+        <>
         {!isBackendMode() && (
           <p role="note" className="flex items-start gap-2 text-xs text-slate-600">
             <Radio className="h-4 w-4 shrink-0 text-navy-700 mt-0.5" aria-hidden="true" />
@@ -532,6 +572,8 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
               );
             })}
           </ul>
+        )}
+        </>
         )}
       </div>
     </Card>

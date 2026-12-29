@@ -93,3 +93,22 @@ All new frontend adapters are wired into `src/lib/dataProvider.ts`, `src/lib/evi
 | Digital seizure & custody | `src/components/seizure/SeizureCustodyPanel.tsx` | `GET / POST /api/seizures`, `PATCH /api/seizures/:id` (supervisor/admin auth required for enforcement dispositions) |
 | Operational coordination | `src/components/coordination/CoordinationPanel.tsx`, `AppLayout.tsx` notification drawer, `realtimeAdapter` `onDomainEvent` | `GET / POST /api/coordination/messages`, `.../acknowledge`, `.../resolve`, SSE/WS events |
 | Module 3 optional doc verification | `RelevantDocumentsPanel.tsx`, `DocumentVerificationList.tsx`, `src/lib/documentUtils.ts`, `Inspection.documents[]` & `transportDocObservation?` | Persist additive `DocumentCheck` fields (`type`, `number`, `expiryDate?`, `status`, `remarks?`, `attachmentIds?[]`, `verifiedBy?`, `verifiedAt?`, `source?`); mask sensitive numbers; append `documents.recorded` audit entry omitting raw numbers; never auto-flag violations |
+
+---
+
+## 7. Phase 15 Integration Points — Dynamic Checkposts, Weekly Deployments & Reinforcement
+
+All Phase 15 methods are already declared on `DataProvider` and wired in `backendDataProvider` (`src/lib/dataProvider.ts`) and `DomainRealtimeEnvelope` (`src/lib/realtimeAdapter.ts`). See [BACKEND_HANDOVER.md](BACKEND_HANDOVER.md) §11 for SQL schemas, GiST overlap constraints, RBAC matrix, and transaction rules.
+
+| Feature | Frontend Module / Component | Backend Endpoint Contract |
+| --- | --- | --- |
+| Dynamic checkpost fields & date extension | `src/pages/CheckPostsPage.tsx` (`Registry` tab, Add/Edit modal, Extend modal) | `POST /api/checkposts`, `PATCH /api/checkposts/:id`, `PATCH /api/checkposts/:id/extend` (`admin` only) |
+| Weekly 7-day officer deployment & overlap guard | `src/components/checkposts/WeeklyDeploymentPanel.tsx` (`/checkposts?tab=weekly`), `src/lib/deploymentEngine.ts` | `GET /api/deployments/assignments`, `POST /api/deployments/assignments` (`409` on overlap unless authorized early reassignment), `POST /api/deployments/assignments/:id/renew` |
+| Administrative deployment audit history | `src/pages/CheckPostsPage.tsx` (`Admin Audit History` tab) | `GET /api/audit-logs?entityType=check_post,officer_assignment,reinforcement_request` |
+| Reinforcement request lifecycle | `src/components/coordination/ReinforcementRequestsView.tsx` inside `CoordinationPanel.tsx` | `GET / POST /api/coordination/reinforcements`, `PATCH /api/coordination/reinforcements/:id` (supervisor: `acknowledge`/`reject`; admin: `approve`/`fulfill`/`close` + temp assignments) |
+| Personnel staffing summary & notifications | `src/components/command/PersonnelAllocationSummary.tsx` (`DashboardPage.tsx`), `AppLayout.tsx` notification bell | `GET /api/deployments/summary` (`supervisor`/`admin` only; never returned to `officer`) + SSE/WS events `assignment.*`, `checkpost.extended`, `reinforcement.*` |
+
+**Important backend invariants:**
+1. Never auto-terminate active checkpost coverage when a weekly cycle expires — return expired rows for admin renewal.
+2. Never auto-redeploy personnel from traffic or anomaly counts — require human approval with `note`.
+3. Hydrate `officerAssignments` and `reinforcementRequests` as part of initial backend snapshot (or parallel fetch) restricted by the authenticated user's role scope.

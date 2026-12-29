@@ -49,7 +49,15 @@ export interface CheckPost {
   coordinateSource?: string;
   updatedAt?: string;
   updatedBy?: string;
+  // Phase 15 — Dynamic checkpost lifecycle & staffing metadata (additive)
+  deploymentType?: CheckPostDeploymentType;
+  jurisdiction?: string;
+  operationalStartDate?: string; // YYYY-MM-DD
+  operationalEndDate?: string;   // YYYY-MM-DD
+  requiredPersonnelStrength?: number;
 }
+
+export type CheckPostDeploymentType = 'permanent' | 'temporary';
 
 export interface Person {
   name: string;
@@ -623,7 +631,9 @@ export type AuditEntityType =
   | 'seizure_item'
   | 'coordination_message'
   | 'check_post'
-  | 'user';
+  | 'user'
+  | 'officer_assignment'
+  | 'reinforcement_request';
 
 export interface AuditLogEntry {
   id: string;
@@ -746,10 +756,98 @@ export type CoordinationRealtimeEventType =
   | 'correction.submitted'
   | 'correction.reviewed'
   | 'seizure.recorded'
-  | 'seizure.updated';
+  | 'seizure.updated'
+  | 'assignment.created'
+  | 'assignment.reassigned'
+  | 'checkpost.extended'
+  | 'reinforcement.created'
+  | 'reinforcement.updated';
 
 export interface AppLanguagePreference {
   language: 'en' | 'kn';
   updatedAt: string;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 15 — Dynamic Checkpost Management, Weekly Deployments & Reinforcement
+// ---------------------------------------------------------------------------
+export type OfficerAssignmentKind = 'weekly_cycle' | 'reinforcement_temporary';
+
+export type OfficerAssignmentStatus =
+  | 'upcoming'
+  | 'current'
+  | 'completed'
+  | 'early_reassigned';
+
+export interface OfficerAssignment {
+  id: string;
+  officerId: string;
+  checkPostId: string;
+  assignmentKind: OfficerAssignmentKind;
+  startDate: string; // YYYY-MM-DD (inclusive)
+  endDate: string;   // YYYY-MM-DD (inclusive; 7-day cycle = start + 6 days)
+  status: OfficerAssignmentStatus;
+  createdBy: string;
+  createdAt: string;
+  /** Set when created from an approved reinforcement request; preserves original weekly cycle. */
+  originatingRequestId?: string;
+  earlyReassignmentReason?: string;
+  earlyReassignedBy?: string;
+  earlyReassignedAt?: string;
+  replacedByAssignmentId?: string;
+  notes?: string;
+}
+
+export type ReinforcementUrgency = 'normal' | 'high' | 'urgent';
+
+export type ReinforcementRequestStatus =
+  | 'pending'
+  | 'acknowledged'
+  | 'approved'
+  | 'rejected'
+  | 'fulfilled'
+  | 'closed';
+
+export interface ReinforcementHistoryEntry {
+  id: string;
+  time: string;
+  actorId: string;
+  action: string;
+  status: ReinforcementRequestStatus;
+  note: string;
+}
+
+export interface ReinforcementRequest {
+  id: string;
+  checkPostId: string;
+  requestedBy: string;
+  requestedAt: string;
+  additionalOfficersNeeded: number;
+  reason: string;
+  urgency: ReinforcementUrgency;
+  expectedDuration: string;
+  remarks?: string;
+  status: ReinforcementRequestStatus;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
+  assignedOfficerIds?: string[];
+  temporaryAssignmentIds?: string[];
+  history: ReinforcementHistoryEntry[];
+  updatedAt: string;
+}
+
+export const REINFORCEMENT_STATUSES: ReinforcementRequestStatus[] = [
+  'pending',
+  'acknowledged',
+  'approved',
+  'rejected',
+  'fulfilled',
+  'closed',
+];
+
+export const DEFAULT_WEEKLY_CYCLE_DAYS = 7;
 

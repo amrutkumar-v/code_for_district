@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  CalendarClock,
+  CalendarPlus,
   CheckCircle2,
+  History,
   Map as MapIcon,
   MapPin,
   Pencil,
@@ -11,11 +15,13 @@ import {
   Search,
   Users,
 } from 'lucide-react';
+import { WeeklyDeploymentPanel } from '../components/checkposts/WeeklyDeploymentPanel';
 import {
   CheckPostLocationPicker,
   CheckPostOverviewMap,
   SHIVAMOGGA_CENTER,
 } from '../components/field/CheckPostLocationMap';
+import { computeStaffingSummary, getLocalTodayIso } from '../lib/deploymentEngine';
 import {
   findTalukForCoordinates,
   isPointInShivamoggaDistrict,
@@ -38,18 +44,27 @@ import { useAppStore } from '../store';
 import {
   CHECK_POST_CATEGORIES,
   SHIVAMOGGA_TALUKS,
+  type AuditLogEntry,
   type CheckPost,
   type CheckPostCategory,
+  type CheckPostDeploymentType,
   type CheckPostStatus,
   type CheckPostVerificationStatus,
 } from '../types';
 
+type CheckPostsTab = 'registry' | 'weekly' | 'audit';
+
 interface CheckPostFormState {
   name: string;
   policeStation: string;
+  jurisdiction: string;
   taluk: string;
   roadName: string;
   category: CheckPostCategory;
+  deploymentType: CheckPostDeploymentType;
+  operationalStartDate: string;
+  operationalEndDate: string;
+  requiredPersonnelStrength: string;
   status: CheckPostStatus;
   verificationStatus: CheckPostVerificationStatus;
   coordinateSource: string;
@@ -70,9 +85,14 @@ interface CheckPostRow {
 const DEFAULT_FORM: CheckPostFormState = {
   name: '',
   policeStation: '',
+  jurisdiction: '',
   taluk: 'Shivamogga',
   roadName: '',
   category: 'Highway',
+  deploymentType: 'permanent',
+  operationalStartDate: '',
+  operationalEndDate: '',
+  requiredPersonnelStrength: '2',
   status: 'active',
   verificationStatus: 'unverified',
   coordinateSource: '',
@@ -107,10 +127,24 @@ export function CheckPostsPage() {
   const users = useAppStore((s) => s.users);
   const inspections = useAppStore((s) => s.inspections);
   const incidents = useAppStore((s) => s.incidents);
+  const officerAssignments = useAppStore((s) => s.officerAssignments);
+  const reinforcementRequests = useAppStore((s) => s.reinforcementRequests);
+  const auditLogs = useAppStore((s) => s.auditLogs);
   const addCheckPost = useAppStore((s) => s.addCheckPost);
   const updateCheckPost = useAppStore((s) => s.updateCheckPost);
+  const extendCheckPostDates = useAppStore((s) => s.extendCheckPostDates);
 
   const canEdit = currentUser?.role === 'admin';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const activeTab: CheckPostsTab =
+    rawTab === 'weekly' || rawTab === 'audit' ? rawTab : 'registry';
+  const setActiveTab = (next: CheckPostsTab) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'registry') nextParams.delete('tab');
+    else nextParams.set('tab', next);
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | CheckPostStatus>('all');
@@ -138,6 +172,10 @@ export function CheckPostsPage() {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   const [toggleTarget, setToggleTarget] = useState<CheckPost | null>(null);
+  const [extendTarget, setExtendTarget] = useState<CheckPost | null>(null);
+  const [extendDate, setExtendDate] = useState('');
+  const [extendReason, setExtendReason] = useState('');
+  const [extendError, setExtendError] = useState('');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -146,6 +184,26 @@ export function CheckPostsPage() {
     const map = new Map(users.map((u) => [u.id, u]));
     return map;
   }, [users]);
+
+  const staffingSummary = useMemo(
+    () => computeStaffingSummary(checkPosts, officerAssignments, reinforcementRequests),
+    [checkPosts, officerAssignments, reinforcementRequests]
+  );
+
+  const staffingByPostId = useMemo(() => {
+    return new Map(staffingSummary.byPost.map((row) => [row.post.id, row]));
+  }, [staffingSummary]);
+
+  const adminAuditLogs = useMemo(
+    () =>
+      auditLogs.filter(
+        (entry) =>
+          entry.entityType === 'check_post' ||
+          entry.entityType === 'officer_assignment' ||
+          entry.entityType === 'reinforcement_request'
+      ),
+    [auditLogs]
+  );
 
   const policeStations = useMemo(() => {
     return Array.from(new Set(checkPosts.map((cp) => cp.policeStation))).sort();
@@ -214,7 +272,10 @@ export function CheckPostsPage() {
   const openAddModal = () => {
     if (!canEdit) return;
     setEditingPost(null);
-    setForm(DEFAULT_FORM);
+    setForm({
+      ...DEFAULT_FORM,
+      operationalStartDate: getLocalTodayIso(),
+    });
     setFormErrors({});
     setModalOpen(true);
   };
@@ -225,9 +286,14 @@ export function CheckPostsPage() {
     setForm({
       name: post.name,
       policeStation: post.policeStation,
+      jurisdiction: post.jurisdiction ?? '',
       taluk: post.taluk ?? findTalukForCoordinates(post.lat, post.lng, geoBundle) ?? 'Shivamogga',
       roadName: post.roadName ?? '',
       category: post.category,
+      deploymentType: post.deploymentType ?? 'permanent',
+      operationalStartDate: post.operationalStartDate ?? '',
+      operationalEndDate: post.operationalEndDate ?? '',
+      requiredPersonnelStrength: String(post.requiredPersonnelStrength ?? 2),
       status: post.status,
       verificationStatus: post.verificationStatus ?? 'unverified',
       coordinateSource: post.coordinateSource ?? '',
@@ -237,6 +303,48 @@ export function CheckPostsPage() {
     });
     setFormErrors({});
     setModalOpen(true);
+  };
+
+  const openExtendModal = (post: CheckPost) => {
+    if (!canEdit) return;
+    setExtendTarget(post);
+    setExtendDate(post.operationalEndDate || getLocalTodayIso());
+    setExtendReason('');
+    setExtendError('');
+  };
+
+  const handleConfirmExtend = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEdit || !extendTarget) return;
+    if (!extendDate.trim()) {
+      setExtendError('Select a new operational end date.');
+      return;
+    }
+    if (extendTarget.operationalStartDate && extendDate < extendTarget.operationalStartDate) {
+      setExtendError('New end date must be on or after the operational start date.');
+      return;
+    }
+    if (!extendReason.trim()) {
+      setExtendError('Mandatory reason is required to extend operational dates.');
+      return;
+    }
+    try {
+      const updated = extendCheckPostDates({
+        checkPostId: extendTarget.id,
+        newEndDate: extendDate.trim(),
+        reason: extendReason.trim(),
+      });
+      if (updated) {
+        setFeedback({
+          kind: 'success',
+          text: `Extended operational end date for "${updated.name}" to ${updated.operationalEndDate}.`,
+        });
+      }
+      setExtendTarget(null);
+      window.setTimeout(() => setFeedback(null), 5000);
+    } catch (err) {
+      setExtendError(err instanceof Error ? err.message : 'Failed to extend operational dates.');
+    }
   };
 
   const handleToggleOfficer = (userId: string) => {
@@ -267,6 +375,17 @@ export function CheckPostsPage() {
     if (form.lng.trim() === '' || !Number.isFinite(lngNum) || lngNum < -180 || lngNum > 180) {
       errors.lng = 'Enter a valid longitude between -180 and 180.';
     }
+    const strengthNum = Math.round(Number(form.requiredPersonnelStrength));
+    if (!Number.isFinite(strengthNum) || strengthNum < 1 || strengthNum > 50) {
+      errors.requiredPersonnelStrength = 'Enter required strength between 1 and 50.';
+    }
+    if (
+      form.operationalStartDate &&
+      form.operationalEndDate &&
+      form.operationalEndDate < form.operationalStartDate
+    ) {
+      errors.operationalEndDate = 'End date must be on or after the start date.';
+    }
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -276,20 +395,26 @@ export function CheckPostsPage() {
     setFormErrors({});
     const resolvedTaluk =
       form.taluk.trim() || findTalukForCoordinates(latNum, lngNum, geoBundle) || undefined;
+    const sharedPayload = {
+      name: form.name.trim(),
+      policeStation: form.policeStation.trim(),
+      jurisdiction: form.jurisdiction.trim() || undefined,
+      taluk: resolvedTaluk,
+      roadName: form.roadName.trim() || undefined,
+      category: form.category,
+      deploymentType: form.deploymentType,
+      operationalStartDate: form.operationalStartDate.trim() || undefined,
+      operationalEndDate: form.operationalEndDate.trim() || undefined,
+      requiredPersonnelStrength: strengthNum,
+      status: form.status,
+      verificationStatus: form.verificationStatus,
+      coordinateSource: form.coordinateSource.trim() || undefined,
+      lat: Number(latNum.toFixed(6)),
+      lng: Number(lngNum.toFixed(6)),
+      officerIds: form.officerIds,
+    };
     if (editingPost) {
-      const updated = updateCheckPost(editingPost.id, {
-        name: form.name.trim(),
-        policeStation: form.policeStation.trim(),
-        taluk: resolvedTaluk,
-        roadName: form.roadName.trim() || undefined,
-        category: form.category,
-        status: form.status,
-        verificationStatus: form.verificationStatus,
-        coordinateSource: form.coordinateSource.trim() || undefined,
-        lat: Number(latNum.toFixed(6)),
-        lng: Number(lngNum.toFixed(6)),
-        officerIds: form.officerIds,
-      });
+      const updated = updateCheckPost(editingPost.id, sharedPayload);
       if (updated) {
         setFeedback({
           kind: 'success',
@@ -302,19 +427,7 @@ export function CheckPostsPage() {
         });
       }
     } else {
-      const created = addCheckPost({
-        name: form.name.trim(),
-        policeStation: form.policeStation.trim(),
-        taluk: resolvedTaluk,
-        roadName: form.roadName.trim() || undefined,
-        category: form.category,
-        status: form.status,
-        verificationStatus: form.verificationStatus,
-        coordinateSource: form.coordinateSource.trim() || undefined,
-        lat: Number(latNum.toFixed(6)),
-        lng: Number(lngNum.toFixed(6)),
-        officerIds: form.officerIds,
-      });
+      const created = addCheckPost(sharedPayload);
       setFeedback({
         kind: 'success',
         text: `Added check post "${created.name}" (${created.status}).`,
@@ -353,15 +466,39 @@ export function CheckPostsPage() {
       render: (row) => {
         const vMeta =
           VERIFICATION_BADGE_META[row.post.verificationStatus ?? 'unverified'];
+        const depType = row.post.deploymentType ?? 'permanent';
+        const stRow = staffingByPostId.get(row.post.id);
         return (
-          <div className="max-w-[230px] space-y-0.5">
-            <p className="text-xs font-semibold text-navy-900 leading-snug">{row.post.name}</p>
+          <div className="max-w-[250px] space-y-0.5">
+            <div className="flex flex-wrap items-center gap-1">
+              <p className="text-xs font-semibold text-navy-900 leading-snug">{row.post.name}</p>
+              <Badge variant={depType === 'temporary' ? 'amber' : 'navy'} dot={false}>
+                {depType === 'temporary'
+                  ? t('deploy.type.temporary')
+                  : t('deploy.type.permanent')}
+              </Badge>
+            </div>
             <p className="text-[11px] text-slate-600 truncate">
               {row.post.taluk ? `${row.post.taluk} • ` : ''}
               {row.post.policeStation} • {row.post.category}
             </p>
+            {row.post.jurisdiction && (
+              <p className="text-[10px] text-slate-600 truncate">
+                {t('deploy.jurisdiction')}: {row.post.jurisdiction}
+              </p>
+            )}
             {row.post.roadName && (
               <p className="text-[10px] text-slate-600 truncate">Road: {row.post.roadName}</p>
+            )}
+            {(row.post.operationalStartDate || row.post.operationalEndDate) && (
+              <p className="font-mono text-[10px] text-slate-500">
+                {row.post.operationalStartDate || '—'} → {row.post.operationalEndDate || 'Open'}
+                {stRow?.isTemporaryExpiringSoon && (
+                  <span className="ml-1 font-sans font-semibold text-amber-800">
+                    ({t('deploy.expiringSoon')})
+                  </span>
+                )}
+              </p>
             )}
             <div className="flex flex-wrap items-center gap-1 pt-0.5">
               <span className="font-mono text-[10px] text-slate-500">
@@ -393,23 +530,44 @@ export function CheckPostsPage() {
     },
     {
       key: 'officers',
-      header: 'Officers',
+      header: 'Officers / Strength',
       className: '!px-2.5 !py-2.5',
       headerClassName: '!px-2.5',
-      render: (row) =>
-        row.officerNames.length > 0 ? (
-          <div className="flex flex-wrap gap-1 max-w-[165px]">
-            {row.officerNames.map((name) => (
-              <Badge key={name} variant="navy" dot={false}>
-                {name}
+      render: (row) => {
+        const stRow = staffingByPostId.get(row.post.id);
+        const required = stRow?.required ?? row.post.requiredPersonnelStrength ?? 2;
+        const assigned = stRow?.assignedCurrent ?? row.officerNames.length;
+        const shortfall = stRow?.shortfall ?? 0;
+        return (
+          <div className="space-y-1 max-w-[180px]">
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge variant={shortfall > 0 ? 'amber' : 'cleared'} dot={false}>
+                {t('deploy.staffingRatio')
+                  .replace('{assigned}', String(assigned))
+                  .replace('{required}', String(required))}
               </Badge>
-            ))}
+              {shortfall > 0 && (
+                <Badge variant="reported" dot={false}>
+                  {t('deploy.shortfall').replace('{count}', String(shortfall))}
+                </Badge>
+              )}
+            </div>
+            {row.officerNames.length > 0 ? (
+              <div className="flex flex-wrap gap-1">
+                {row.officerNames.map((name) => (
+                  <Badge key={name} variant="navy" dot={false}>
+                    {name}
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <Badge variant="amber" dot={false}>
+                Unassigned
+              </Badge>
+            )}
           </div>
-        ) : (
-          <Badge variant="amber" dot={false}>
-            Unassigned
-          </Badge>
-        ),
+        );
+      },
     },
     {
       key: 'stats',
@@ -449,7 +607,7 @@ export function CheckPostsPage() {
             className: '!px-3 !py-2.5',
             headerClassName: '!px-3',
             render: (row: CheckPostRow) => (
-              <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <Button
                   variant="secondary"
                   size="sm"
@@ -458,6 +616,15 @@ export function CheckPostsPage() {
                   onClick={() => openEditModal(row.post)}
                 >
                   Edit
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-[34px] px-2.5"
+                  leftIcon={<CalendarPlus className="h-3.5 w-3.5" />}
+                  onClick={() => openExtendModal(row.post)}
+                >
+                  {t('deploy.extendBtn')}
                 </Button>
                 <Button
                   variant={row.post.status === 'active' ? 'ghost' : 'success'}
@@ -543,9 +710,156 @@ export function CheckPostsPage() {
           { label: t('common.active'), value: activeCount, tone: 'green' },
           { label: t('common.inactive'), value: checkPosts.length - activeCount },
           { label: t('checkposts.withoutOfficer'), value: unassignedCount, tone: 'amber' },
+          {
+            label: t('personnel.stat.expiring'),
+            value: staffingSummary.expiringSoonCount + staffingSummary.expiredNeedsRenewalCount,
+            tone: staffingSummary.expiredNeedsRenewalCount > 0 ? 'red' : 'amber',
+          },
+          {
+            label: t('personnel.stat.shortfall'),
+            value: staffingSummary.totalShortfall,
+            tone: staffingSummary.totalShortfall > 0 ? 'red' : 'green',
+          },
         ]}
       />
 
+      {/* Section tabs: Registry | Weekly Deployments | Admin Audit History */}
+      <div
+        role="tablist"
+        aria-label={t('checkposts.title')}
+        className="flex items-center gap-1.5 overflow-x-auto overflow-y-hidden border-b border-slate-200 pb-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'registry'}
+          onClick={() => setActiveTab('registry')}
+          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            activeTab === 'registry'
+              ? 'bg-navy-900 text-white'
+              : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('deploy.tab.registry')} ({checkPosts.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'weekly'}
+          onClick={() => setActiveTab('weekly')}
+          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            activeTab === 'weekly'
+              ? 'bg-navy-900 text-white'
+              : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('deploy.tab.weekly')} ({officerAssignments.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'audit'}
+          onClick={() => setActiveTab('audit')}
+          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            activeTab === 'audit'
+              ? 'bg-navy-900 text-white'
+              : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <History className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('deploy.tab.audit')} ({adminAuditLogs.length})
+        </button>
+      </div>
+
+      {activeTab === 'weekly' && <WeeklyDeploymentPanel />}
+
+      {activeTab === 'audit' && (
+        <Card
+          title={t('deploy.tab.audit')}
+          subtitle="Immutable record of checkpost creation, updates, date extensions, weekly deployments, early reassignments, and reinforcement approvals."
+          padding="none"
+        >
+          <Table<AuditLogEntry>
+            columns={[
+              {
+                key: 'time',
+                header: 'Time',
+                render: (entry) => (
+                  <span className="font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                    {formatDateTime(entry.time)}
+                  </span>
+                ),
+              },
+              {
+                key: 'actor',
+                header: 'Actor',
+                render: (entry) => (
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-semibold text-navy-900">
+                      {userMap.get(entry.actorId)?.name ?? entry.actorId}
+                    </p>
+                    <p className="text-[10px] uppercase tracking-wide text-slate-500">
+                      {entry.actorRole}
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                key: 'action',
+                header: 'Entity / Action',
+                render: (entry) => (
+                  <div className="space-y-0.5">
+                    <Badge variant="navy" dot={false}>
+                      {entry.entityType}
+                    </Badge>
+                    <p className="font-mono text-[10px] text-slate-600">{entry.action}</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'summary',
+                header: 'Details',
+                render: (entry) => (
+                  <div className="max-w-[380px] space-y-0.5">
+                    <p className="text-xs text-slate-800">{entry.summary}</p>
+                    {(entry.previousValue || entry.newValue) && (
+                      <p className="font-mono text-[10px] text-slate-500">
+                        {entry.previousValue ?? '—'} → {entry.newValue ?? '—'}
+                      </p>
+                    )}
+                    {entry.reason && (
+                      <p className="text-[11px] text-slate-600">
+                        <strong>Reason:</strong> {entry.reason}
+                      </p>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: 'source',
+                header: 'Record Source',
+                align: 'right',
+                render: (entry) => (
+                  <Badge
+                    variant={entry.source === 'server_authoritative' ? 'cleared' : 'neutral'}
+                    dot={false}
+                  >
+                    {entry.source === 'server_authoritative' ? 'Server' : 'Local'}
+                  </Badge>
+                ),
+              },
+            ]}
+            data={adminAuditLogs}
+            keyExtractor={(entry) => entry.id}
+            emptyMessage="No administrative audit events recorded yet."
+          />
+        </Card>
+      )}
+
+      {activeTab === 'registry' && (
+        <>
       {/* Filters */}
       <Card
         title={t('checkposts.findPost')}
@@ -659,20 +973,42 @@ export function CheckPostsPage() {
             filteredRows.map((row) => {
               const vMeta =
                 VERIFICATION_BADGE_META[row.post.verificationStatus ?? 'unverified'];
+              const depType = row.post.deploymentType ?? 'permanent';
+              const stRow = staffingByPostId.get(row.post.id);
+              const required = stRow?.required ?? row.post.requiredPersonnelStrength ?? 2;
+              const assigned = stRow?.assignedCurrent ?? row.officerNames.length;
+              const shortfall = stRow?.shortfall ?? 0;
               return (
                 <div key={row.post.id} className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 space-y-0.5">
-                      <p className="text-sm font-semibold text-navy-900">
-                        {row.post.name}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-sm font-semibold text-navy-900">
+                          {row.post.name}
+                        </p>
+                        <Badge variant={depType === 'temporary' ? 'amber' : 'navy'} dot={false}>
+                          {depType === 'temporary'
+                            ? t('deploy.type.temporary')
+                            : t('deploy.type.permanent')}
+                        </Badge>
+                      </div>
                       <p className="text-xs text-slate-600">
                         {row.post.taluk ? `${row.post.taluk} • ` : ''}
                         {row.post.policeStation} • {row.post.category}
                       </p>
+                      {row.post.jurisdiction && (
+                        <p className="text-[11px] text-slate-600">
+                          {t('deploy.jurisdiction')}: {row.post.jurisdiction}
+                        </p>
+                      )}
                       {row.post.roadName && (
                         <p className="text-[11px] text-slate-600">
                           Road: {row.post.roadName}
+                        </p>
+                      )}
+                      {(row.post.operationalStartDate || row.post.operationalEndDate) && (
+                        <p className="font-mono text-[10.5px] text-slate-500">
+                          {row.post.operationalStartDate || '—'} → {row.post.operationalEndDate || 'Open'}
                         </p>
                       )}
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -695,6 +1031,16 @@ export function CheckPostsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant={shortfall > 0 ? 'amber' : 'cleared'} dot={false}>
+                      {t('deploy.staffingRatio')
+                        .replace('{assigned}', String(assigned))
+                        .replace('{required}', String(required))}
+                    </Badge>
+                    {shortfall > 0 && (
+                      <Badge variant="reported" dot={false}>
+                        {t('deploy.shortfall').replace('{count}', String(shortfall))}
+                      </Badge>
+                    )}
                     <Badge variant="neutral" dot={false}>
                       {row.totalInspections} inspections
                     </Badge>
@@ -726,6 +1072,14 @@ export function CheckPostsPage() {
                         Edit post
                       </Button>
                       <Button
+                        variant="secondary"
+                        className="min-h-[44px] flex-1"
+                        leftIcon={<CalendarPlus className="h-4 w-4" />}
+                        onClick={() => openExtendModal(row.post)}
+                      >
+                        {t('deploy.extendBtn')}
+                      </Button>
+                      <Button
                         variant={row.post.status === 'active' ? 'secondary' : 'success'}
                         className="min-h-[44px] flex-1"
                         leftIcon={<Power className="h-4 w-4" />}
@@ -741,6 +1095,8 @@ export function CheckPostsPage() {
           )}
         </div>
       </Card>
+        </>
+      )}
 
       {/* Add / Edit Check Post Modal (Admin only) */}
       <Modal
@@ -858,6 +1214,62 @@ export function CheckPostsPage() {
                 { value: 'active', label: 'Active' },
                 { value: 'inactive', label: 'Inactive' },
               ]}
+            />
+            <Select
+              label={t('deploy.typeLabel')}
+              value={form.deploymentType}
+              onChange={(e) =>
+                setForm((p) => ({
+                  ...p,
+                  deploymentType: e.target.value as CheckPostDeploymentType,
+                }))
+              }
+              className="min-h-[44px]"
+              options={[
+                { value: 'permanent', label: t('deploy.type.permanent') },
+                { value: 'temporary', label: t('deploy.type.temporary') },
+              ]}
+            />
+            <Input
+              label={t('deploy.jurisdiction')}
+              placeholder="e.g. Shivamogga Rural Sub-Division"
+              value={form.jurisdiction}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, jurisdiction: e.target.value }))
+              }
+              className="min-h-[44px]"
+            />
+            <Input
+              label={t('deploy.startDate')}
+              type="date"
+              value={form.operationalStartDate}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, operationalStartDate: e.target.value }))
+              }
+              className="min-h-[44px]"
+            />
+            <Input
+              label={t('deploy.endDate')}
+              type="date"
+              value={form.operationalEndDate}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, operationalEndDate: e.target.value }))
+              }
+              error={formErrors.operationalEndDate}
+              className="min-h-[44px]"
+            />
+            <Input
+              label={t('deploy.requiredStrength')}
+              type="number"
+              min={1}
+              max={50}
+              required
+              value={form.requiredPersonnelStrength}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, requiredPersonnelStrength: e.target.value }))
+              }
+              error={formErrors.requiredPersonnelStrength}
+              className="min-h-[44px]"
             />
           </div>
 
@@ -993,6 +1405,77 @@ export function CheckPostsPage() {
               })}
             </div>
           </div>
+        </form>
+      </Modal>
+
+      {/* Extend Operational Dates Modal (Admin only) */}
+      <Modal
+        open={Boolean(extendTarget) && canEdit}
+        onClose={() => setExtendTarget(null)}
+        title={t('deploy.extendTitle')}
+        description={extendTarget?.name}
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              className="min-h-[44px]"
+              onClick={() => setExtendTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="extend-checkpost-form"
+              className="min-h-[44px]"
+            >
+              {t('deploy.extendBtn')}
+            </Button>
+          </>
+        }
+      >
+        <form id="extend-checkpost-form" onSubmit={handleConfirmExtend} className="space-y-4">
+          {extendError && (
+            <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900">
+              {extendError}
+            </div>
+          )}
+          <div className="text-xs text-slate-600">
+            Current end date:{' '}
+            <span className="font-mono font-semibold text-navy-900">
+              {extendTarget?.operationalEndDate || 'Open'}
+            </span>
+          </div>
+          <Input
+            label={t('deploy.newEndDate')}
+            type="date"
+            required
+            value={extendDate}
+            onChange={(e) => {
+              setExtendDate(e.target.value);
+              setExtendError('');
+            }}
+            className="min-h-[44px]"
+          />
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-slate-700">
+              {t('deploy.extendReason')} <span className="text-red-600">*</span>
+            </span>
+            <textarea
+              required
+              rows={3}
+              value={extendReason}
+              onChange={(e) => {
+                setExtendReason(e.target.value);
+                setExtendError('');
+              }}
+              placeholder="e.g. Extended election vigilance per district directive."
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-navy-600 focus:outline-none focus:ring-2 focus:ring-navy-100"
+            />
+          </label>
+          <p className="text-[11px] text-slate-500">
+            Extension is logged in the administrative audit history. Operational coverage never terminates automatically.
+          </p>
         </form>
       </Modal>
 

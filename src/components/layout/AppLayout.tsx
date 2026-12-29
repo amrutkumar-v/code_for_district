@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { NAV_ITEMS, type NavItemConfig } from '../../config/routes';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { isAssignmentExpiredNeedsRenewal, isAssignmentExpiringSoon } from '../../lib/deploymentEngine';
 import { useAppStore } from '../../store';
 import { Badge } from '../ui';
 
@@ -56,6 +57,8 @@ export function AppLayout() {
   const incidents = useAppStore((s) => s.incidents);
   const journeyAlerts = useAppStore((s) => s.journeyAlerts);
   const coordMessages = useAppStore((s) => s.coordMessages);
+  const officerAssignments = useAppStore((s) => s.officerAssignments);
+  const reinforcementRequests = useAppStore((s) => s.reinforcementRequests);
   const dataMode = useAppStore((s) => s.dataMode);
   const connectionStatus = useAppStore((s) => s.connectionStatus);
   const lastSyncError = useAppStore((s) => s.lastSyncError);
@@ -82,13 +85,29 @@ export function AppLayout() {
     const openJourneys = isOfficer
       ? []
       : journeyAlerts.filter((a) => a.status !== 'RESOLVED');
+    const pendingReinforcements = isOfficer
+      ? []
+      : reinforcementRequests.filter((r) => r.status === 'pending');
+    const renewalDueAssignments =
+      currentUser?.role === 'admin'
+        ? officerAssignments.filter(
+            (a) => isAssignmentExpiredNeedsRenewal(a) || isAssignmentExpiringSoon(a)
+          )
+        : [];
     return {
       reportedIncidents,
       pendingCoords,
       openJourneys,
-      total: reportedIncidents.length + pendingCoords.length + openJourneys.length,
+      pendingReinforcements,
+      renewalDueAssignments,
+      total:
+        reportedIncidents.length +
+        pendingCoords.length +
+        openJourneys.length +
+        pendingReinforcements.length +
+        renewalDueAssignments.length,
     };
-  }, [currentUser, incidents, coordMessages, journeyAlerts]);
+  }, [currentUser, incidents, coordMessages, journeyAlerts, reinforcementRequests, officerAssignments]);
 
   if (!currentUser) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
@@ -384,6 +403,41 @@ export function AppLayout() {
                                 .join(', ')}
                             </p>
                           </div>
+                        )}
+
+                        {notificationSummary.pendingReinforcements.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-[11px] font-semibold text-amber-900">
+                              {t('app.notifications.reinforcement')} (
+                              {notificationSummary.pendingReinforcements.length})
+                            </p>
+                            {notificationSummary.pendingReinforcements.slice(0, 2).map((rf) => (
+                              <Link
+                                key={rf.id}
+                                to="/dashboard"
+                                onClick={() => setNotifOpen(false)}
+                                className="block rounded border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 hover:bg-amber-50"
+                              >
+                                <p className="font-semibold text-slate-900">
+                                  {rf.id} (+{rf.additionalOfficersNeeded} • {rf.urgency})
+                                </p>
+                                <p className="truncate text-[11px] text-slate-700">{rf.reason}</p>
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+
+                        {notificationSummary.renewalDueAssignments.length > 0 && (
+                          <Link
+                            to="/checkposts?tab=weekly"
+                            onClick={() => setNotifOpen(false)}
+                            className="block rounded border border-red-200 bg-red-50/60 px-2.5 py-1.5 hover:bg-red-50"
+                          >
+                            <p className="text-[11px] font-semibold text-red-900">
+                              {t('app.notifications.renewals')} (
+                              {notificationSummary.renewalDueAssignments.length})
+                            </p>
+                          </Link>
                         )}
                       </>
                     )}

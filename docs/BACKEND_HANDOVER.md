@@ -427,3 +427,127 @@ All additions below are **strictly additive**; no existing field, enum value, or
   4. **Attributable audit history:** Append `audit_logs` entry (`entity_type: 'inspection'`, `action: 'documents.recorded'`) capturing actor, role, timestamp, document types, and statuses — **without writing raw sensitive document/ID numbers into audit summaries**.
   5. **Evidence SHA-256 reuse:** Optional photo/PDF attachments in `DocumentCheck.attachmentIds[]` reuse `POST /api/media/upload-url` and `evidence_metadata` (client-computed SHA-256 remains `local_unverified` until server-verified).
 - **Pending organizer confirmation:** Final policy on whether routine RC/DL/insurance/permit checks are required, optional, or disabled (`VITE_ENABLE_RELEVANT_DOC_CHECKS=false`) remains subject to organizer/police confirmation.
+
+---
+
+## 11. Phase 15 — Dynamic Checkpost Management, Weekly Deployments & Reinforcement Requests
+
+All Phase 15 additions extend existing checkpost administration, coordination, and command dashboard contracts **additively** — no competing module or database is introduced.
+
+### 11.1 Extended `check_posts` Schema (Additive Columns)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `deployment_type` | `TEXT CHECK (deployment_type IN ('permanent','temporary')) DEFAULT 'permanent'` | Distinguishes standing vs. election-window temporary check posts. |
+| `jurisdiction` | `TEXT NULL` | Sub-division / circle / jurisdictional area (distinct from `police_station`). |
+| `operational_start_date` | `DATE NULL` | First active date (`YYYY-MM-DD`). |
+| `operational_end_date` | `DATE NULL` | Optional planned end date (`YYYY-MM-DD`); extendable via audited admin endpoint. |
+| `required_personnel_strength` | `INT CHECK (required_personnel_strength >= 1) DEFAULT 2` | Target staffed officer count used for shortfall calculations. |
+
+**Rule:** Operational end dates and expired weekly assignments **never automatically terminate** active checkpost coverage; the backend flags posts and assignments for admin review and renewal.
+
+### 11.2 Weekly Officer Deployments (`officer_assignments`)
+
+```sql
+CREATE TABLE officer_assignments (
+  id TEXT PRIMARY KEY,
+  officer_id TEXT NOT NULL REFERENCES users(id),
+  check_post_id TEXT NOT NULL REFERENCES check_posts(id),
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL CHECK (end_date >= start_date),
+  assignment_kind TEXT NOT NULL CHECK (assignment_kind IN ('weekly_cycle','reinforcement_temporary')),
+  status TEXT NOT NULL CHECK (status IN ('upcoming','current','completed','early_reassigned')),
+  originating_request_id TEXT NULL REFERENCES reinforcement_requests(id),
+  assigned_by TEXT NOT NULL REFERENCES users(id),
+  assigned_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  notes TEXT NULL,
+  early_reassignment_reason TEXT NULL,
+  reassigned_by TEXT NULL REFERENCES users(id),
+  reassigned_at TIMESTAMPTZ NULL,
+  superseded_by_assignment_id TEXT NULL REFERENCES officer_assignments(id)
+);
+
+-- Enforce non-overlapping active weekly cycles AND non-overlapping active temporary reinforcements
+-- (while allowing a temporary reinforcement alongside an officer's preserved weekly cycle)
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+ALTER TABLE officer_assignments
+  ADD CONSTRAINT no_overlapping_active_assignments_per_kind
+  EXCLUDE USING gist (
+    officer_id WITH =,
+    assignment_kind WITH =,
+    daterange(start_date, end_date, '[]') WITH &&
+  )
+  WHERE (status IN ('upcoming', 'current'));
+```
+
+- **Default 7-day cycle:** `end_date = start_date + INTERVAL '6 days'` (inclusive).
+- **Conflict prevention (server-enforced):** Reject any creation overlapping an existing `upcoming` or `current` assignment of the same `assignment_kind` (and for `weekly_cycle`, any overlapping active assignment unless explicitly early-reassigned) for the same `officer_id` with HTTP `409 Conflict`. Temporary reinforcement assignments explicitly preserve the officer's underlying `weekly_cycle` row.
+- **Authorized early reassignment:** Only `role = 'admin'` may pass `allowEarlyReassignment: true` with a non-empty `earlyReassignmentReason`. Executed in a **single serializable DB transaction**: marks superseded row(s) `status = 'early_reassigned'`, stamps `reassigned_by`, `reassigned_at`, `early_reassignment_reason`, `superseded_by_assignment_id`, inserts the new row, and appends `audit_logs` (`entity_type: 'officer_assignment'`, `action: 'assignment.early_reassigned'`). Superseded rows are **never deleted**.
+- **Renewal without auto-termination:** Expired `weekly_cycle` rows remain surfaced as `expired_needs_renewal` until renewed or explicitly closed by an admin.
+
+### 11.3 Reinforcement Requests (`reinforcement_requests` & `reinforcement_request_history`)
+
+```sql
+CREATE TABLE reinforcement_requests (
+  id TEXT PRIMARY KEY,
+  check_post_id TEXT NOT NULL REFERENCES check_posts(id),
+  requested_by TEXT NOT NULL REFERENCES users(id),
+  requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  additional_officers_needed INT NOT NULL CHECK (additional_officers_needed >= 1 AND additional_officers_needed <= 20),
+  reason TEXT NOT NULL,
+  urgency TEXT NOT NULL CHECK (urgency IN ('normal','high','urgent')),
+  expected_duration TEXT NOT NULL,
+  remarks TEXT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','acknowledged','approved','rejected','fulfilled','closed')),
+  reviewed_by TEXT NULL REFERENCES users(id),
+  reviewed_at TIMESTAMPTZ NULL,
+  review_note TEXT NULL,
+  assigned_officer_ids TEXT[] NOT NULL DEFAULT '{}',
+  assigned_temp_assignment_ids TEXT[] NOT NULL DEFAULT '{}',
+  temp_start_date DATE NULL,
+  temp_end_date DATE NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE reinforcement_request_history (
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL REFERENCES reinforcement_requests(id),
+  time TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actor_id TEXT NOT NULL REFERENCES users(id),
+  actor_role TEXT NOT NULL,
+  from_status TEXT NULL,
+  to_status TEXT NOT NULL,
+  note TEXT NOT NULL
+);
+```
+
+- **Human authorization invariant:** Traffic volumes, vehicle counts, or anomalies **never automatically redeploy personnel**. All status transitions require an authenticated human actor.
+- **Transactional approval & temporary assignment:** Approving/fulfilling with `assignedOfficerIds[]` runs in a **single DB transaction** that:
+  1. Validates every selected officer for overlapping active assignments (`409 Conflict` unless admin passes `allowEarlyReassignment` + reason).
+  2. Inserts `reinforcement_temporary` rows in `officer_assignments` linked via `originating_request_id` **without deleting or mutating existing `weekly_cycle` rows** (unless explicitly early-reassigned).
+  3. Updates `reinforcement_requests.status`, `assigned_officer_ids`, `assigned_temp_assignment_ids`.
+  4. Appends to `reinforcement_request_history` and `audit_logs`.
+
+### 11.4 API Endpoints & Server-Side Authorization
+
+| Method & Path | Allowed Roles | Contract & Transaction Notes |
+| --- | --- | --- |
+| `PATCH /api/checkposts/:id/extend` | `admin` only | Body: `{ newEndDate, reason }` (`reason` required). Validates `newEndDate >= operational_start_date` and appends `audit_logs` (`check_post.extended`). |
+| `GET /api/deployments/assignments` | `admin`, `supervisor` (all); `officer` (own rows only) | Query: `officerId`, `checkPostId`, `status`, `from`, `to`. Never expose district-wide personnel rosters to `officer`. |
+| `POST /api/deployments/assignments` | `admin` only | Body: `CreateOfficerAssignmentRequest`. Supports `Idempotency-Key`. Returns `409` on overlap unless authorized early reassignment. |
+| `POST /api/deployments/assignments/:id/renew` | `admin` only | Body: `{ newStartDate, newEndDate?, notes? }`. Marks prior expired cycle `completed` and creates the new 7-day cycle atomically. |
+| `GET /api/deployments/summary` | `admin`, `supervisor` only (`403` for `officer`) | Returns `DistrictStaffingSummary` (aggregate required/assigned/shortfall, active/upcoming cycles, expiring/renewal-due counts, pending reinforcements, per-post breakdown). |
+| `GET /api/coordination/reinforcements` | `admin`, `supervisor` (all); `officer` (assigned checkpost only) | Query: `checkPostId`, `status`. |
+| `POST /api/coordination/reinforcements` | `officer` (own assigned post), `supervisor`, `admin` | Body: `{ checkPostId, additionalOfficersNeeded, reason, urgency, expectedDuration, remarks? }`. Always starts as `pending`. |
+| `PATCH /api/coordination/reinforcements/:id` | `supervisor` (`acknowledged`, `rejected`); `admin` (all transitions incl. `approved`, `fulfilled`, `closed`) | Body: `{ nextStatus, note, assignedOfficerIds?, tempStartDate?, tempEndDate?, allowEarlyReassignment?, earlyReassignmentReason? }`. Non-empty `note` required; executes atomically with conflict check. |
+
+### 11.5 Real-Time Events (`WS /api/events` / SSE)
+
+Extend `DomainRealtimeEnvelope` with:
+- `checkpost.extended` — notifies admins & supervisors when a post's operational end date changes.
+- `assignment.created` — notifies assigned officer, supervisors, and admins.
+- `assignment.reassigned` — notifies affected officer(s), supervisors, and admins with audit reference.
+- `reinforcement.created` — pushes urgent/normal alert into Command Dashboard Notification Bell.
+- `reinforcement.updated` — synchronizes lifecycle badge, history, and staffing summary across connected command consoles.
+
+Scheduled worker recommendation: run daily (e.g., `06:00 IST`) to emit renewal-due notifications for weekly cycles expiring within `2 days`, expired cycles still active (`expired_needs_renewal`), and temporary checkposts ending within `3 days`.

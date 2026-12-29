@@ -67,3 +67,10 @@
    - Show the **Relevant Document Verification** panel is **collapsed by default** (routine checks do not slow down field officers).
    - Expand it to show all 7 document types, default **`Not Checked`** status, non-violation disclaimer, no-Vahan disclaimer, privacy masking notice, and optional Photo/PDF attachment with SHA-256 checksum.
    - Open `/incidents/inc-03` (or `ins-03` in `/history`) to show officer-recorded document entries with masked number (`••••••••••1004`), **Show/Hide** toggle, **`Officer-recorded (not govt-verified)`** badge, and recording officer attribution.
+7. **Dynamic Checkposts, Weekly Deployments & Reinforcement (Phase 15 — `/checkposts` & `/dashboard`):**
+   - As Admin (**Vikram Deshpande**), open `/checkposts` → show Permanent/Temporary badges, jurisdiction, operational dates, and `assigned / required` staffing ratios; extend dates on a temporary post (`cp-6` or `cp-7`) with a mandatory reason.
+   - Switch to **Weekly Deployments** tab → show expiring (`asg-02`), expired-needs-renewal (`asg-04` — coverage NOT auto-terminated), upcoming, and completed cycles. Attempt an overlapping assignment to show rejection, then demonstrate **Authorized early reassignment** with reason, and **Renew 7d** on `asg-04`.
+   - Switch to **Admin Audit History** tab to inspect immutable local audit entries.
+   - As Officer (**Raghavendra Kulkarni**) on `/inspect`, open **Operational Coordination → Reinforcement Requests** and submit an urgent `+1` request; verify personnel summary is hidden from officers.
+   - As Supervisor (**Anand Rao**) on `/dashboard`, show **Personnel Allocation & Staffing Summary** and the Notification Bell count, then acknowledge the request.
+   - As Admin on `/dashboard`, approve & assign a temporary officer — verifying original weekly cycle remains preserved.

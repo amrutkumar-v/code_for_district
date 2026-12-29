@@ -22,6 +22,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { PersonnelAllocationSummary } from '../components/command/PersonnelAllocationSummary';
 import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
 import { JourneyMonitoringSection } from '../components/journey/JourneyMonitoringSection';
 import { useI18n } from '../i18n';
@@ -955,8 +956,11 @@ export function DashboardPage() {
       {/* P0/P1: District-Wide Vehicle Journey Monitoring */}
       <JourneyMonitoringSection />
 
-      {/* Phase 12: Real-Time Operational Coordination */}
+      {/* Phase 12: Real-Time Operational Coordination (with Phase 15 Reinforcement Requests) */}
       <CoordinationPanel />
+
+      {/* Phase 15: Authorized Personnel Allocation & Staffing Summary (supervisor/admin only) */}
+      <PersonnelAllocationSummary />
 
         <Card
           title={t('dashboard.summary.title')}

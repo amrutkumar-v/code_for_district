@@ -35,6 +35,16 @@ import {
   isEstimateStale,
 } from './lib/travelTimeEngine';
 import {
+  CHECKPOST_LIFECYCLE_DEFAULTS,
+  SAMPLE_OFFICER_ASSIGNMENTS,
+  SAMPLE_REINFORCEMENT_REQUESTS,
+} from './data/sampleDeployments';
+import {
+  computeWeeklyEndDate,
+  findConflictingAssignments,
+  getLocalTodayIso,
+} from './lib/deploymentEngine';
+import {
   SAMPLE_AUDIT_LOGS,
   SAMPLE_COORDINATION_MESSAGES,
   SAMPLE_INSPECTION_CORRECTIONS,
@@ -64,6 +74,11 @@ import {
   type JourneyLeg,
   type JourneyRealtimeEvent,
   type JourneyRealtimeEventType,
+  type OfficerAssignment,
+  type OfficerAssignmentKind,
+  type ReinforcementRequest,
+  type ReinforcementRequestStatus,
+  type ReinforcementUrgency,
   type RouteEstimateAuditEntry,
   type SeizureDisposition,
   type SeizureItemRecord,
@@ -224,6 +239,8 @@ interface StoredSharedData extends SharedData {
   seizureItems: SeizureItemRecord[];
   coordMessages: CoordinationMessage[];
   auditLogs: AuditLogEntry[];
+  officerAssignments: OfficerAssignment[];
+  reinforcementRequests: ReinforcementRequest[];
 }
 
 function mergeSeedJourneys(): {
@@ -251,7 +268,10 @@ function buildSeedData(): StoredSharedData {
   const merged = mergeSeedJourneys();
   return {
     users: structuredClone(SAMPLE_USERS),
-    checkPosts: structuredClone(SAMPLE_CHECK_POSTS),
+    checkPosts: structuredClone(SAMPLE_CHECK_POSTS).map((cp) => ({
+      ...CHECKPOST_LIFECYCLE_DEFAULTS[cp.id],
+      ...cp,
+    })),
     inspections: structuredClone(SAMPLE_INSPECTIONS),
     incidents: structuredClone(SAMPLE_INCIDENTS),
     ...merged,
@@ -266,6 +286,8 @@ function buildSeedData(): StoredSharedData {
     seizureItems: structuredClone(SAMPLE_SEIZURE_ITEMS),
     coordMessages: structuredClone(SAMPLE_COORDINATION_MESSAGES),
     auditLogs: structuredClone(SAMPLE_AUDIT_LOGS),
+    officerAssignments: structuredClone(SAMPLE_OFFICER_ASSIGNMENTS),
+    reinforcementRequests: structuredClone(SAMPLE_REINFORCEMENT_REQUESTS),
   };
 }
 
@@ -315,23 +337,24 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
 
   const samplePostMap = new Map(SAMPLE_CHECK_POSTS.map((p) => [p.id, p]));
   const checkPosts = (candidate.checkPosts as CheckPost[]).map((cp) => {
-    if (cp.taluk && cp.verificationStatus) return cp;
+    const lifecycleDefaults = CHECKPOST_LIFECYCLE_DEFAULTS[cp.id];
     const seed = samplePostMap.get(cp.id);
-    if (!seed) {
-      return {
-        ...cp,
-        verificationStatus: cp.verificationStatus ?? 'unverified',
-      };
-    }
-    return {
+    const enriched: CheckPost = {
       ...cp,
-      taluk: cp.taluk ?? seed.taluk,
-      roadName: cp.roadName ?? seed.roadName,
-      verificationStatus: cp.verificationStatus ?? seed.verificationStatus,
-      coordinateSource: cp.coordinateSource ?? seed.coordinateSource,
-      updatedAt: cp.updatedAt ?? seed.updatedAt,
-      updatedBy: cp.updatedBy ?? seed.updatedBy,
+      taluk: cp.taluk ?? seed?.taluk,
+      roadName: cp.roadName ?? seed?.roadName,
+      verificationStatus: cp.verificationStatus ?? seed?.verificationStatus ?? 'unverified',
+      coordinateSource: cp.coordinateSource ?? seed?.coordinateSource,
+      updatedAt: cp.updatedAt ?? seed?.updatedAt,
+      updatedBy: cp.updatedBy ?? seed?.updatedBy,
+      deploymentType: cp.deploymentType ?? lifecycleDefaults?.deploymentType ?? 'permanent',
+      jurisdiction: cp.jurisdiction ?? lifecycleDefaults?.jurisdiction ?? cp.policeStation,
+      operationalStartDate: cp.operationalStartDate ?? lifecycleDefaults?.operationalStartDate,
+      operationalEndDate: cp.operationalEndDate ?? lifecycleDefaults?.operationalEndDate,
+      requiredPersonnelStrength:
+        cp.requiredPersonnelStrength ?? lifecycleDefaults?.requiredPersonnelStrength ?? 2,
     };
+    return enriched;
   });
   const users =
     candidate.users !== undefined
@@ -430,6 +453,12 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
   const auditLogs = Array.isArray(candidate.auditLogs)
     ? (candidate.auditLogs as AuditLogEntry[])
     : structuredClone(SAMPLE_AUDIT_LOGS);
+  const officerAssignments = Array.isArray(candidate.officerAssignments)
+    ? (candidate.officerAssignments as OfficerAssignment[])
+    : structuredClone(SAMPLE_OFFICER_ASSIGNMENTS);
+  const reinforcementRequests = Array.isArray(candidate.reinforcementRequests)
+    ? (candidate.reinforcementRequests as ReinforcementRequest[])
+    : structuredClone(SAMPLE_REINFORCEMENT_REQUESTS);
 
   return {
     users,
@@ -450,6 +479,8 @@ function normalizeSharedData(value: unknown): StoredSharedData | null {
     seizureItems,
     coordMessages,
     auditLogs,
+    officerAssignments,
+    reinforcementRequests,
   };
 }
 
@@ -499,6 +530,8 @@ function buildEmptyBackendData(): StoredSharedData {
     seizureItems: [],
     coordMessages: [],
     auditLogs: [],
+    officerAssignments: [],
+    reinforcementRequests: [],
   };
 }
 
@@ -829,6 +862,8 @@ export interface AppStoreState {
   seizureItems: SeizureItemRecord[];
   coordMessages: CoordinationMessage[];
   auditLogs: AuditLogEntry[];
+  officerAssignments: OfficerAssignment[];
+  reinforcementRequests: ReinforcementRequest[];
 
   // Integration & Auth lifecycle actions
   setSessionStatus: (status: SessionStatus) => void;
@@ -966,6 +1001,48 @@ export interface AppStoreState {
     messageId: string;
     resolutionNote: string;
   }) => CoordinationMessage | null;
+
+  // Phase 15 — Dynamic Checkpost Extension, Weekly Officer Deployment & Reinforcement
+  extendCheckPostDates: (input: {
+    checkPostId: string;
+    newEndDate: string;
+    reason: string;
+  }) => CheckPost | null;
+  createOfficerAssignment: (input: {
+    officerId: string;
+    checkPostId: string;
+    startDate: string;
+    endDate?: string;
+    assignmentKind?: OfficerAssignmentKind;
+    notes?: string;
+    allowEarlyReassignment?: boolean;
+    earlyReassignmentReason?: string;
+    originatingRequestId?: string;
+  }) => OfficerAssignment;
+  renewOfficerAssignment: (input: {
+    assignmentId: string;
+    newStartDate: string;
+    newEndDate?: string;
+    notes?: string;
+  }) => OfficerAssignment;
+  submitReinforcementRequest: (input: {
+    checkPostId: string;
+    additionalOfficersNeeded: number;
+    reason: string;
+    urgency: ReinforcementUrgency;
+    expectedDuration: string;
+    remarks?: string;
+  }) => ReinforcementRequest;
+  updateReinforcementRequestStatus: (input: {
+    requestId: string;
+    nextStatus: ReinforcementRequestStatus;
+    note: string;
+    assignedOfficerIds?: string[];
+    tempStartDate?: string;
+    tempEndDate?: string;
+    allowEarlyReassignment?: boolean;
+    earlyReassignmentReason?: string;
+  }) => ReinforcementRequest | null;
 
   // Utility
   resetDemoData: () => void;
@@ -1825,6 +1902,8 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     seizureItems: initialShared.seizureItems,
     coordMessages: initialShared.coordMessages,
     auditLogs: initialShared.auditLogs,
+    officerAssignments: initialShared.officerAssignments,
+    reinforcementRequests: initialShared.reinforcementRequests,
 
     setSessionStatus: (sessionStatus) => set({ sessionStatus }),
     setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
@@ -1863,6 +1942,8 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         seizureItems: snapshot.seizureItems ?? [],
         coordMessages: snapshot.coordMessages ?? [],
         auditLogs: snapshot.auditLogs ?? [],
+        officerAssignments: snapshot.officerAssignments ?? [],
+        reinforcementRequests: snapshot.reinforcementRequests ?? [],
         lastSyncError: null,
       });
     },
@@ -2183,10 +2264,24 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         id,
         officerIds
       );
+      const createAudit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor?.id ?? 'system',
+        actorRole: actor?.role ?? 'admin',
+        entityType: 'check_post',
+        entityId: id,
+        checkPostId: id,
+        action: 'check_post.created',
+        summary: `Created ${record.deploymentType ?? 'permanent'} checkpost "${record.name}" (${record.policeStation}, strength: ${record.requiredPersonnelStrength ?? 2}).`,
+        newValue: `${record.status} | ${record.operationalStartDate ?? '—'}..${record.operationalEndDate ?? 'open'}`,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
       const next: StoredSharedData = {
         ...latest,
         users: synced.users,
         checkPosts: synced.checkPosts,
+        auditLogs: [createAudit, ...latest.auditLogs].slice(0, 500),
       };
       commitSharedData(next);
       return synced.checkPosts[synced.checkPosts.length - 1];
@@ -2235,10 +2330,32 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         nextCheckPosts = synced.checkPosts;
       }
 
+      const statusChanged = patch.status !== undefined && patch.status !== existing.status;
+      const updateAudit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor?.id ?? 'system',
+        actorRole: actor?.role ?? 'admin',
+        entityType: 'check_post',
+        entityId: id,
+        checkPostId: id,
+        action: statusChanged
+          ? updated.status === 'active'
+            ? 'check_post.activated'
+            : 'check_post.deactivated'
+          : 'check_post.updated',
+        summary: statusChanged
+          ? `Checkpost "${updated.name}" marked ${updated.status}.`
+          : `Updated checkpost "${updated.name}" (${updated.deploymentType ?? 'permanent'}, strength: ${updated.requiredPersonnelStrength ?? 2}).`,
+        previousValue: statusChanged ? existing.status : existing.name,
+        newValue: statusChanged ? updated.status : updated.name,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
       const next: StoredSharedData = {
         ...latest,
         users: nextUsers,
         checkPosts: nextCheckPosts,
+        auditLogs: [updateAudit, ...latest.auditLogs].slice(0, 500),
       };
       commitSharedData(next);
       return nextCheckPosts[idx];
@@ -3427,6 +3544,408 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       commitSharedData({
         ...latest,
         coordMessages: nextMessages,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return updated;
+    },
+
+    extendCheckPostDates: ({ checkPostId, newEndDate, reason }) => {
+      const actor = get().currentUser;
+      if (actor?.role !== 'admin') {
+        throw new Error('Unauthorized: Only administrators can extend checkpost operational dates.');
+      }
+      const cleanReason = reason.trim();
+      if (!cleanReason) {
+        throw new Error('Mandatory reason required to extend checkpost operational dates.');
+      }
+      if (!newEndDate.trim()) {
+        throw new Error('Valid new end date is required.');
+      }
+      const latest = readSharedData();
+      const idx = latest.checkPosts.findIndex((cp) => cp.id === checkPostId);
+      if (idx === -1) return null;
+      const existing = latest.checkPosts[idx];
+      const now = new Date().toISOString();
+      const updated: CheckPost = {
+        ...existing,
+        operationalEndDate: newEndDate.trim(),
+        updatedAt: now,
+        updatedBy: actor.id,
+      };
+      const nextPosts = [...latest.checkPosts];
+      nextPosts[idx] = updated;
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'check_post',
+        entityId: checkPostId,
+        checkPostId,
+        action: 'check_post.extended',
+        summary: `Extended operational end date for "${updated.name}" to ${updated.operationalEndDate}.`,
+        previousValue: existing.operationalEndDate ?? 'open',
+        newValue: updated.operationalEndDate,
+        reason: cleanReason,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        checkPosts: nextPosts,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return updated;
+    },
+
+    createOfficerAssignment: (input) => {
+      const actor = get().currentUser;
+      if (actor?.role !== 'admin') {
+        throw new Error('Unauthorized: Only administrators can manage officer deployments.');
+      }
+      const latest = readSharedData();
+      const officer = latest.users.find((u) => u.id === input.officerId);
+      const post = latest.checkPosts.find((cp) => cp.id === input.checkPostId);
+      if (!officer || !post) {
+        throw new Error('Valid officer and checkpost are required.');
+      }
+      const startDate = input.startDate.trim();
+      const endDate = input.endDate?.trim() || computeWeeklyEndDate(startDate);
+      if (!startDate || !endDate || endDate < startDate) {
+        throw new Error('End date must be on or after the start date.');
+      }
+      const kind: OfficerAssignmentKind = input.assignmentKind ?? 'weekly_cycle';
+      const todayIso = getLocalTodayIso();
+      const conflicts = findConflictingAssignments(
+        latest.officerAssignments,
+        officer.id,
+        startDate,
+        endDate,
+        { todayIso }
+      );
+      // Temporary reinforcement preserves original weekly deployment records when explicitly approved.
+      const blockingConflicts =
+        kind === 'reinforcement_temporary'
+          ? conflicts.filter((c) => c.assignmentKind === 'reinforcement_temporary')
+          : conflicts;
+
+      if (blockingConflicts.length > 0 && !input.allowEarlyReassignment) {
+        const first = blockingConflicts[0];
+        const conflictPost = latest.checkPosts.find((p) => p.id === first.checkPostId)?.name ?? first.checkPostId;
+        throw new Error(
+          `Conflicting assignment: ${officer.name} is already assigned to ${conflictPost} (${first.startDate} to ${first.endDate}). Use Authorized Early Reassignment with a mandatory reason to override.`
+        );
+      }
+      const cleanOverrideReason = input.earlyReassignmentReason?.trim() ?? '';
+      if (blockingConflicts.length > 0 && input.allowEarlyReassignment && !cleanOverrideReason) {
+        throw new Error('Mandatory reason is required for authorized early reassignment.');
+      }
+
+      const now = new Date().toISOString();
+      const newId = createId('asg');
+      const status: OfficerAssignment['status'] =
+        startDate > todayIso ? 'upcoming' : endDate < todayIso ? 'completed' : 'current';
+
+      const newAssignment: OfficerAssignment = {
+        id: newId,
+        officerId: officer.id,
+        checkPostId: post.id,
+        assignmentKind: kind,
+        startDate,
+        endDate,
+        status,
+        createdBy: actor.id,
+        createdAt: now,
+        originatingRequestId: input.originatingRequestId,
+        notes: input.notes?.trim() || undefined,
+      };
+
+      const conflictIds = new Set(blockingConflicts.map((c) => c.id));
+      const nextAssignments: OfficerAssignment[] = [
+        newAssignment,
+        ...latest.officerAssignments.map((a) =>
+          conflictIds.has(a.id)
+            ? {
+                ...a,
+                status: 'early_reassigned' as const,
+                earlyReassignmentReason: cleanOverrideReason,
+                earlyReassignedBy: actor.id,
+                earlyReassignedAt: now,
+                replacedByAssignmentId: newId,
+              }
+            : a
+        ),
+      ];
+
+      let nextUsers = latest.users;
+      let nextCheckPosts = latest.checkPosts;
+      if (kind === 'weekly_cycle' && status === 'current') {
+        const synced = syncUserCheckPost(latest.users, latest.checkPosts, officer.id, post.id);
+        nextUsers = synced.users;
+        nextCheckPosts = synced.checkPosts;
+      }
+
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'officer_assignment',
+        entityId: newId,
+        checkPostId: post.id,
+        action:
+          blockingConflicts.length > 0
+            ? 'assignment.early_reassigned'
+            : 'assignment.created',
+        summary:
+          blockingConflicts.length > 0
+            ? `Early reassignment of ${officer.name} to ${post.name} (${startDate}..${endDate}); superseded ${blockingConflicts.length} overlapping record(s).`
+            : `Assigned ${officer.name} to ${post.name} (${kind}, ${startDate}..${endDate}).`,
+        previousValue:
+          blockingConflicts.length > 0
+            ? blockingConflicts.map((c) => `${c.checkPostId} ${c.startDate}..${c.endDate}`).join('; ')
+            : undefined,
+        newValue: `${post.id} ${startDate}..${endDate}`,
+        reason: blockingConflicts.length > 0 ? cleanOverrideReason : input.notes?.trim(),
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+
+      commitSharedData({
+        ...latest,
+        users: nextUsers,
+        checkPosts: nextCheckPosts,
+        officerAssignments: nextAssignments,
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return newAssignment;
+    },
+
+    renewOfficerAssignment: ({ assignmentId, newStartDate, newEndDate, notes }) => {
+      const actor = get().currentUser;
+      if (actor?.role !== 'admin') {
+        throw new Error('Unauthorized: Only administrators can renew officer assignments.');
+      }
+      const latest = readSharedData();
+      const idx = latest.officerAssignments.findIndex((a) => a.id === assignmentId);
+      if (idx === -1) {
+        throw new Error('Original assignment not found.');
+      }
+      const original = latest.officerAssignments[idx];
+      const nextEnd = newEndDate?.trim() || computeWeeklyEndDate(newStartDate);
+      const created = get().createOfficerAssignment({
+        officerId: original.officerId,
+        checkPostId: original.checkPostId,
+        startDate: newStartDate,
+        endDate: nextEnd,
+        assignmentKind: 'weekly_cycle',
+        notes: notes?.trim() || `Renewed from ${original.id} (${original.startDate}..${original.endDate}).`,
+      });
+      // Mark original cycle completed without deleting history
+      const refreshed = readSharedData();
+      const nextAssignments = refreshed.officerAssignments.map((a) =>
+        a.id === original.id && a.status === 'current'
+          ? { ...a, status: 'completed' as const }
+          : a
+      );
+      commitSharedData({ ...refreshed, officerAssignments: nextAssignments });
+      return created;
+    },
+
+    submitReinforcementRequest: (input) => {
+      const actor = get().currentUser;
+      if (!actor) throw new Error('Authentication required.');
+      if (actor.role === 'officer' && actor.checkPostId && actor.checkPostId !== input.checkPostId) {
+        throw new Error('Unauthorized: Officers can request reinforcements only for their assigned checkpost.');
+      }
+      const cleanReason = input.reason.trim();
+      const cleanDuration = input.expectedDuration.trim();
+      if (!cleanReason || !cleanDuration) {
+        throw new Error('Operational reason and expected duration are required.');
+      }
+      const count = Math.max(1, Math.min(20, Math.round(Number(input.additionalOfficersNeeded) || 1)));
+      const latest = readSharedData();
+      const now = new Date().toISOString();
+      const req: ReinforcementRequest = {
+        id: createId('rf'),
+        checkPostId: input.checkPostId,
+        requestedBy: actor.id,
+        requestedAt: now,
+        additionalOfficersNeeded: count,
+        reason: cleanReason,
+        urgency: input.urgency,
+        expectedDuration: cleanDuration,
+        remarks: input.remarks?.trim() || undefined,
+        status: 'pending',
+        history: [
+          {
+            id: createId('rfh'),
+            time: now,
+            actorId: actor.id,
+            action: 'Reinforcement requested',
+            status: 'pending',
+            note: `Requested +${count} officer(s) for ${cleanDuration} (${input.urgency}).`,
+          },
+        ],
+        updatedAt: now,
+      };
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'reinforcement_request',
+        entityId: req.id,
+        checkPostId: req.checkPostId,
+        action: 'reinforcement.requested',
+        summary: `Reinforcement request ${req.id} (+${count} officers, ${input.urgency}) at ${req.checkPostId}.`,
+        reason: cleanReason,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        reinforcementRequests: [req, ...latest.reinforcementRequests],
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return req;
+    },
+
+    updateReinforcementRequestStatus: (input) => {
+      const actor = get().currentUser;
+      if (!actor || (actor.role !== 'supervisor' && actor.role !== 'admin')) {
+        throw new Error('Unauthorized: Supervisory or administrative authority is required.');
+      }
+      const needsAdmin =
+        input.nextStatus === 'approved' ||
+        input.nextStatus === 'fulfilled' ||
+        input.nextStatus === 'closed';
+      if (needsAdmin && actor.role !== 'admin') {
+        throw new Error(
+          'Authorized administrative approval is required to approve, fulfill, or close reinforcement requests.'
+        );
+      }
+
+      const latest = readSharedData();
+      const idx = latest.reinforcementRequests.findIndex((r) => r.id === input.requestId);
+      if (idx === -1) return null;
+      const existing = latest.reinforcementRequests[idx];
+      const now = new Date().toISOString();
+      const cleanNote = input.note.trim() || `Status updated to ${input.nextStatus}.`;
+      const todayIso = getLocalTodayIso();
+
+      let nextAssignments = [...latest.officerAssignments];
+      const tempIds: string[] = [...(existing.temporaryAssignmentIds ?? [])];
+      const assignedIds: string[] = Array.from(
+        new Set([
+          ...(existing.assignedOfficerIds ?? []),
+          ...(input.assignedOfficerIds ?? []),
+        ])
+      );
+
+      // Atomic creation of temporary reinforcement assignments when approving/fulfilling
+      if (
+        (input.nextStatus === 'approved' || input.nextStatus === 'fulfilled') &&
+        input.assignedOfficerIds &&
+        input.assignedOfficerIds.length > 0
+      ) {
+        const startDate = input.tempStartDate?.trim() || todayIso;
+        const endDate = input.tempEndDate?.trim() || computeWeeklyEndDate(startDate, 2);
+        if (endDate < startDate) {
+          throw new Error('Temporary assignment end date must be on or after start date.');
+        }
+
+        for (const officerId of input.assignedOfficerIds) {
+          const conflicts = findConflictingAssignments(
+            nextAssignments,
+            officerId,
+            startDate,
+            endDate,
+            { todayIso }
+          ).filter((c) => c.assignmentKind === 'reinforcement_temporary');
+          if (conflicts.length > 0 && !input.allowEarlyReassignment) {
+            const name = latest.users.find((u) => u.id === officerId)?.name ?? officerId;
+            throw new Error(
+              `Conflicting temporary reinforcement assignment for ${name} (${conflicts[0].startDate}..${conflicts[0].endDate}). Select another officer or record an authorized override reason.`
+            );
+          }
+          const tempId = createId('asg');
+          tempIds.push(tempId);
+          nextAssignments = [
+            {
+              id: tempId,
+              officerId,
+              checkPostId: existing.checkPostId,
+              assignmentKind: 'reinforcement_temporary',
+              startDate,
+              endDate,
+              status: startDate > todayIso ? 'upcoming' : 'current',
+              createdBy: actor.id,
+              createdAt: now,
+              originatingRequestId: existing.id,
+              notes: `Temporary reinforcement for ${existing.id} (original weekly deployment preserved). ${cleanNote}`,
+            },
+            ...nextAssignments,
+          ];
+        }
+      }
+
+      const updated: ReinforcementRequest = {
+        ...existing,
+        status: input.nextStatus,
+        reviewedBy:
+          input.nextStatus === 'acknowledged' || input.nextStatus === 'rejected'
+            ? actor.id
+            : existing.reviewedBy,
+        reviewedAt:
+          input.nextStatus === 'acknowledged' || input.nextStatus === 'rejected'
+            ? now
+            : existing.reviewedAt,
+        reviewNote:
+          input.nextStatus === 'acknowledged' || input.nextStatus === 'rejected'
+            ? cleanNote
+            : existing.reviewNote,
+        approvedBy: needsAdmin ? actor.id : existing.approvedBy,
+        approvedAt: needsAdmin ? now : existing.approvedAt,
+        approvalNote: needsAdmin ? cleanNote : existing.approvalNote,
+        assignedOfficerIds: assignedIds.length > 0 ? assignedIds : undefined,
+        temporaryAssignmentIds: tempIds.length > 0 ? tempIds : undefined,
+        history: [
+          ...existing.history,
+          {
+            id: createId('rfh'),
+            time: now,
+            actorId: actor.id,
+            action: `Status changed to ${input.nextStatus}`,
+            status: input.nextStatus,
+            note: cleanNote,
+          },
+        ],
+        updatedAt: now,
+      };
+
+      const nextRequests = [...latest.reinforcementRequests];
+      nextRequests[idx] = updated;
+
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: now,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'reinforcement_request',
+        entityId: updated.id,
+        checkPostId: updated.checkPostId,
+        action: `reinforcement.${input.nextStatus}`,
+        summary: `Reinforcement request ${updated.id} moved ${existing.status} → ${input.nextStatus}${
+          input.assignedOfficerIds?.length ? ` (${input.assignedOfficerIds.length} temporary officer(s) assigned; weekly cycles preserved)` : ''
+        }.`,
+        previousValue: existing.status,
+        newValue: updated.status,
+        reason: cleanNote,
+        source: isBackendMode() ? 'server_authoritative' : 'demo_local',
+      };
+
+      commitSharedData({
+        ...latest,
+        officerAssignments: nextAssignments,
+        reinforcementRequests: nextRequests,
         auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
       });
       return updated;

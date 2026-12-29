@@ -17,6 +17,11 @@ import type {
   JourneyAlertStatus,
   JourneyEvent,
   JourneyLeg,
+  OfficerAssignment,
+  OfficerAssignmentKind,
+  ReinforcementRequest,
+  ReinforcementRequestStatus,
+  ReinforcementUrgency,
   SeizureDisposition,
   SeizureItemRecord,
   TravelTimeAnomaly,
@@ -64,6 +69,38 @@ export interface HydratedWorkspaceSnapshot {
   seizureItems?: SeizureItemRecord[];
   coordMessages?: CoordinationMessage[];
   auditLogs?: AuditLogEntry[];
+  officerAssignments?: OfficerAssignment[];
+  reinforcementRequests?: ReinforcementRequest[];
+}
+
+export interface CreateOfficerAssignmentRequest {
+  officerId: string;
+  checkPostId: string;
+  startDate: string;
+  endDate?: string;
+  assignmentKind?: OfficerAssignmentKind;
+  notes?: string;
+  allowEarlyReassignment?: boolean;
+  earlyReassignmentReason?: string;
+}
+
+export interface CreateReinforcementRequestPayload {
+  checkPostId: string;
+  additionalOfficersNeeded: number;
+  reason: string;
+  urgency: ReinforcementUrgency;
+  expectedDuration: string;
+  remarks?: string;
+}
+
+export interface UpdateReinforcementRequestPayload {
+  nextStatus: ReinforcementRequestStatus;
+  note: string;
+  assignedOfficerIds?: string[];
+  tempStartDate?: string;
+  tempEndDate?: string;
+  allowEarlyReassignment?: boolean;
+  earlyReassignmentReason?: string;
 }
 
 export interface CreateSeizureItemRequest {
@@ -226,6 +263,15 @@ export interface DataProvider {
   // Phase 10 & Phase 8 — Consolidated reports & language preference
   fetchConsolidatedReport(query: ConsolidatedReportQuery, signal?: AbortSignal): Promise<Record<string, unknown>>;
   updateLanguagePreference(pref: AppLanguagePreference): Promise<AppLanguagePreference>;
+  // Phase 15 — Dynamic checkposts, weekly officer deployments & reinforcement requests
+  extendCheckPostDates(id: string, newEndDate: string, reason: string): Promise<CheckPost>;
+  fetchOfficerAssignments(params?: { checkPostId?: string; officerId?: string }): Promise<OfficerAssignment[]>;
+  createOfficerAssignment(req: CreateOfficerAssignmentRequest): Promise<OfficerAssignment>;
+  renewOfficerAssignment(id: string, newStartDate: string, newEndDate?: string, notes?: string): Promise<OfficerAssignment>;
+  fetchReinforcementRequests(params?: { checkPostId?: string; status?: ReinforcementRequestStatus }): Promise<ReinforcementRequest[]>;
+  createReinforcementRequest(req: CreateReinforcementRequestPayload): Promise<ReinforcementRequest>;
+  updateReinforcementRequest(id: string, req: UpdateReinforcementRequestPayload): Promise<ReinforcementRequest>;
+  fetchStaffingSummary(signal?: AbortSignal): Promise<Record<string, unknown>>;
 }
 
 /**
@@ -461,6 +507,60 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
 
     updateLanguagePreference(pref) {
       return client.put<AppLanguagePreference>('/api/users/me/preferences', pref);
+    },
+
+    extendCheckPostDates(id, newEndDate, reason) {
+      return client.post<CheckPost>(
+        `/api/checkposts/${encodeURIComponent(id)}/extend`,
+        { newEndDate, reason }
+      );
+    },
+
+    async fetchOfficerAssignments(params) {
+      const res = await client.get<OfficerAssignment[] | { items: OfficerAssignment[] }>(
+        '/api/deployments/assignments',
+        { query: params }
+      );
+      return unwrapList(res);
+    },
+
+    createOfficerAssignment(req) {
+      return client.post<OfficerAssignment>('/api/deployments/assignments', req, {
+        idempotencyKey: generateIdempotencyKey('asg'),
+      });
+    },
+
+    renewOfficerAssignment(id, newStartDate, newEndDate, notes) {
+      return client.post<OfficerAssignment>(
+        `/api/deployments/assignments/${encodeURIComponent(id)}/renew`,
+        { newStartDate, newEndDate, notes },
+        { idempotencyKey: generateIdempotencyKey('rnw') }
+      );
+    },
+
+    async fetchReinforcementRequests(params) {
+      const res = await client.get<ReinforcementRequest[] | { items: ReinforcementRequest[] }>(
+        '/api/coordination/reinforcements',
+        { query: params }
+      );
+      return unwrapList(res);
+    },
+
+    createReinforcementRequest(req) {
+      return client.post<ReinforcementRequest>('/api/coordination/reinforcements', req, {
+        idempotencyKey: generateIdempotencyKey('rf'),
+      });
+    },
+
+    updateReinforcementRequest(id, req) {
+      return client.patch<ReinforcementRequest>(
+        `/api/coordination/reinforcements/${encodeURIComponent(id)}`,
+        req
+      );
+    },
+
+    fetchStaffingSummary(signal) {
+      return client.get<Record<string, unknown>>('/api/deployments/summary', { signal });
     },
   };
 }
