@@ -190,10 +190,10 @@ export function IncidentDetailPage() {
     }, 4500);
   };
 
-  const handleAssignOfficer = (nextUserId: string) => {
+  const handleAssignOfficer = async (nextUserId: string) => {
     const targetId = nextUserId || undefined;
     const targetName = targetId ? userMap.get(targetId)?.name ?? targetId : 'Unassigned';
-    updateIncident(
+    await updateIncident(
       incident.id,
       { assignedTo: targetId },
       {
@@ -206,7 +206,7 @@ export function IncidentDetailPage() {
     );
   };
 
-  const handleStatusChange = (nextStatus: IncidentStatus) => {
+  const handleStatusChange = async (nextStatus: IncidentStatus) => {
     if (nextStatus === incident.status) return;
     if (nextStatus === 'closed') {
       setClosureError('');
@@ -217,7 +217,7 @@ export function IncidentDetailPage() {
       return;
     }
 
-    updateIncident(
+    await updateIncident(
       incident.id,
       { status: nextStatus },
       {
@@ -231,7 +231,7 @@ export function IncidentDetailPage() {
     showFeedback(`Status updated to ${INCIDENT_STATUS_META[nextStatus].label}.`);
   };
 
-  const handleConfirmClose = (e: React.FormEvent) => {
+  const handleConfirmClose = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!closureReason.trim()) {
       setClosureError('Enter a closure reason before closing this incident.');
@@ -247,7 +247,7 @@ export function IncidentDetailPage() {
       parts.push(`Supervisory review remarks: ${closureRemarks.trim()}.`);
     }
 
-    updateIncident(
+    await updateIncident(
       incident.id,
       { status: 'closed' },
       {
@@ -262,14 +262,14 @@ export function IncidentDetailPage() {
     showFeedback('Incident closed and recorded in the audit timeline.');
   };
 
-  const handleAddSupervisoryNote = (e: React.FormEvent) => {
+  const handleAddSupervisoryNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewNote.trim()) {
       setReviewError('Enter a supervisory review remark before saving.');
       return;
     }
     setReviewError('');
-    updateIncident(
+    await updateIncident(
       incident.id,
       {},
       {

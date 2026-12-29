@@ -319,7 +319,7 @@ export function CheckPostsPage() {
     setExtendError('');
   };
 
-  const handleConfirmExtend = (e: React.FormEvent) => {
+  const handleConfirmExtend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit || !extendTarget) return;
     if (!extendDate.trim()) {
@@ -335,7 +335,7 @@ export function CheckPostsPage() {
       return;
     }
     try {
-      const updated = extendCheckPostDates({
+      const updated = await extendCheckPostDates({
         checkPostId: extendTarget.id,
         newEndDate: extendDate.trim(),
         reason: extendReason.trim(),
@@ -362,7 +362,7 @@ export function CheckPostsPage() {
     }));
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit) return;
 
@@ -420,7 +420,7 @@ export function CheckPostsPage() {
       officerIds: form.officerIds,
     };
     if (editingPost) {
-      const updated = updateCheckPost(editingPost.id, sharedPayload);
+      const updated = await updateCheckPost(editingPost.id, sharedPayload);
       if (updated) {
         setFeedback({
           kind: 'success',
@@ -433,7 +433,7 @@ export function CheckPostsPage() {
         });
       }
     } else {
-      const created = addCheckPost(sharedPayload);
+      const created = await addCheckPost(sharedPayload);
       setFeedback({
         kind: 'success',
         text: `Added check post "${created.name}" (${created.status}).`,
@@ -443,11 +443,11 @@ export function CheckPostsPage() {
     window.setTimeout(() => setFeedback(null), 5000);
   };
 
-  const handleConfirmToggleStatus = () => {
+  const handleConfirmToggleStatus = async () => {
     if (!canEdit || !toggleTarget) return;
     const nextStatus: CheckPostStatus =
       toggleTarget.status === 'active' ? 'inactive' : 'active';
-    const updated = updateCheckPost(toggleTarget.id, { status: nextStatus });
+    const updated = await updateCheckPost(toggleTarget.id, { status: nextStatus });
     if (updated) {
       setFeedback({
         kind: 'success',

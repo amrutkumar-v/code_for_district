@@ -100,11 +100,11 @@ export function ReinforcementRequestsView() {
       );
   }, [reinforcementRequests, isOfficer, currentUser?.checkPostId, statusFilter]);
 
-  const handleSubmitRequest = (e: React.FormEvent) => {
+  const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
     try {
-      submitReinforcementRequest({
+      await submitReinforcementRequest({
         checkPostId: isOfficer && currentUser?.checkPostId ? currentUser.checkPostId : reqPostId,
         additionalOfficersNeeded: Number(countNeeded) || 1,
         requiredRole: requiredRole || undefined,
@@ -144,12 +144,12 @@ export function ReinforcementRequestsView() {
     );
   };
 
-  const handleApplyAction = (e: React.FormEvent) => {
+  const handleApplyAction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actionTarget) return;
     setActionError('');
     try {
-      updateReinforcementRequestStatus({
+      await updateReinforcementRequestStatus({
         requestId: actionTarget.id,
         nextStatus: targetNextStatus,
         note: actionNote,

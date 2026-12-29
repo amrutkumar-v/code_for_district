@@ -226,10 +226,10 @@ export function RosterManagementPanel() {
     [deptFilter]
   );
 
-  const handleCreateRoster = (e: React.FormEvent) => {
+  const handleCreateRoster = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const created = createWeeklyRoster({
+      const created = await createWeeklyRoster({
         checkPostId: newPostId || visibleCheckPosts[0]?.id || '',
         weekStartDate: newWeekStart,
         notes: newNotes,
@@ -266,12 +266,12 @@ export function RosterManagementPanel() {
     });
   }, [slotModal, activeRoster, rosterAssignments, personnelRecords, checkPosts, shiftDefinitions, stationScope]);
 
-  const handleAssignSubmit = (e: React.FormEvent) => {
+  const handleAssignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeRoster || !slotModal) return;
     setSlotError('');
     try {
-      assignRosterShift({
+      await assignRosterShift({
         rosterId: activeRoster.id,
         date: slotModal.date,
         shiftId: slotModal.shiftId,
@@ -288,12 +288,12 @@ export function RosterManagementPanel() {
     }
   };
 
-  const handlePublish = (e: React.FormEvent) => {
+  const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeRoster) return;
     setPublishError('');
     try {
-      const updated = publishWeeklyRoster({
+      const updated = await publishWeeklyRoster({
         rosterId: activeRoster.id,
         exceptionReason,
       });
@@ -305,12 +305,12 @@ export function RosterManagementPanel() {
     }
   };
 
-  const handleSaveConfig = (e: React.FormEvent) => {
+  const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setConfigError('');
     try {
-      updateShiftDefinitions(shiftDraft);
-      updateRoleRequirements(roleDraft);
+      await updateShiftDefinitions(shiftDraft);
+      await updateRoleRequirements(roleDraft);
       setConfigOpen(false);
       showMsg(true, 'Updated 24-hour shift schedule and required 6-position staffing rules.');
     } catch (err) {
@@ -318,10 +318,10 @@ export function RosterManagementPanel() {
     }
   };
 
-  const handleSavePersonnel = (e: React.FormEvent) => {
+  const handleSavePersonnel = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      upsertPersonnelRecord(pDraft);
+      await upsertPersonnelRecord(pDraft);
       setPDraft({
         name: '',
         department: 'police',
@@ -544,9 +544,9 @@ export function RosterManagementPanel() {
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={() => {
+                  onClick={async () => {
                     try {
-                      const next = prepareNextRotationRoster(activeRoster.id);
+                      const next = await prepareNextRotationRoster(activeRoster.id);
                       setSelectedRosterId(next.id);
                       setSelectedDay(next.weekStartDate);
                       showMsg(true, `Prepared next rotation draft ${next.id} (${next.weekStartDate}..${next.weekEndDate}). Prior roster preserved.`);
@@ -563,8 +563,8 @@ export function RosterManagementPanel() {
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => {
-                    archiveWeeklyRoster(activeRoster.id, 'Historical week archived.');
+                  onClick={async () => {
+                    await archiveWeeklyRoster(activeRoster.id, 'Historical week archived.');
                     showMsg(true, `Archived roster ${activeRoster.id}; historical records retained.`);
                   }}
                 >
@@ -959,10 +959,10 @@ export function RosterManagementPanel() {
             <Button variant="secondary" onClick={() => setRemoveTarget(null)}>Cancel</Button>
             <Button
               variant="danger"
-              onClick={() => {
+              onClick={async () => {
                 if (!removeTarget || !removeReason.trim()) return;
                 try {
-                  removeRosterShiftAssignment({ assignmentId: removeTarget.id, reason: removeReason });
+                  await removeRosterShiftAssignment({ assignmentId: removeTarget.id, reason: removeReason });
                   setRemoveTarget(null);
                   showMsg(true, 'Assignment superseded and preserved in history.');
                 } catch (err) {

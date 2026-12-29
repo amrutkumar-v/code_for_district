@@ -105,12 +105,12 @@ export function WeeklyDeploymentPanel() {
     setFormError('');
   };
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit) return;
     setFormError('');
     try {
-      const created = createOfficerAssignment({
+      const created = await createOfficerAssignment({
         officerId,
         checkPostId,
         startDate,
@@ -134,14 +134,14 @@ export function WeeklyDeploymentPanel() {
     }
   };
 
-  const handleRenew = (assignment: OfficerAssignment) => {
+  const handleRenew = async (assignment: OfficerAssignment) => {
     if (!canEdit) return;
     const nextStart =
       assignment.endDate >= todayIso
         ? addDaysToIsoDate(assignment.endDate, 1)
         : todayIso;
     try {
-      const renewed = renewOfficerAssignment({
+      const renewed = await renewOfficerAssignment({
         assignmentId: assignment.id,
         newStartDate: nextStart,
         newEndDate: computeWeeklyEndDate(nextStart),

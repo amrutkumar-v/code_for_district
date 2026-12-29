@@ -721,7 +721,7 @@ export function MapPage() {
     setAdminFeedback('');
   };
 
-  const handleSaveReposition = () => {
+  const handleSaveReposition = async () => {
     if (!isAdmin || !selectedItem) return;
     const latNum = Number(draftLat);
     const lngNum = Number(draftLng);
@@ -737,7 +737,7 @@ export function MapPage() {
       return;
     }
     const inside = isPointInShivamoggaDistrict(latNum, lngNum, geoBundle);
-    const updated = updateCheckPost(selectedItem.post.id, {
+    const updated = await updateCheckPost(selectedItem.post.id, {
       lat: Number(latNum.toFixed(6)),
       lng: Number(lngNum.toFixed(6)),
       taluk: draftTaluk || findTalukForCoordinates(latNum, lngNum, geoBundle) || selectedItem.talukName,

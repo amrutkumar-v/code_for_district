@@ -1,4 +1,5 @@
 import type {
+  AnomalyRuleConfig,
   AppLanguagePreference,
   AuditLogEntry,
   CheckPost,
@@ -131,6 +132,10 @@ export interface HydratedWorkspaceSnapshot {
   officerAssignments?: OfficerAssignment[];
   reinforcementRequests?: ReinforcementRequest[];
   insightReviews?: Record<string, InsightReviewRecord>;
+  journeyGraceMinutes?: number;
+  recordVersions?: Record<string, number>;
+  duplicateWindowMinutes?: number;
+  anomalyConfig?: AnomalyRuleConfig;
   personnelRecords?: PersonnelRecord[];
   shiftDefinitions?: ShiftDefinition[];
   roleRequirements?: RoleRequirementsConfig;
@@ -411,34 +416,22 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
       return client.get<User | null>('/api/auth/me', { signal });
     },
 
+    // One row-level-secured read of everything this account may see.
     async fetchWorkspaceSnapshot(signal) {
-      const [
-        usersRes,
-        checkPostsRes,
-        inspectionsRes,
-        incidentsRes,
-        alertsRes,
-        estimatesRes,
-      ] = await Promise.all([
-        client.get<User[] | { items: User[] }>('/api/admin/users', { signal }).catch(() => []),
-        client.get<CheckPost[] | { items: CheckPost[] }>('/api/checkposts', { signal }),
-        client.get<Inspection[] | { items: Inspection[] }>('/api/inspections', { signal }),
-        client.get<Incident[] | { items: Incident[] }>('/api/incidents', { signal }),
-        client.get<{ alerts?: JourneyAlert[] } | JourneyAlert[]>('/api/journey-alerts', { signal }),
-        client.get<CheckpostRouteEstimate[] | { items: CheckpostRouteEstimate[] }>('/api/route-estimates', { signal }),
-      ]);
-
+      const data = await client.get<HydratedWorkspaceSnapshot>('/api/workspace', { signal });
+      // Core collections are always arrays, whether sent bare or as { items }.
       return {
-        users: unwrapList(usersRes),
-        checkPosts: unwrapList(checkPostsRes),
-        inspections: unwrapList(inspectionsRes),
-        incidents: unwrapList(incidentsRes),
-        journeys: [], // Hydrated via /api/journeys once pagination envelope is finalized
-        journeyEvents: [],
-        journeyAlerts: Array.isArray(alertsRes) ? alertsRes : alertsRes?.alerts ?? [],
-        journeyLegs: [],
-        travelTimeAnomalies: [],
-        routeEstimates: unwrapList(estimatesRes),
+        ...data,
+        users: unwrapList(data.users),
+        checkPosts: unwrapList(data.checkPosts),
+        inspections: unwrapList(data.inspections),
+        incidents: unwrapList(data.incidents),
+        journeys: unwrapList(data.journeys),
+        journeyEvents: unwrapList(data.journeyEvents),
+        journeyAlerts: unwrapList(data.journeyAlerts),
+        journeyLegs: unwrapList(data.journeyLegs),
+        travelTimeAnomalies: unwrapList(data.travelTimeAnomalies),
+        routeEstimates: unwrapList(data.routeEstimates),
       };
     },
 

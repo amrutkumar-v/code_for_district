@@ -35,7 +35,7 @@ import {
   type DocumentAttachmentPreview,
   type DocumentDraftRow,
 } from '../components/field/RelevantDocumentsPanel';
-import { ENV_CONFIG } from '../config/env';
+import { ENV_CONFIG, isBackendMode } from '../config/env';
 import { useI18n } from '../i18n';
 import {
   detectDuplicateInspections,
@@ -243,6 +243,8 @@ function readDraft(key: string): PersistedDraft | null {
 }
 
 function writeDraft(key: string, draft: PersistedDraft): boolean {
+  // BACKEND mode keeps no operational data on the device until an offline policy is approved.
+  if (isBackendMode()) return false;
   if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(key, JSON.stringify(draft));
@@ -1206,7 +1208,7 @@ export function InspectPage() {
       });
       if (res.estimate) {
         const saved = res.shouldPersistToCache
-          ? upsertRouteEstimate(
+          ? await upsertRouteEstimate(
               res.estimate,
               applicableRouteEstimate ? 'REFRESHED' : 'CREATED',
               res.message
@@ -1345,7 +1347,7 @@ export function InspectPage() {
     setExpectedArrivalAt(localIso);
   };
 
-  const commitSubmission = () => {
+  const commitSubmission = async () => {
     if (submittingRef.current) return;
     submittingRef.current = true;
     setIsSubmitting(true);
@@ -1556,7 +1558,7 @@ export function InspectPage() {
         }))
         .filter(isMeaningfulDocumentCheck);
 
-      const { inspection, incident, journeyOutcome } = submitInspection({
+      const { inspection, incident, journeyOutcome } = await submitInspection({
         inspection: {
           checkPostId,
           officerId: recordedOfficerId,
@@ -1679,7 +1681,7 @@ export function InspectPage() {
         ...docAttachments.map((a) => buildMeta(a, 'document')),
       ];
       if (metaRecords.length > 0) {
-        registerEvidenceMetadata(metaRecords);
+        await registerEvidenceMetadata(metaRecords);
       }
 
       // Clear local draft on success while keeping submitted media blobs in IndexedDB
@@ -2081,7 +2083,7 @@ export function InspectPage() {
               <HardDrive className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" aria-hidden="true" />
               {ENV_CONFIG.dataMode === 'backend' ? (
                 <p>
-                  Backend persistence integration is pending verification. Changes submitted in this session remain in browser memory until live API mutation sync is wired.
+                  Submitted inspections and evidence files are saved on the server, which records the officer, time, reference number and file checksum. The unsubmitted form is not kept in this browser.
                 </p>
               ) : (
                 <p>
@@ -3343,7 +3345,7 @@ export function InspectPage() {
       <Card
         id="step-media"
         title={`5. ${t('inspect.section.evidence')}`}
-        subtitle={t('inspect.hashNotice')}
+        subtitle={t(isBackendMode() ? 'inspect.hashNoticeServer' : 'inspect.hashNotice')}
       >
         <div className="space-y-6">
           {/* Vehicle photos */}

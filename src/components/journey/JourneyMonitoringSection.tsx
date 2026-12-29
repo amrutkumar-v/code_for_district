@@ -195,8 +195,8 @@ export function JourneyMonitoringSection() {
       .slice(0, 5);
   }, [journeyEvents]);
 
-  const handleRunOverdueCheck = () => {
-    const created = detectOverdueJourneys(graceMinutes);
+  const handleRunOverdueCheck = async () => {
+    const created = await detectOverdueJourneys(graceMinutes);
     setOverdueCheckMsg(
       created.length > 0
         ? `Flagged ${created.length} newly overdue journey(s) using ${graceMinutes}-minute grace period.`

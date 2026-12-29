@@ -445,6 +445,7 @@ export const EN_MESSAGES = {
   'inspect.problemFound': 'Problem found',
   'inspect.submitBtn': 'Submit inspection',
   'inspect.discardDraft': 'Discard draft',
+  'inspect.hashNoticeServer': 'Files are stored on the server, which calculates each SHA-256 checksum.',
   'inspect.hashNotice': 'SHA-256 checksums are computed locally at upload time for photos, videos, and PDFs (not server-verified).',
   'inspect.duplicateAttachmentAlert': 'This file matches an existing attachment SHA-256 in your permitted scope ({ref}).',
 

@@ -13,11 +13,18 @@
     "test:integration": "vitest run tests/integration",
     "test:stress": "vitest run tests/stress",
     "test:e2e": "playwright test",
-    "test:e2e:chromium": "playwright test --project=chromium"
+    "test:e2e:chromium": "playwright test --project=chromium",
+    "server:setup": "node server/scripts/setup.mjs",
+    "server:build": "vite build -c vite.server.config.ts",
+    "server:seed": "node --env-file=server/.env server/dist/seed.js",
+    "server:start": "node --env-file=server/.env server/dist/main.js",
+    "server:test": "node server/tests/integration.mjs",
+    "build:backend": "tsc -b && vite build --mode backend --outDir dist-backend"
   },
   "dependencies": {
     "leaflet": "^1.9.4",
     "lucide-react": "^1.96.0",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-leaflet": "^5.0.0",
@@ -32,6 +39,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "^16.3.3",
     "@types/leaflet": "^1.9.23",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",

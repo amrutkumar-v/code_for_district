@@ -239,7 +239,7 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
       }
       const isMatch = computed.toLowerCase() === expectedHash.toLowerCase();
       if (meta) {
-        recordEvidenceCheck({
+        await recordEvidenceCheck({
           mediaId,
           action: isMatch ? 'verified_local_match' : 'verified_local_mismatch',
           // Never escalate local client check to server_verified!

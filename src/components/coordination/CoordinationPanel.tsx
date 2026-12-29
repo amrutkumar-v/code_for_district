@@ -128,14 +128,14 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
     });
   }, [checkPosts, coordMessages, incidents]);
 
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !body.trim()) {
       setFormError('Subject and message body are required.');
       return;
     }
     try {
-      sendCoordMessage({
+      await sendCoordMessage({
         type: msgType,
         priority,
         targetCheckPostId: targetPostId || undefined,
@@ -155,8 +155,8 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
     }
   };
 
-  const handleAcknowledge = (messageId: string) => {
-    acknowledgeCoordMessage({
+  const handleAcknowledge = async (messageId: string) => {
+    await acknowledgeCoordMessage({
       messageId,
       responseNote: ackNotes[messageId] ?? undefined,
     });
@@ -165,8 +165,8 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
     window.setTimeout(() => setFeedback(''), 3000);
   };
 
-  const handleResolve = (messageId: string) => {
-    resolveCoordMessage({
+  const handleResolve = async (messageId: string) => {
+    await resolveCoordMessage({
       messageId,
       resolutionNote: ackNotes[messageId]?.trim() || 'Resolved via coordination panel.',
     });

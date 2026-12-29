@@ -88,7 +88,7 @@ export function JourneyDetailsModal({
     (a) => a.journeyId === journey.id
   );
 
-  const handleReview = (
+  const handleReview = async (
     alertId: string,
     nextStatus: 'ACKNOWLEDGED' | 'RESOLVED'
   ) => {
@@ -98,7 +98,7 @@ export function JourneyDetailsModal({
       return;
     }
     setReviewError('');
-    reviewJourneyAlert({
+    await reviewJourneyAlert({
       alertId,
       status: nextStatus,
       resolutionNotes: note || 'Acknowledged by command centre supervisor.',
@@ -107,7 +107,7 @@ export function JourneyDetailsModal({
     window.setTimeout(() => setFeedback(''), 4000);
   };
 
-  const handleReviewAnomaly = (
+  const handleReviewAnomaly = async (
     anomalyId: string,
     nextStatus: 'ACKNOWLEDGED' | 'RESOLVED'
   ) => {
@@ -117,7 +117,7 @@ export function JourneyDetailsModal({
       return;
     }
     setAnomalyError('');
-    reviewTravelTimeAnomaly({
+    await reviewTravelTimeAnomaly({
       anomalyId,
       reviewStatus: nextStatus,
       resolutionNotes: note || 'Travel time discrepancy acknowledged by supervisor.',

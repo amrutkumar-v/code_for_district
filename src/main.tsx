@@ -4,11 +4,13 @@ import App from './App';
 import { isBackendMode } from './config/env';
 import { I18nProvider } from './i18n';
 import { apiClient } from './lib/apiClient';
+import { installBackendIntegration } from './lib/backendStore';
 import { backendDataProvider } from './lib/dataProvider';
 import { attachCrossTabSync, useAppStore } from './store';
 import './index.css';
 
 if (isBackendMode()) {
+  installBackendIntegration();
   apiClient.onUnauthorized(() => {
     useAppStore.getState().markSessionExpired();
   });
@@ -23,9 +25,10 @@ if (isBackendMode()) {
         useAppStore.getState().setAuthenticatedUser(null, 'unauthenticated');
         return;
       }
-      useAppStore.getState().setAuthenticatedUser(user, 'authenticated');
+      // Records first, so no screen renders an authenticated but empty workspace.
       const snapshot = await backendDataProvider.fetchWorkspaceSnapshot();
       useAppStore.getState().hydrateBackendSnapshot(snapshot);
+      useAppStore.getState().setAuthenticatedUser(user, 'authenticated');
     })
     .catch(() => {
       useAppStore.getState().setAuthenticatedUser(null, 'unauthenticated');

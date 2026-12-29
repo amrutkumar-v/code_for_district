@@ -84,14 +84,14 @@ export function InspectionCorrectionPanel({ inspection }: InspectionCorrectionPa
     [auditLogs, inspection.id]
   );
 
-  const handleSubmitAmendment = (e: React.FormEvent) => {
+  const handleSubmitAmendment = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       const refs = amendEvidenceRef
         .split(',')
         .map((x) => x.trim())
         .filter(Boolean);
-      addInspectionAmendment({
+      await addInspectionAmendment({
         inspectionId: inspection.id,
         note: amendNote,
         evidenceIds: refs,
@@ -133,7 +133,7 @@ export function InspectionCorrectionPanel({ inspection }: InspectionCorrectionPa
     setFormError('');
   };
 
-  const handleSubmitCorrection = (e: React.FormEvent) => {
+  const handleSubmitCorrection = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reason.trim()) {
       setFormError(t('correction.reasonRequired'));
@@ -144,7 +144,7 @@ export function InspectionCorrectionPanel({ inspection }: InspectionCorrectionPa
       return;
     }
     try {
-      requestInspectionCorrection({
+      await requestInspectionCorrection({
         inspectionId: inspection.id,
         field,
         correctedValue: correctedValue.trim(),
@@ -158,9 +158,9 @@ export function InspectionCorrectionPanel({ inspection }: InspectionCorrectionPa
     }
   };
 
-  const handleReview = (cor: InspectionCorrection, decision: 'approved' | 'rejected') => {
+  const handleReview = async (cor: InspectionCorrection, decision: 'approved' | 'rejected') => {
     try {
-      reviewInspectionCorrection({
+      await reviewInspectionCorrection({
         correctionId: cor.id,
         decision,
         approvalNote: reviewNotes[cor.id] ?? '',

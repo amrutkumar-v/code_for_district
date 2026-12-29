@@ -60,6 +60,8 @@ function RouteLoader({ fullScreen = false }: { fullScreen?: boolean }) {
 
 function HomeRedirect() {
   const currentUser = useAppStore((s) => s.currentUser);
+  const sessionStatus = useAppStore((s) => s.sessionStatus);
+  if (!currentUser && sessionStatus === 'loading') return null;
   if (!currentUser) {
     return <Navigate to="/login" replace />;
   }

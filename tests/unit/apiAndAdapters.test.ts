@@ -142,11 +142,12 @@ describe('apiClient failure injection & retry safety', () => {
 describe('backendDataProvider contract & privacy', () => {
   it('unwraps both bare arrays and { items: [] } envelopes cleanly', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (url) => {
-      const s = String(url);
-      if (s.includes('/api/admin/users')) return jsonResponse({ items: [{ id: 'u1', name: 'A', role: 'admin', badgeNo: '1' }] });
-      if (s.includes('/api/checkposts')) return jsonResponse([{ id: 'cp-1', name: 'P1' }]);
-      if (s.includes('/api/journey-alerts')) return jsonResponse({ alerts: [{ id: 'al-1' }] });
-      return jsonResponse({ items: [] });
+      expect(String(url)).toContain('/api/workspace');
+      return jsonResponse({
+        users: { items: [{ id: 'u1', name: 'A', role: 'admin', badgeNo: '1' }] },
+        checkPosts: [{ id: 'cp-1', name: 'P1' }],
+        journeyAlerts: { items: [{ id: 'al-1' }] },
+      });
     });
     const provider = createBackendDataProvider(createApiClient({ baseUrl: '', fetchImpl: fetchMock }));
     const snap = await provider.fetchWorkspaceSnapshot();

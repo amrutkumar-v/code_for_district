@@ -456,6 +456,7 @@ export const KN_MESSAGES: Record<TranslationKey, string> = {
   'inspect.problemFound': 'ಸಮಸ್ಯೆ ಕಂಡುಬಂದಿದೆ',
   'inspect.submitBtn': 'ತಪಾಸಣೆ ಸಲ್ಲಿಸಿ',
   'inspect.discardDraft': 'ಡ್ರಾಫ್ಟ್ ತಿರಸ್ಕರಿಸಿ',
+  'inspect.hashNoticeServer': 'ಕಡತಗಳನ್ನು ಸರ್ವರ್‌ನಲ್ಲಿ ಸಂಗ್ರಹಿಸಲಾಗುತ್ತದೆ; ಪ್ರತಿ SHA-256 ಅನ್ನು ಸರ್ವರ್ ಲೆಕ್ಕಹಾಕುತ್ತದೆ.',
   'inspect.hashNotice': 'ಫೋಟೋ, ವೀಡಿಯೊ ಮತ್ತು PDF ಗಳಿಗೆ ಅಪ್‌ಲೋಡ್ ಸಮಯದಲ್ಲಿ ಸ್ಥಳೀಯವಾಗಿ SHA-256 ಲೆಕ್ಕಹಾಕಲಾಗುತ್ತದೆ (ಸರ್ವರ್ ಪರಿಶೀಲನೆಯಾಗಿಲ್ಲ).',
   'inspect.duplicateAttachmentAlert': 'ಈ ಫೈಲ್ ಅನುಮತಿಸಿದ ವ್ಯಾಪ್ತಿಯಲ್ಲಿರುವ {ref} ಲಗತ್ತಿನ SHA-256 ಗೆ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ.',
 

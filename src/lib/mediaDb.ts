@@ -1,4 +1,6 @@
+import { isBackendMode } from '../config/env';
 import { computeSha256Hex } from './evidenceIntegrity';
+import { getServerMedia, uploadServerMedia } from './serverMedia';
 
 export type MediaKind = 'document' | 'vehicle_photo' | 'video';
 
@@ -252,6 +254,7 @@ export async function saveMediaFile(
   kind: MediaKind,
   durationSec?: number
 ): Promise<StoredMediaRecord> {
+  if (isBackendMode()) return uploadServerMedia(createMediaId(kind), file, kind, durationSec);
   const db = await openMediaDb();
   // Compute SHA-256 locally at upload time (gracefully omit if Web Crypto is unavailable).
   let sha256: string | undefined;
@@ -307,6 +310,7 @@ export async function saveMediaFile(
 }
 
 export async function getMediaFile(id: string): Promise<StoredMediaRecord | null> {
+  if (isBackendMode()) return getServerMedia(id);
   const db = await openMediaDb();
   return new Promise<StoredMediaRecord | null>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
@@ -322,6 +326,7 @@ export async function getMediaFile(id: string): Promise<StoredMediaRecord | null
 }
 
 export async function deleteMediaFile(id: string): Promise<void> {
+  if (isBackendMode()) return; // server evidence is retained; only the form reference is dropped
   const db = await openMediaDb();
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -341,7 +346,7 @@ export async function deleteMediaFile(id: string): Promise<void> {
 }
 
 export async function deleteMediaFiles(ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
+  if (ids.length === 0 || isBackendMode()) return;
   const db = await openMediaDb();
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');

@@ -143,6 +143,15 @@ export function AppLayout() {
     };
   }, [currentUser, checkPosts, inspections, incidents, coordMessages, journeyAlerts, reinforcementRequests, officerAssignments, anomalyConfig, insightReviews]);
 
+  // BACKEND reload: wait for the cookie session to be verified before deciding to redirect.
+  if (!currentUser && sessionStatus === 'loading') {
+    return (
+      <div role="status" aria-live="polite" className="flex min-h-screen items-center justify-center text-sm font-medium text-slate-600">
+        {t('auth.verifyingSession')}
+      </div>
+    );
+  }
+
   if (!currentUser) {
     return (
       <Navigate

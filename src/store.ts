@@ -627,6 +627,12 @@ function buildEmptyBackendData(): StoredSharedData {
   };
 }
 
+/**
+ * In BACKEND mode the shared state lives in memory (hydrated from the server). The central
+ * service sets this reader so the same business actions run against database-loaded state.
+ */
+let backendStateReader: (() => StoredSharedData) | null = null;
+
 function writeSharedData(data: StoredSharedData): string | null {
   if (typeof window === 'undefined' || isBackendMode()) return null;
   try {
@@ -643,7 +649,7 @@ function writeSharedData(data: StoredSharedData): string | null {
 
 function readSharedData(): StoredSharedData {
   // Never silently seed fictional data when running in BACKEND mode!
-  if (isBackendMode()) return buildEmptyBackendData();
+  if (isBackendMode()) return backendStateReader?.() ?? buildEmptyBackendData();
   if (typeof window === 'undefined') return buildSeedData();
   try {
     const raw = window.localStorage.getItem(SHARED_STORAGE_KEY);
@@ -949,6 +955,8 @@ export interface AppStoreState {
   sessionStatus: SessionStatus;
   connectionStatus: RealtimeConnectionStatus;
   lastSyncError: string | null;
+  /** BACKEND mode: server versions of editable records, for conflict detection. */
+  recordVersions?: Record<string, number>;
 
   currentUser: User | null;
   users: User[];
@@ -2109,6 +2117,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     },
     hydrateBackendSnapshot: (snapshot) => {
       set({
+        recordVersions: snapshot.recordVersions,
         users: snapshot.users,
         checkPosts: snapshot.checkPosts,
         inspections: snapshot.inspections,
@@ -2127,6 +2136,9 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         officerAssignments: snapshot.officerAssignments ?? [],
         reinforcementRequests: snapshot.reinforcementRequests ?? [],
         insightReviews: snapshot.insightReviews ?? {},
+        ...(snapshot.journeyGraceMinutes !== undefined ? { journeyGraceMinutes: snapshot.journeyGraceMinutes } : {}),
+        ...(snapshot.duplicateWindowMinutes !== undefined ? { duplicateWindowMinutes: snapshot.duplicateWindowMinutes } : {}),
+        ...(snapshot.anomalyConfig ? { anomalyConfig: snapshot.anomalyConfig } : {}),
         personnelRecords: snapshot.personnelRecords ?? [],
         shiftDefinitions: snapshot.shiftDefinitions ?? DEFAULT_SHIFT_DEFINITIONS,
         roleRequirements: snapshot.roleRequirements ?? DEFAULT_ROLE_REQUIREMENTS,
@@ -4862,6 +4874,15 @@ export const useAppStore = create<AppStoreState>((set, get) => {
 
 // Cross-tab live synchronization for shared records (localStorage storage event)
 let crossTabListenerAttached = false;
+
+export function useStoreStateAsBackendSource(): void {
+  backendStateReader = () => {
+    const state = useAppStore.getState() as unknown as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(buildEmptyBackendData()).map((key) => [key, state[key]])
+    ) as unknown as StoredSharedData;
+  };
+}
 
 export function attachCrossTabSync(): void {
   if (typeof window === 'undefined' || crossTabListenerAttached || isBackendMode()) return;

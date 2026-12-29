@@ -95,7 +95,7 @@ export function SeizureCustodyPanel({ incident }: SeizureCustodyPanelProps) {
   const [actionError, setActionError] = useState('');
   const [feedback, setFeedback] = useState('');
 
-  const handleCreateItem = (e: React.FormEvent) => {
+  const handleCreateItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!description.trim()) {
       setAddError('Item description is required.');
@@ -112,7 +112,7 @@ export function SeizureCustodyPanel({ incident }: SeizureCustodyPanelProps) {
       return;
     }
     try {
-      addSeizureItem({
+      await addSeizureItem({
         incidentId: incident.id,
         itemCategory,
         description: description.trim(),
@@ -156,7 +156,7 @@ export function SeizureCustodyPanel({ incident }: SeizureCustodyPanelProps) {
     setActionError('');
   };
 
-  const handleSaveAction = (e: React.FormEvent, rejectAuth = false) => {
+  const handleSaveAction = async (e: React.FormEvent, rejectAuth = false) => {
     e.preventDefault();
     if (!activeItem) return;
     if (!actionNote.trim()) {
@@ -169,7 +169,7 @@ export function SeizureCustodyPanel({ incident }: SeizureCustodyPanelProps) {
       return;
     }
     try {
-      updateSeizureDisposition({
+      await updateSeizureDisposition({
         seizureId: activeItem.id,
         nextDisposition: nextDisp,
         note: actionNote.trim(),

@@ -160,7 +160,7 @@ export function AdminPage() {
     setEditingUser(null);
   };
 
-  const handleConfirmApply = () => {
+  const handleConfirmApply = async () => {
     if (!confirmChange) return;
     const { user, nextRole, nextCheckPostId } = confirmChange;
 
@@ -182,7 +182,7 @@ export function AdminPage() {
       return;
     }
 
-    const updated = updateUser(user.id, {
+    const updated = await updateUser(user.id, {
       role: nextRole,
       checkPostId: nextCheckPostId,
     });

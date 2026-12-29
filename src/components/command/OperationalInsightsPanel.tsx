@@ -124,7 +124,7 @@ export function OperationalInsightsPanel() {
     setReviewError('');
   };
 
-  const handleSaveReview = (e: React.FormEvent) => {
+  const handleSaveReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewTarget) return;
     if (targetStatus === 'dismissed' && !dismissReason.trim()) {
@@ -132,7 +132,7 @@ export function OperationalInsightsPanel() {
       return;
     }
     try {
-      reviewOperationalInsight({
+      await reviewOperationalInsight({
         dedupKey: reviewTarget.dedupKey,
         title: reviewTarget.title,
         scopeLabel: reviewTarget.scopeLabel,
@@ -149,8 +149,8 @@ export function OperationalInsightsPanel() {
     }
   };
 
-  const handleSaveConfig = () => {
-    updateAnomalyConfig({
+  const handleSaveConfig = async () => {
+    await updateAnomalyConfig({
       incidentRateChangePct: Math.max(10, Math.min(300, Number(incRateDraft) || 50)),
       volumeChangePct: Math.max(10, Math.min(300, Number(volDraft) || 40)),
       minBaselineInspections: Math.max(3, Math.min(100, Number(minBaseDraft) || 5)),

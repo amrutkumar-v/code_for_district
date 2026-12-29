@@ -84,7 +84,7 @@ export function RouteEstimatorPanel({
 
       if (result.estimate) {
         if (result.shouldPersistToCache) {
-          const saved = upsertRouteEstimate(
+          const saved = await upsertRouteEstimate(
             result.estimate,
             localEstimate ? 'REFRESHED' : 'CREATED',
             result.message
@@ -116,7 +116,7 @@ export function RouteEstimatorPanel({
     }
   };
 
-  const handleSaveOverride = (e: React.FormEvent) => {
+  const handleSaveOverride = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin || !originId || !destId || originId === destId) return;
     const minVal = Number(overrideMin);
@@ -133,7 +133,7 @@ export function RouteEstimatorPanel({
     }
     const reason =
       overrideReason.trim() || 'Administrator-configured fallback road estimate.';
-    const saved = upsertRouteEstimate(
+    const saved = await upsertRouteEstimate(
       {
         id: localEstimate?.id ?? `rte-${originId}-${destId}`,
         originCheckpostId: originId,
