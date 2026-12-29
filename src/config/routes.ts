@@ -3,7 +3,7 @@ import type { UserRole } from '../types';
 export const ROLE_HOME: Record<UserRole, string> = {
   officer: '/inspect',
   supervisor: '/dashboard',
-  admin: '/dashboard',
+  admin: '/admin',
 };
 
 export const ROLE_LABELS: Record<UserRole, string> = {
