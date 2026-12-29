@@ -24,8 +24,12 @@ import { ROLE_LABELS } from '../config/routes';
 import { useI18n } from '../i18n';
 import { useAppStore } from '../store';
 import type { User, UserRole } from '../types';
+import { AccountsPanel } from '../components/account/AccountsPanel';
+import { useEditVersion } from '../lib/conflicts';
 
 const ROLE_BADGE_VARIANT: Record<UserRole, BadgeVariant> = {
+  revenue_officer: 'neutral',
+  excise_officer: 'neutral',
   officer: 'active',
   station_roster_manager: 'navy',
   supervisor: 'navy',
@@ -59,6 +63,7 @@ export function AdminPage() {
   const [draftRole, setDraftRole] = useState<UserRole>('officer');
   const [draftPostId, setDraftPostId] = useState<string>('');
   const [editError, setEditError] = useState('');
+  useEditVersion(editingUser && `users/${editingUser.id}`);
 
   const [confirmChange, setConfirmChange] = useState<PendingChange | null>(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
@@ -316,6 +321,8 @@ export function AdminPage() {
           ) : undefined
         }
       />
+
+      {backendMode && <AccountsPanel />}
 
       {!backendMode && (
         <p className="flex items-start gap-2 text-xs text-slate-600">

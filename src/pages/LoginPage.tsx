@@ -19,6 +19,7 @@ import { useI18n } from '../i18n';
 import { backendDataProvider, isMfaChallenge, type MfaChallengeResponse } from '../lib/dataProvider';
 import { useAppStore } from '../store';
 import type { User, UserRole } from '../types';
+import { AccountSteps, isAccountSetupStep, type AccountStep } from '../components/account/AccountSteps';
 import { Badge, Button, Input, Select } from '../components/ui';
 import { BrandEmblem } from '../components/ui/BrandEmblem';
 import { DISTRICT_PATH, DISTRICT_POSTS, DISTRICT_VIEWBOX, TALUK_PATH } from '../data/districtOutline';
@@ -47,6 +48,16 @@ const ROLE_META: Record<
     badgeVariant: 'navy',
     description: 'Monitor check posts, incidents, map view, and reports',
     icon: LayoutDashboard,
+  },
+  revenue_officer: {
+    badgeVariant: 'navy',
+    description: 'Cash and goods incidents at an assigned check post',
+    icon: ClipboardCheck,
+  },
+  excise_officer: {
+    badgeVariant: 'navy',
+    description: 'Liquor and drug incidents at an assigned check post',
+    icon: ClipboardCheck,
   },
   admin: {
     badgeVariant: 'amber',
@@ -81,6 +92,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [mfaChallenge, setMfaChallenge] = useState<MfaChallengeResponse | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+  const [accountStep, setAccountStep] = useState<AccountStep | null>(null);
   const [submittingBackend, setSubmittingBackend] = useState(false);
   const [error, setError] = useState<string>('');
   const [showAllAccounts, setShowAllAccounts] = useState<boolean>(false);
@@ -118,6 +130,13 @@ export function LoginPage() {
     navigate(ROLE_HOME[loggedIn.role], { replace: true });
   };
 
+  const finishSignIn = async (user: User) => {
+    setAuthenticatedUser(user, 'authenticated');
+    hydrateBackendSnapshot(await backendDataProvider.fetchWorkspaceSnapshot());
+    setAccountStep(null);
+    navigate(ROLE_HOME[user.role], { replace: true });
+  };
+
   const handleBackendSignIn = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!identifier.trim() || !password) {
@@ -132,6 +151,11 @@ export function LoginPage() {
         identifier: identifier.trim(),
         password,
       });
+      if (isAccountSetupStep(loginRes)) {
+        setAccountStep(loginRes as AccountStep);
+        setSessionStatus('unauthenticated');
+        return;
+      }
       if (isMfaChallenge(loginRes)) {
         if (!ENV_CONFIG.enableMfaUi) {
           throw new Error('Server requires MFA verification, but MFA UI is disabled.');
@@ -162,8 +186,8 @@ export function LoginPage() {
     e.preventDefault();
     if (!mfaChallenge) return;
     const cleanCode = mfaCode.replace(/\s+/g, '');
-    if (!/^\d{6}$/.test(cleanCode)) {
-      setError('Enter the 6-digit numeric verification code.');
+    if (!/^(\d{6}|[0-9a-f]{5}-[0-9a-f]{5})$/.test(cleanCode)) {
+      setError('Enter the 6-digit code, or a recovery code.');
       return;
     }
     setSubmittingBackend(true);
@@ -373,17 +397,18 @@ export function LoginPage() {
                     : t('login.backendSubtitle')}
                 </p>
               </div>
-              {mfaChallenge ? (
+              {accountStep ? (
+                <AccountSteps initial={accountStep} onSignedIn={(user) => void finishSignIn(user)} />
+              ) : mfaChallenge ? (
                 <form onSubmit={(e) => void handleMfaVerify(e)} noValidate className="space-y-4">
                   <Input
                     label={t('login.mfaCodeLabel')}
                     required
-                    inputMode="numeric"
                     autoComplete="one-time-code"
-                    maxLength={6}
+                    maxLength={11}
                     placeholder="123456"
                     value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onChange={(e) => setMfaCode(e.target.value.toLowerCase().replace(/[^0-9a-f-]/g, '').slice(0, 11))}
                     className="min-h-[44px] font-mono tracking-widest text-base"
                   />
                   {error && (

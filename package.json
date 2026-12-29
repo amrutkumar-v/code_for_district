@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "typecheck": "tsc -b --noEmit",
+    "typecheck": "tsc -b --noEmit && tsc -p server/tsconfig.json",
     "preview": "vite preview",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
@@ -19,6 +19,8 @@
     "server:seed": "node --env-file=server/.env server/dist/seed.js",
     "server:start": "node --env-file=server/.env server/dist/main.js",
     "server:test": "node server/tests/integration.mjs",
+    "server:migrate": "node --env-file=server/.env server/scripts/migrate.mjs",
+    "server:accept": "sh server/tests/acceptance.sh",
     "build:backend": "tsc -b && vite build --mode backend --outDir dist-backend"
   },
   "dependencies": {

@@ -1,4 +1,5 @@
-import type { User, UserRole } from '../../src/types';
+import { DEPARTMENT_CATEGORIES } from '../../src/lib/departments';
+import type { IncidentCategory, User, UserRole } from '../../src/types';
 import { HttpError } from './db';
 
 type Args = unknown[];
@@ -9,6 +10,7 @@ const O: UserRole = 'officer';
 const M: UserRole = 'station_roster_manager';
 const S: UserRole = 'supervisor';
 const A: UserRole = 'admin';
+const DEPT: UserRole[] = ['revenue_officer', 'excise_officer'];
 
 interface Command {
   roles: UserRole[];
@@ -29,10 +31,14 @@ function ownPost(user: User): string {
 
 /** Officers may only act on records belonging to their own check post. */
 function requireOwnRecord(user: User, state: State, key: string, id: unknown): void {
-  if (user.role !== O) return;
+  if (user.role !== O && !DEPT.includes(user.role)) return;
   const found = (state[key] as Obj[]).find((r) => (r.id ?? r.mediaId) === id);
   if (!found || found.checkPostId !== ownPost(user)) {
     throw new HttpError(403, 'FORBIDDEN', 'That record is outside your check post.');
+  }
+  const categories = DEPARTMENT_CATEGORIES[user.role];
+  if (categories && !categories.includes(found.category as IncidentCategory)) {
+    throw new HttpError(403, 'FORBIDDEN', 'That record belongs to another department.');
   }
 }
 
@@ -121,6 +127,33 @@ export const COMMANDS: Record<string, Command> = {
     roles: [O, S, A],
     // Filled from the server-side media table by the engine: client hashes are not trusted.
   },
+  recordJourneyArrival: {
+    roles: [O, A],
+    prepare: (args, user, state) => {
+      const input = obj(args[0]);
+      const journey = (state.journeys as { id: string; status: string }[]).find((j) => j.id === input.journeyId);
+      if (!journey) throw new HttpError(404, 'NOT_FOUND', 'Journey not found.');
+      if (['COMPLETED', 'CANCELLED'].includes(journey.status)) throw new HttpError(422, 'VALIDATION', 'That journey is closed.');
+      // Officers record arrivals only at their own post, whatever the client sends.
+      return [{ ...input, checkpostId: user.role === O ? user.checkPostId : input.checkpostId }];
+    },
+  },
+  attachOcrReview: {
+    roles: [O, A],
+    prepare: (args, user, state) => {
+      const input = obj(args[0]);
+      requireOwnRecord(user, state, 'inspections', input.inspectionId);
+      return [{ inspectionId: input.inspectionId, review: obj(input.review, 'review') }];
+    },
+  },
+  acknowledgeDuplicateInspection: {
+    roles: [O, A],
+    prepare: (args, user, state) => {
+      const input = obj(args[0]);
+      requireOwnRecord(user, state, 'inspections', input.inspectionId);
+      return [{ inspectionId: input.inspectionId, ack: obj(input.ack, 'ack') }];
+    },
+  },
   recordEvidenceCheck: {
     roles: [O, S, A],
     prepare: (args, user, state) => {
@@ -145,16 +178,16 @@ export const COMMANDS: Record<string, Command> = {
   },
   reviewInspectionCorrection: { roles: [S, A] },
   addSeizureItem: {
-    roles: [O, S, A],
+    roles: [O, S, A, ...DEPT],
     prepare: (args, user, state) => {
       requireOwnRecord(user, state, 'incidents', obj(args[0]).incidentId);
       return args;
     },
   },
   updateSeizureDisposition: { roles: [S, A] },
-  sendCoordMessage: { roles: [O, M, S, A] },
-  acknowledgeCoordMessage: { roles: [O, M, S, A] },
-  resolveCoordMessage: { roles: [O, M, S, A] },
+  sendCoordMessage: { roles: [O, M, S, A, ...DEPT] },
+  acknowledgeCoordMessage: { roles: [O, M, S, A, ...DEPT] },
+  resolveCoordMessage: { roles: [O, M, S, A, ...DEPT] },
   extendCheckPostDates: { roles: [A, S] },
   createOfficerAssignment: { roles: [A, S] },
   renewOfficerAssignment: { roles: [A, S] },

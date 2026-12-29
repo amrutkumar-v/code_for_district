@@ -162,3 +162,43 @@ describe('OfflineSyncQueue — reliability, isolation, backoff & conflict resolu
     expect(await q.listForUser('u2')).toHaveLength(1);
   });
 });
+
+describe('OfflineSyncQueue durability', () => {
+  const input = (n: number) => ({
+    ownerUserId: 'u1', entityType: 'inspection' as const, method: 'POST' as const,
+    endpoint: '/api/commands/submitInspection', payload: { n }, idempotencyKey: `k${n}`,
+  });
+
+  it('keeps a change enqueued while a flush is in progress', async () => {
+    const q = new OfflineSyncQueue({ storage: createMemorySyncStorage() });
+    await q.enqueue(input(1));
+    await q.flushForUser('u1', async () => {
+      await q.enqueue(input(2));
+      return { ok: true };
+    });
+    const items = await q.listForUser('u1');
+    expect(items.map((i) => i.status)).toEqual(['synced', 'pending']);
+  });
+
+  it('retries a send that was interrupted mid-flight, with the same idempotency key', async () => {
+    const storage = createMemorySyncStorage();
+    const q = new OfflineSyncQueue({ storage });
+    await q.enqueue(input(1));
+    await storage.saveAll((await storage.loadAll()).map((i) => ({ ...i, status: 'syncing' as const })));
+    const sent: string[] = [];
+    await q.flushForUser('u1', async (item) => {
+      sent.push(item.idempotencyKey);
+      return { ok: true };
+    });
+    expect(sent).toEqual(['k1']);
+  });
+
+  it('lets only the owner discard a change', async () => {
+    const q = new OfflineSyncQueue({ storage: createMemorySyncStorage() });
+    const item = await q.enqueue(input(1));
+    await q.discard(item.mutationId, 'someone-else');
+    expect(await q.listForUser('u1')).toHaveLength(1);
+    await q.discard(item.mutationId, 'u1');
+    expect(await q.listForUser('u1')).toHaveLength(0);
+  });
+});

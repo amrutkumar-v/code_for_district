@@ -1,3 +1,4 @@
+import { versionHeader } from './versionTargets';
 import type {
   AnomalyRuleConfig,
   AppLanguagePreference,
@@ -449,11 +450,11 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
     },
 
     updateIncident(id, patch) {
-      return client.patch<Incident>(`/api/incidents/${encodeURIComponent(id)}`, patch);
+      return client.patch<Incident>(`/api/incidents/${encodeURIComponent(id)}`, patch, { headers: versionHeader('updateIncident', [id]) });
     },
 
     addIncidentNote(id, note) {
-      return client.post<Incident>(`/api/incidents/${encodeURIComponent(id)}/notes`, { note });
+      return client.post<Incident>(`/api/incidents/${encodeURIComponent(id)}/notes`, { note }, { headers: versionHeader('updateIncident', [id]) });
     },
 
     createCheckPost(input) {
@@ -463,12 +464,11 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
     updateCheckPostCoordinates(id, payload) {
       return client.patch<CheckPost>(
         `/api/checkposts/${encodeURIComponent(id)}/coordinates`,
-        payload
-      );
+        payload, { headers: versionHeader('updateCheckPost', [id]) });
     },
 
     updateUser(id, patch) {
-      return client.patch<User>(`/api/admin/users/${encodeURIComponent(id)}`, patch);
+      return client.patch<User>(`/api/admin/users/${encodeURIComponent(id)}`, patch, { headers: versionHeader('updateUser', [id]) });
     },
 
     recordJourneyArrival(req) {
@@ -476,22 +476,19 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
       return client.post<SubmitInspectionResponse>(
         `/api/journeys/${encodeURIComponent(req.journeyId)}/arrivals`,
         req,
-        { idempotencyKey: key }
-      );
+        { idempotencyKey: key, headers: versionHeader('recordJourneyArrival', [req]) });
     },
 
     reviewJourneyAlert(alertId, patch) {
       return client.patch<JourneyAlert>(
         `/api/journey-alerts/${encodeURIComponent(alertId)}`,
-        patch
-      );
+        patch, { headers: versionHeader('reviewJourneyAlert', [{ alertId }]) });
     },
 
     reviewTravelTimeAnomaly(anomalyId, patch) {
       return client.patch<TravelTimeAnomaly>(
         `/api/travel-time-anomalies/${encodeURIComponent(anomalyId)}`,
-        patch
-      );
+        patch, { headers: versionHeader('reviewTravelTimeAnomaly', [{ anomalyId }]) });
     },
 
     requestRouteEstimate(originCheckpostId, destinationCheckpostId, signal) {
@@ -539,8 +536,7 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
     reviewInspectionCorrection(correctionId, decision, approvalNote) {
       return client.patch<InspectionCorrection>(
         `/api/inspection-corrections/${encodeURIComponent(correctionId)}`,
-        { approvalStatus: decision, approvalNote }
-      );
+        { approvalStatus: decision, approvalNote }, { headers: versionHeader('reviewInspectionCorrection', [{ correctionId }]) });
     },
 
     async fetchAuditLogs(params) {
@@ -566,8 +562,7 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
     updateSeizureDisposition(id, req) {
       return client.patch<SeizureItemRecord>(
         `/api/seizures/${encodeURIComponent(id)}`,
-        req
-      );
+        req, { headers: versionHeader('updateSeizureDisposition', [{ seizureId: id }]) });
     },
 
     async fetchCoordinationMessages(params) {
@@ -587,15 +582,13 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
     acknowledgeCoordinationMessage(id, responseNote) {
       return client.post<CoordinationMessage>(
         `/api/coordination/messages/${encodeURIComponent(id)}/acknowledge`,
-        { responseNote }
-      );
+        { responseNote }, { headers: versionHeader('acknowledgeCoordMessage', [{ messageId: id }]) });
     },
 
     resolveCoordinationMessage(id, resolutionNote) {
       return client.post<CoordinationMessage>(
         `/api/coordination/messages/${encodeURIComponent(id)}/resolve`,
-        { resolutionNote }
-      );
+        { resolutionNote }, { headers: versionHeader('resolveCoordMessage', [{ messageId: id }]) });
     },
 
     fetchConsolidatedReport(query, signal) {
@@ -612,8 +605,7 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
     extendCheckPostDates(id, newEndDate, reason) {
       return client.post<CheckPost>(
         `/api/checkposts/${encodeURIComponent(id)}/extend`,
-        { newEndDate, reason }
-      );
+        { newEndDate, reason }, { headers: versionHeader('extendCheckPostDates', [{ checkPostId: id }]) });
     },
 
     async fetchOfficerAssignments(params) {
@@ -634,8 +626,7 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
       return client.post<OfficerAssignment>(
         `/api/deployments/assignments/${encodeURIComponent(id)}/renew`,
         { newStartDate, newEndDate, notes },
-        { idempotencyKey: generateIdempotencyKey('rnw') }
-      );
+        { idempotencyKey: generateIdempotencyKey('rnw'), headers: versionHeader('renewOfficerAssignment', [{ assignmentId: id }]) });
     },
 
     async fetchReinforcementRequests(params) {
@@ -655,8 +646,7 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
     updateReinforcementRequest(id, req) {
       return client.patch<ReinforcementRequest>(
         `/api/coordination/reinforcements/${encodeURIComponent(id)}`,
-        req
-      );
+        req, { headers: versionHeader('updateReinforcementRequestStatus', [{ requestId: id }]) });
     },
 
     fetchStaffingSummary(signal) {
@@ -736,15 +726,13 @@ export function createBackendDataProvider(client: ApiClient = apiClient): DataPr
       return client.post<RosterShiftAssignment>(
         `/api/rosters/weekly/${encodeURIComponent(payload.rosterId)}/assignments`,
         payload,
-        { idempotencyKey: generateIdempotencyKey('ra') }
-      );
+        { idempotencyKey: generateIdempotencyKey('ra'), headers: versionHeader('assignRosterShift', [payload]) });
     },
 
     publishWeeklyRoster(rosterId, exceptionReason) {
       return client.post<WeeklyRoster>(
         `/api/rosters/weekly/${encodeURIComponent(rosterId)}/publish`,
-        { exceptionReason }
-      );
+        { exceptionReason }, { headers: versionHeader('publishWeeklyRoster', [{ rosterId }]) });
     },
   };
 }

@@ -1,4 +1,10 @@
-export type UserRole = 'officer' | 'station_roster_manager' | 'supervisor' | 'admin';
+export type UserRole =
+  | 'officer'
+  | 'station_roster_manager'
+  | 'supervisor'
+  | 'admin'
+  | 'revenue_officer'
+  | 'excise_officer';
 
 export interface User {
   id: string;

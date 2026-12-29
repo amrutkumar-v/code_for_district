@@ -17,10 +17,14 @@ export function createDb(env: NodeJS.ProcessEnv): Db {
   };
 }
 
-export async function transaction<T>(pool: pg.Pool, work: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+export async function transaction<T>(
+  pool: pg.Pool,
+  work: (c: pg.PoolClient) => Promise<T>,
+  isolation: 'read committed' | 'serializable' = 'read committed'
+): Promise<T> {
   const client = await pool.connect();
   try {
-    await client.query('begin');
+    await client.query(`begin isolation level ${isolation}`);
     const result = await work(client);
     await client.query('commit');
     return result;
@@ -37,7 +41,9 @@ export class HttpError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
-    readonly headers: Record<string, string> = {}
+    readonly headers: Record<string, string> = {},
+    /** Extra response fields, e.g. the current record on a conflict. */
+    readonly details: Record<string, unknown> = {}
   ) {
     super(message);
   }

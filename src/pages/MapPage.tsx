@@ -86,6 +86,7 @@ import {
   type JourneyLeg,
   type TravelTimeAnomaly,
 } from '../types';
+import { useEditVersion } from '../lib/conflicts';
 
 type PostStatusFilter = 'all' | 'active' | 'inactive';
 type IncidentStatusFilter = 'all' | 'has_open' | IncidentStatus;
@@ -402,6 +403,7 @@ export function MapPage() {
 
   // Admin map-click reposition state
   const [repositioning, setRepositioning] = useState(false);
+  useEditVersion(repositioning && selectedPostId ? `check_posts/${selectedPostId}` : null);
   const [draftLat, setDraftLat] = useState('');
   const [draftLng, setDraftLng] = useState('');
   const [draftTaluk, setDraftTaluk] = useState('');

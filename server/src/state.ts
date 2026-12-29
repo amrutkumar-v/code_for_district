@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import type { User } from '../../src/types';
+import type { Filter, Scope } from './scope';
 
 /** store key -> [table, id field, newest first] */
 export const COLLECTIONS = {
@@ -38,11 +39,22 @@ export interface Loaded {
   versions: Map<string, { version: number; json: string }>;
 }
 
-export async function loadState(client: pg.PoolClient, defaults: Record<string, unknown>): Promise<Loaded> {
+/** Always loaded: small reference tables that rules look things up in. */
+const REFERENCE: ReadonlySet<CollectionKey> = new Set(['users', 'checkPosts', 'shiftDefinitions']);
+
+/** `scope` omitted loads everything (row-level security decides what that is). */
+export async function loadState(client: pg.PoolClient, defaults: Record<string, unknown>, scope?: Scope): Promise<Loaded> {
   const state: Record<string, unknown> = structuredClone(defaults);
   const versions: Loaded['versions'] = new Map();
   for (const [key, [table, , newestFirst]] of Object.entries(COLLECTIONS)) {
-    const { rows } = await client.query(`select id, doc, version from ecp.${table} order by ord ${newestFirst ? 'desc' : 'asc'}`);
+    const filter: Filter | undefined = !scope || REFERENCE.has(key as CollectionKey) ? 'all' : scope[key as CollectionKey];
+    if (!filter) continue;
+    const where = filter === 'all' ? '' : `where ${filter.where}`;
+    const cap = !scope && key === 'auditLogs' ? 'limit 500' : '';
+    const { rows } = await client.query(
+      `select id, doc, version from ecp.${table} ${where} order by ord ${newestFirst ? 'desc' : 'asc'} ${cap}`,
+      filter === 'all' ? [] : filter.params
+    );
     if (rows.length === 0 && key === 'shiftDefinitions') continue;
     state[key] = rows.map((r) => r.doc);
     for (const r of rows) versions.set(`${table}/${r.id}`, { version: r.version, json: JSON.stringify(r.doc) });
@@ -55,6 +67,9 @@ export async function loadState(client: pg.PoolClient, defaults: Record<string, 
   const reviews = await client.query('select id, doc, version from ecp.insight_reviews');
   state.insightReviews = Object.fromEntries(reviews.rows.map((r) => [r.id, r.doc]));
   for (const r of reviews.rows) versions.set(`insight_reviews/${r.id}`, { version: r.version, json: JSON.stringify(r.doc) });
+  // A list replaced as a whole is versioned as a whole.
+  const shifts = [...versions].filter(([k]) => k.startsWith('shift_definitions/'));
+  versions.set('shift_definitions/*', { version: shifts.reduce((n, [, v]) => n + v.version, 0), json: '' });
   return { state, versions };
 }
 
@@ -119,17 +134,20 @@ function canonical(v: unknown): string {
 }
 
 /** Everything the signed-in user may see, filtered by row-level security. */
-export async function readSnapshot(client: pg.PoolClient, user: User): Promise<Record<string, unknown>> {
+/** Binds the signed-in identity for row-level security, for this transaction only. */
+export async function setReadScope(client: pg.PoolClient, user: User): Promise<void> {
   await client.query(
     `select set_config('app.user_id', $1, true), set_config('app.role', $2, true),
             set_config('app.check_post_id', $3, true), set_config('app.stations', $4, true)`,
     [user.id, user.role, user.checkPostId ?? '', JSON.stringify(user.stationScope ?? [])]
   );
+}
+
+export async function readSnapshot(client: pg.PoolClient, user: User): Promise<Record<string, unknown>> {
+  await setReadScope(client, user);
   const { state, versions } = await loadState(client, {});
   for (const key of Object.keys(COLLECTIONS)) state[key] ??= [];
-  // Versions of editable records, so a write based on a stale copy can be refused.
-  state.recordVersions = Object.fromEntries(
-    [...versions].filter(([k]) => /^(incidents|check_posts|users)\//.test(k)).map(([k, v]) => [k.slice(k.indexOf('/') + 1), v.version])
-  );
+  // Versions of everything that can be updated, so a write based on a stale copy can be refused.
+  state.recordVersions = Object.fromEntries([...versions].map(([k, v]) => [k, v.version]));
   return state;
 }

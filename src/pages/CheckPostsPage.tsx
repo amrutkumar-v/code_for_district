@@ -52,6 +52,7 @@ import {
   type CheckPostStatus,
   type CheckPostVerificationStatus,
 } from '../types';
+import { useEditVersion } from '../lib/conflicts';
 
 type CheckPostsTab = 'registry' | 'weekly' | 'rosters' | 'audit';
 
@@ -178,6 +179,9 @@ export function CheckPostsPage() {
   const [extendDate, setExtendDate] = useState('');
   const [extendReason, setExtendReason] = useState('');
   const [extendError, setExtendError] = useState('');
+  useEditVersion(editingPost && `check_posts/${editingPost.id}`);
+  useEditVersion(extendTarget && `check_posts/${extendTarget.id}`);
+  useEditVersion(toggleTarget && `check_posts/${toggleTarget.id}`);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null
   );

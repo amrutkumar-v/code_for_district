@@ -2,8 +2,9 @@
 // Safe to re-run: migrations are additive and existing data is kept.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import pg from 'pg';
+import { migrate } from './migrate.mjs';
 
 const ENV = 'server/.env';
 const NAME = process.env.ECP_DB_CONTAINER ?? 'ecp-phase22-db';
@@ -47,11 +48,6 @@ for (let i = 0; ; i++) {
     await new Promise((r) => setTimeout(r, 3000));
   }
 }
-for (const file of readdirSync('server/migrations').sort()) {
-  await client.query(readFileSync(`server/migrations/${file}`, 'utf8'));
-  console.log('applied', file);
-}
-await client.query(`alter role ecp_engine password '${password(env.ECP_ENGINE_DATABASE_URL).replace(/'/g, '')}'`);
-await client.query(`alter role ecp_reader password '${password(env.ECP_READER_DATABASE_URL).replace(/'/g, '')}'`);
 await client.end();
+await migrate(env);
 console.log('Database ready.');

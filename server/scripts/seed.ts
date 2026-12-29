@@ -25,6 +25,8 @@ await transaction(db.engine, async (c) => {
   const users = [
     ...SAMPLE_USERS,
     ...(SAMPLE_USERS.some((u) => u.id === SAMPLE_ROSTER_MANAGER_USER.id) ? [] : [SAMPLE_ROSTER_MANAGER_USER]),
+    { id: 'usr-rev-1', name: 'Sample Revenue Officer', role: 'revenue_officer' as const, checkPostId: 'cp-1' },
+    { id: 'usr-exc-1', name: 'Sample Excise Officer', role: 'excise_officer' as const, checkPostId: 'cp-1' },
   ];
   for (const user of users) {
     await insert('users', user.id, user);

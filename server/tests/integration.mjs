@@ -4,6 +4,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
+import { versionTarget } from '../../src/lib/versionTargets.ts';
 
 const BASE = process.env.ECP_TEST_BASE ?? 'http://127.0.0.1:8797';
 const accounts = JSON.parse(readFileSync('server/.accounts.json', 'utf8'));
@@ -36,7 +37,15 @@ class Client {
     const type = res.headers.get('content-type') ?? '';
     return { status: res.status, headers: res.headers, body: type.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer()) };
   }
-  cmd(name, args, headers) { return this.req('POST', `/api/commands/${name}`, { args }, headers); }
+  /** Sends the version the client currently sees, as the web app does. Pass headers to override. */
+  async cmd(name, args, headers = {}) {
+    const target = versionTarget(name, args);
+    if (target && !('X-Record-Version' in headers)) {
+      const known = (await this.workspace())?.recordVersions ?? {};
+      headers = { ...headers, 'X-Record-Version': String(known[target] ?? 0) };
+    }
+    return this.req('POST', `/api/commands/${name}`, { args }, headers);
+  }
   workspace() { return this.req('GET', '/api/workspace').then((r) => r.body); }
 }
 
@@ -206,7 +215,7 @@ check('other posts do not see the message', !(await officer1.workspace()).coordM
 r = await officer2.cmd('submitReinforcementRequest', [{ checkPostId: 'cp-1', additionalOfficersNeeded: 1, reason: 'Sample surge', urgency: 'high', expectedDuration: '1 shift' }]);
 check('reinforcement request is pinned to own post', r.status === 200 && r.body.result.checkPostId === 'cp-2', JSON.stringify(r.body));
 
-check('snapshot carries record versions', (await supervisor.workspace()).recordVersions[incident.id] > Number(version));
+check('snapshot carries record versions', (await supervisor.workspace()).recordVersions['incidents/' + incident.id] > Number(version));
 
 // ---- 10. report
 const rep = (await supervisor.req('GET', '/api/reports/consolidated')).body;
@@ -225,6 +234,89 @@ const engine = new pg.Client({ connectionString: env.ECP_ENGINE_DATABASE_URL });
 check('audit log is append-only', await denied(engine, 'update ecp.audit_logs set doc = doc') && await denied(engine, 'delete from ecp.audit_logs'));
 check('inspections cannot be deleted by the app', await denied(engine, 'delete from ecp.inspections'));
 await engine.end();
+
+// ---- remaining provider contracts
+const g = (c, path) => c.req('GET', path);
+const geo = await g(supervisor, '/api/analytics/geo');
+check('GIS analytics reflects stored records', geo.status === 200 && geo.body.totals.inspectionsTotal > 0, JSON.stringify(geo.body).slice(0, 200));
+check('officer cannot read district analytics', (await g(officer1, '/api/analytics/geo')).status === 403);
+const staffing = await g(supervisor, '/api/deployments/summary');
+check('deployment summary is computed', staffing.status === 200 && typeof staffing.body === 'object', JSON.stringify(staffing.body).slice(0, 200));
+const insights = await g(supervisor, '/api/analytics/insights');
+check('insights endpoint returns insights and reviews', insights.status === 200 && Array.isArray(insights.body.insights) && typeof insights.body.reviews === 'object');
+const weekly = await g(supervisor, '/api/rosters/weekly');
+check('weekly rosters endpoint', weekly.status === 200 && Array.isArray(weekly.body.rosters) && Array.isArray(weekly.body.assignments));
+const est = await officer1.req('POST', '/api/routing/estimate', { originCheckpostId: 'cp-1', destinationCheckpostId: 'cp-2' });
+check('routing answers from storage or says no provider is configured', est.status === 503 ? est.body.code === 'ROUTING_NOT_CONFIGURED' : est.status === 200, JSON.stringify(est.body).slice(0, 200));
+const put = await admin.req('PUT', '/api/route-estimates/cp-1/cp-2', { reason: 'Surveyed road distance', estimate: { id: 'route-cp-1-cp-2', roadDistanceKm: 22.5, estimatedDurationMinutes: 40, source: 'admin_configured', calculatedAt: new Date().toISOString(), estimateQuality: 'high' } });
+const stored = (await g(admin, '/api/route-estimates')).body.items.find((e) => e.originCheckpostId === 'cp-1' && e.destinationCheckpostId === 'cp-2');
+check('route override is persisted', put.status === 200 && stored?.roadDistanceKm === 22.5, JSON.stringify(put.body));
+const after = await officer1.req('POST', '/api/routing/estimate', { originCheckpostId: 'cp-1', destinationCheckpostId: 'cp-2' });
+check('stored override is served as the estimate', after.status === 200 && after.body.roadDistanceKm === 22.5);
+const inspectionId = (await g(officer1, '/api/inspections?limit=1')).body.items[0].id;
+const ocr = await officer1.req('POST', `/api/inspections/${inspectionId}/ocr-reviews`, { review: { docType: 'driving_licence', scannedAt: new Date().toISOString(), assetMode: 'local_self_hosted', engineConfidence: null, confidenceNote: 'synthetic', fields: [], verificationSource: 'officer_confirmed_local_ocr' } });
+const reread = async () => (await g(officer1, `/api/inspections/${inspectionId}`)).body;
+check('OCR review is persisted on the inspection', ocr.status === 200 && (await reread()).ocrReviews?.some((r) => r.id === ocr.body.id), JSON.stringify(ocr.body));
+const ack = { previousInspectionIds: [], previousRefNos: [], windowMinutes: 30, classification: 'legitimate_subsequent_candidate' };
+const ackRes = await officer1.req('POST', `/api/inspections/${inspectionId}/duplicate-acknowledgement`, ack);
+check('duplicate acknowledgement is persisted once', ackRes.status === 200 && (await reread()).duplicateReview?.acknowledgedBy === 'usr-off-1' && (await officer1.req('POST', `/api/inspections/${inspectionId}/duplicate-acknowledgement`, ack)).status >= 400, JSON.stringify(ackRes.body));
+check('arrival on an unknown journey is refused', (await officer1.req('POST', '/api/journeys/none/arrivals', {})).status >= 400);
+
+// ---- account management
+const acct = (c, path, body) => c.req('POST', `/api/admin/accounts${path}`, body);
+check('non-administrator cannot manage accounts', (await acct(supervisor, '', { name: 'x y', username: 'intruder', role: 'admin' })).status === 403);
+let made = await acct(admin, '', { name: 'New Excise', username: 'newexcise', role: 'excise_officer', checkPostId: 'cp-2' });
+check('administrator creates a department account', made.status === 201 && made.body.temporaryPassword, JSON.stringify(made.body));
+check('duplicate username refused', (await acct(admin, '', { name: 'Again', username: 'newexcise', role: 'officer', checkPostId: 'cp-1' })).status === 409);
+const fresh = new Client();
+let step = (await fresh.req('POST', '/api/auth/login', { identifier: 'newexcise', password: made.body.temporaryPassword })).body;
+check('temporary password gives no session', step.passwordChangeRequired && !fresh.jar.ecp_session);
+const complete = (p) => fresh.req('POST', '/api/auth/password/complete', { challengeId: step.challengeId, newPassword: p });
+check('weak password refused', (await complete('short')).status === 422);
+check('temporary password cannot be kept', (await complete(made.body.temporaryPassword)).status === 422);
+let res = await complete('Sample-Excise-Pass-1');
+check('first sign-in sets a new password', res.status === 200 && res.body.role === 'excise_officer', JSON.stringify(res.body));
+const exciseView = await fresh.workspace();
+check('department account sees only its post and categories', exciseView.journeys.length === 0 && exciseView.incidents.every((i) => i.checkPostId === 'cp-2' && ['liquor', 'drugs'].includes(i.category)) && !exciseView.incidents.some((i) => i.id === incident.id));
+check('department account cannot submit inspections', (await fresh.cmd('submitInspection', [{ inspection: base('KA-14-XX-1') }])).status === 403);
+check('excise cannot add seizure to a cash incident', (await fresh.cmd('addSeizureItem', [{ incidentId: incident.id, category: 'cash', description: 'x', quantity: 1, unit: 'items' }])).status === 403);
+const newId = made.body.id;
+check('session is listed', (await admin.req('GET', '/api/admin/accounts')).body.items.find((a) => a.id === newId).sessions >= 1);
+await acct(admin, `/${newId}/deactivate`);
+check('deactivation ends sessions', (await fresh.req('GET', '/api/auth/me')).status === 401);
+check('deactivated account cannot sign in', (await fresh.req('POST', '/api/auth/login', { identifier: 'newexcise', password: 'Sample-Excise-Pass-1' })).status === 401);
+await acct(admin, `/${newId}/activate`);
+check('activation restores sign-in', (await fresh.req('POST', '/api/auth/login', { identifier: 'newexcise', password: 'Sample-Excise-Pass-1' })).status === 200);
+check('administrator cannot deactivate self', (await acct(admin, '/usr-adm-1/deactivate')).status === 422);
+
+// privileged account: forced password change, then authenticator enrolment, recovery code, password change
+made = await acct(admin, '', { name: 'Second Supervisor', username: 'newsup', role: 'supervisor' });
+const sup2 = new Client();
+step = (await sup2.req('POST', '/api/auth/login', { identifier: 'newsup', password: made.body.temporaryPassword })).body;
+step = (await sup2.req('POST', '/api/auth/password/complete', { challengeId: step.challengeId, newPassword: 'Sample-Supervisor-Pass-1' })).body;
+check('privileged account must enrol MFA', step.mfaEnrolRequired && !sup2.jar.ecp_session, JSON.stringify(step));
+const unbase32 = (t) => Buffer.from([...t].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('').match(/.{8}/g).map((b) => parseInt(b, 2)));
+const hex = unbase32(step.secret).toString('hex');
+check('wrong enrolment code refused', (await sup2.req('POST', '/api/auth/mfa/enrol', { challengeId: step.challengeId, code: totp(hex, 40) })).status === 401);
+res = await sup2.req('POST', '/api/auth/mfa/enrol', { challengeId: step.challengeId, code: totp(hex) });
+check('enrolment signs in and returns recovery codes', res.status === 200 && res.body.recoveryCodes?.length === 8, JSON.stringify(res.body));
+const [code] = res.body.recoveryCodes;
+const viaRecovery = async () => {
+  const c = new Client();
+  const ch = (await c.req('POST', '/api/auth/login', { identifier: 'newsup', password: 'Sample-Supervisor-Pass-1' })).body;
+  return { client: c, status: (await c.req('POST', '/api/auth/mfa/verify', { challengeId: ch.challengeId, code })).status };
+};
+const second = await viaRecovery();
+check('recovery code works once', second.status === 200 && (await viaRecovery()).status === 401);
+check('wrong current password refused', (await sup2.req('POST', '/api/auth/password', { currentPassword: 'nope', newPassword: 'Another-Long-Pass-22' })).status === 422);
+check('password change succeeds', (await sup2.req('POST', '/api/auth/password', { currentPassword: 'Sample-Supervisor-Pass-1', newPassword: 'Another-Long-Pass-22' })).status === 204);
+check('password change keeps this session, ends others', (await sup2.req('GET', '/api/auth/me')).status === 200 && (await second.client.req('GET', '/api/auth/me')).status === 401);
+await acct(admin, `/${made.body.id}/reset-mfa`);
+check('MFA reset signs the account out', (await sup2.req('GET', '/api/auth/me')).status === 401);
+made = await acct(admin, `/${newId}/reset-password`);
+check('password reset issues a new temporary password', Boolean(made.body.temporaryPassword) && (await fresh.req('POST', '/api/auth/login', { identifier: 'newexcise', password: 'Sample-Excise-Pass-1' })).status === 401);
+const engineRows = await (async () => { const c = new pg.Client({ connectionString: env.ECP_ENGINE_DATABASE_URL }); await c.connect(); const r = await c.query("select distinct action from ecp.security_audit where action like 'account.%' or action like 'auth.password%'"); await c.end(); return r.rows.map((x) => x.action); })();
+check('account changes are audited', ['account.create', 'account.deactivate', 'account.activate', 'account.reset-password', 'account.reset-mfa', 'auth.password.change', 'account.denied'].every((a) => engineRows.includes(a)), engineRows.join());
 
 // ---- logout and lockout
 await officer1.req('POST', '/api/auth/logout');

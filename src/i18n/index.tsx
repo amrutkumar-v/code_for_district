@@ -1,3 +1,6 @@
+import { isBackendMode } from '../config/env';
+import { apiClient } from '../lib/apiClient';
+import { useAppStore } from '../store';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { EN_MESSAGES, type TranslationKey } from './en';
 import { KN_MESSAGES } from './kn';
@@ -84,18 +87,31 @@ const I18nContext = createContext<I18nContextValue | null>(null);
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<AppLanguage>(() => readStoredLanguage());
 
-  const setLang = useCallback((next: AppLanguage) => {
-    setLangState(next);
-    writeStoredLanguage(next);
-  }, []);
+  // BACKEND: the choice belongs to the account, so it follows the officer to another device.
+  const accountId = useAppStore((s) => (isBackendMode() && s.sessionStatus === 'authenticated' ? s.currentUser?.id : undefined));
 
-  const toggleLang = useCallback(() => {
-    setLangState((prev) => {
-      const next: AppLanguage = prev === 'en' ? 'kn' : 'en';
+  const setLang = useCallback(
+    (next: AppLanguage) => {
+      setLangState(next);
       writeStoredLanguage(next);
-      return next;
-    });
-  }, []);
+      if (accountId) void apiClient.put('/api/users/me/preferences', { language: next }).catch(() => undefined);
+    },
+    [accountId]
+  );
+
+  const toggleLang = useCallback(() => setLang(lang === 'en' ? 'kn' : 'en'), [lang, setLang]);
+
+  useEffect(() => {
+    if (!accountId) return;
+    void apiClient
+      .get<{ language?: string }>('/api/users/me/preferences')
+      .then(({ language }) => {
+        if (language !== 'en' && language !== 'kn') return;
+        setLangState(language);
+        writeStoredLanguage(language);
+      })
+      .catch(() => undefined);
+  }, [accountId]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {

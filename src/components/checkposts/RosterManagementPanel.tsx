@@ -34,6 +34,7 @@ import {
   type StaffRoleCode,
 } from '../../types';
 import { Badge, Button, Card, Input, Modal, Select, type BadgeVariant } from '../ui';
+import { useEditVersion } from '../../lib/conflicts';
 
 const ROSTER_BADGE: Record<RosterStatus, BadgeVariant> = {
   draft: 'amber',
@@ -211,11 +212,16 @@ export function RosterManagementPanel() {
     active: true,
     availability: 'available',
   });
+  useEditVersion(personnelOpen && pDraft.id ? `personnel_records/${pDraft.id}` : null);
+  useEditVersion(removeTarget && `roster_assignments/${removeTarget.id}`);
+  useEditVersion(publishOpen && selectedRosterId ? `weekly_rosters/${selectedRosterId}` : null);
 
   // Admin: Shifts & 6-Role Requirements modal
   const [configOpen, setConfigOpen] = useState(false);
   const [shiftDraft, setShiftDraft] = useState<ShiftDefinition[]>(shiftDefinitions);
   const [roleDraft, setRoleDraft] = useState<Record<StaffRoleCode, number>>(roleRequirements.counts);
+  useEditVersion(configOpen ? 'settings/roleRequirements' : null);
+  useEditVersion(configOpen ? 'shift_definitions/*' : null);
   const [configError, setConfigError] = useState('');
 
   const visibleRoles = useMemo(

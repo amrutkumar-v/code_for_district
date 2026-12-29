@@ -1,3 +1,4 @@
+import { QueuedOfflineError } from '../lib/offline';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -1704,6 +1705,8 @@ export function InspectPage() {
         hasVideo: Boolean(videoItem),
       });
     } catch (err) {
+      // Queued offline: the queue now owns the record, so clear the form to avoid a second submission.
+      if (err instanceof QueuedOfflineError) await resetForm(false);
       setSubmitError(
         err instanceof Error
           ? err.message

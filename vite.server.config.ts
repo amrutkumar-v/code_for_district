@@ -8,6 +8,6 @@ export default defineConfig({
     ssr: true,
     outDir: 'server/dist',
     target: 'node22',
-    rollupOptions: { input: { main: 'server/src/main.ts', seed: 'server/scripts/seed.ts' } },
+    rollupOptions: { input: { main: 'server/src/main.ts', seed: 'server/scripts/seed.ts', 'bootstrap-admin': 'server/scripts/bootstrap-admin.ts' } },
   },
 });

@@ -2,11 +2,13 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import { promisify } from 'node:util';
 import type { IncomingMessage } from 'node:http';
 import type { User } from '../../src/types';
+import { checkPasswordStrength, newRecoveryCodes, recoveryHash, revokeSessions, startEnrolment } from './accounts';
 import { HttpError, transaction, type Db } from './db';
 
 const scryptAsync = promisify(scrypt) as (p: string, s: Buffer, n: number) => Promise<Buffer>;
 const SESSION_HOURS = 8;
 const PRIVILEGED = new Set(['admin', 'supervisor', 'station_roster_manager']);
+const LOGIN_LIMIT = Number(process.env.ECP_LOGIN_LIMIT_PER_MINUTE ?? 30);
 const sha = (v: string) => createHash('sha256').update(v).digest('hex');
 
 export async function hashPassword(password: string): Promise<string> {
@@ -104,13 +106,57 @@ export function securityLog(db: Db, actor: string | null, action: string, ok: bo
   );
 }
 
-export async function login(db: Db, identifier: unknown, password: unknown, ip: string) {
+async function challenge(db: Db, userId: string, purpose: 'mfa' | 'password' | 'enrol'): Promise<string> {
+  const id = randomBytes(24).toString('base64url');
+  await db.engine.query(
+    `insert into ecp.mfa_challenges (id, user_id, purpose, expires_at) values ($1,$2,$3, now() + interval '10 minutes')`,
+    [id, userId, purpose]
+  );
+  return id;
+}
+
+/** What still stands between a correct password and a session. */
+async function nextStep(db: Db, key: Buffer, userId: string, ip: string) {
+  const { rows } = await db.engine.query(
+    'select c.*, u.doc from ecp.credentials c join ecp.users u on u.id = c.user_id where c.user_id = $1 and c.active',
+    [userId]
+  );
+  const account = rows[0];
+  if (!account) throw new HttpError(401, 'INVALID_CREDENTIALS', 'Sign-in failed.');
+  if (account.must_change_password) {
+    return { challenge: { passwordChangeRequired: true, challengeId: await challenge(db, userId, 'password') } };
+  }
+  if (PRIVILEGED.has(account.doc.role)) {
+    if (!account.totp_secret_enc) {
+      return {
+        challenge: {
+          mfaEnrolRequired: true,
+          challengeId: await challenge(db, userId, 'enrol'),
+          ...(await startEnrolment(db, key, userId, account.username)),
+        },
+      };
+    }
+    return {
+      challenge: {
+        mfaRequired: true,
+        challengeId: await challenge(db, userId, 'mfa'),
+        method: 'totp',
+        message: 'Enter the 6-digit code from your authenticator, or a recovery code.',
+      },
+    };
+  }
+  const session = await openSession(db, userId);
+  await securityLog(db, userId, 'auth.login', true, ip);
+  return { user: account.doc as User, session };
+}
+
+export async function login(db: Db, key: Buffer, identifier: unknown, password: unknown, ip: string) {
   if (typeof identifier !== 'string' || typeof password !== 'string' || !identifier || password.length > 200) {
     throw new HttpError(422, 'VALIDATION', 'Enter your username and password.');
   }
-  rateLimit(`login:${ip}`, 30, 60_000);
+  rateLimit(`login:${ip}`, LOGIN_LIMIT, 60_000);
   const { rows } = await db.engine.query(
-    `select c.*, u.doc from ecp.credentials c join ecp.users u on u.id = c.user_id where c.username = $1 and c.active`,
+    'select * from ecp.credentials where username = $1 and active',
     [identifier.toLowerCase()]
   );
   const account = rows[0];
@@ -129,42 +175,59 @@ export async function login(db: Db, identifier: unknown, password: unknown, ip: 
     throw new HttpError(401, 'INVALID_CREDENTIALS', 'Sign-in failed. Check your details, or wait 15 minutes if the account is locked.');
   }
   await db.engine.query('update ecp.credentials set failed_count = 0, locked_until = null where user_id = $1', [account.user_id]);
-  if (PRIVILEGED.has(account.doc.role)) {
-    if (!account.totp_secret_enc) throw new HttpError(403, 'MFA_NOT_ENROLLED', 'This privileged account has no authenticator enrolled.');
-    const challengeId = randomBytes(24).toString('base64url');
-    await db.engine.query(
-      `insert into ecp.mfa_challenges (id, user_id, expires_at) values ($1,$2, now() + interval '5 minutes')`,
-      [challengeId, account.user_id]
-    );
-    return { challenge: { mfaRequired: true as const, challengeId, method: 'totp' as const, message: 'Enter the 6-digit code from your authenticator.' } };
-  }
-  const session = await openSession(db, account.user_id);
-  await securityLog(db, account.user_id, 'auth.login', true, ip);
-  return { user: account.doc as User, session };
+  return nextStep(db, key, account.user_id, ip);
 }
 
-export async function verifyMfa(db: Db, key: Buffer, challengeId: unknown, code: unknown, ip: string) {
-  rateLimit(`mfa:${ip}`, 30, 60_000);
-  const invalid = new HttpError(401, 'INVALID_CODE', 'That code is not valid. Sign in again if it keeps failing.');
-  if (typeof challengeId !== 'string' || typeof code !== 'string' || !/^\d{6}$/.test(code)) throw invalid;
-  // Attempt counting must survive a rejected code, so failures are returned (not thrown) inside the transaction.
-  const user = await transaction(db.engine, async (client) => {
+/** Runs `check` against a live challenge; a failed check counts as an attempt and survives the rejection. */
+async function useChallenge<T>(
+  db: Db,
+  challengeId: unknown,
+  purpose: string,
+  check: (client: import('pg').PoolClient, row: Record<string, never>) => Promise<T | null>
+): Promise<T | null> {
+  if (typeof challengeId !== 'string') return null;
+  return transaction(db.engine, async (client) => {
     const { rows } = await client.query(
-      `select m.*, c.totp_secret_enc, c.totp_last_step, u.doc from ecp.mfa_challenges m
-         join ecp.credentials c on c.user_id = m.user_id join ecp.users u on u.id = m.user_id
-        where m.id = $1 and m.consumed_at is null and m.expires_at > now() and m.attempts < 5 for update of m, c`,
+      `select m.*, c.username, c.password_hash, c.totp_secret_enc, c.totp_pending_enc, c.totp_last_step, c.recovery_codes, u.doc
+         from ecp.mfa_challenges m
+         join ecp.credentials c on c.user_id = m.user_id and c.active join ecp.users u on u.id = m.user_id
+        where m.id = $1 and m.purpose = $2 and m.consumed_at is null and m.expires_at > now() and m.attempts < 5
+        for update of m, c`,
+      [challengeId, purpose]
+    );
+    if (!rows[0]) return null;
+    const result = await check(client, rows[0]);
+    await client.query(
+      result === null
+        ? 'update ecp.mfa_challenges set attempts = attempts + 1 where id = $1'
+        : 'update ecp.mfa_challenges set consumed_at = now() where id = $1',
       [challengeId]
     );
-    const row = rows[0];
-    if (!row) return null;
-    const now = Math.floor(Date.now() / 30_000);
-    const secret = decryptSecret(row.totp_secret_enc, key);
-    const step = [now, now - 1, now + 1].find((s) => totp(secret, s) === code);
-    if (step === undefined || (row.totp_last_step && step <= Number(row.totp_last_step))) {
-      await client.query('update ecp.mfa_challenges set attempts = attempts + 1 where id = $1', [challengeId]);
-      return null;
+    return result;
+  });
+}
+
+const matchingStep = (secret: Buffer, code: string, lastStep: unknown) => {
+  const now = Math.floor(Date.now() / 30_000);
+  const step = [now, now - 1, now + 1].find((s) => totp(secret, s) === code);
+  return step === undefined || (lastStep && step <= Number(lastStep)) ? null : step;
+};
+
+export async function verifyMfa(db: Db, key: Buffer, challengeId: unknown, code: unknown, ip: string) {
+  rateLimit(`mfa:${ip}`, LOGIN_LIMIT, 60_000);
+  const invalid = new HttpError(401, 'INVALID_CODE', 'That code is not valid. Sign in again if it keeps failing.');
+  if (typeof code !== 'string' || !/^(\d{6}|[0-9a-f]{5}-[0-9a-f]{5})$/.test(code.trim())) throw invalid;
+  const value = code.trim();
+  const user = await useChallenge(db, challengeId, 'mfa', async (client, row: Record<string, never>) => {
+    if (value.includes('-')) {
+      const used = await client.query(
+        'update ecp.credentials set recovery_codes = array_remove(recovery_codes, $2) where user_id = $1 and $2 = any(recovery_codes)',
+        [row.user_id, recoveryHash(value)]
+      );
+      return used.rowCount ? (row.doc as User) : null;
     }
-    await client.query('update ecp.mfa_challenges set consumed_at = now() where id = $1', [challengeId]);
+    const step = matchingStep(decryptSecret(row.totp_secret_enc, key), value, row.totp_last_step);
+    if (step === null) return null;
     await client.query('update ecp.credentials set totp_last_step = $2 where user_id = $1', [row.user_id, step]);
     return row.doc as User;
   });
@@ -173,8 +236,59 @@ export async function verifyMfa(db: Db, key: Buffer, challengeId: unknown, code:
     throw invalid;
   }
   const session = await openSession(db, user.id);
-  await securityLog(db, user.id, 'auth.mfa', true, ip);
+  await securityLog(db, user.id, value.includes('-') ? 'auth.mfa.recovery_code' : 'auth.mfa', true, ip);
   return { user, session };
+}
+
+export async function completeEnrolment(db: Db, key: Buffer, challengeId: unknown, code: unknown, ip: string) {
+  rateLimit(`mfa:${ip}`, LOGIN_LIMIT, 60_000);
+  const recovery = newRecoveryCodes();
+  const user = await useChallenge(db, challengeId, 'enrol', async (client, row: Record<string, never>) => {
+    if (typeof code !== 'string' || !row.totp_pending_enc) return null;
+    const step = matchingStep(decryptSecret(row.totp_pending_enc, key), code.trim(), null);
+    if (step === null) return null;
+    await client.query(
+      `update ecp.credentials set totp_secret_enc = totp_pending_enc, totp_pending_enc = null,
+         totp_last_step = $2, recovery_codes = $3 where user_id = $1`,
+      [row.user_id, step, recovery.hashes]
+    );
+    return row.doc as User;
+  });
+  if (!user) throw new HttpError(401, 'INVALID_CODE', 'That code is not valid. Check the authenticator and try again.');
+  const session = await openSession(db, user.id);
+  await securityLog(db, user.id, 'auth.mfa.enrolled', true, ip);
+  return { user, session, recoveryCodes: recovery.codes };
+}
+
+/** First sign-in or after an administrator reset. */
+export async function completePasswordChange(db: Db, key: Buffer, challengeId: unknown, password: unknown, ip: string) {
+  rateLimit(`login:${ip}`, LOGIN_LIMIT, 60_000);
+  const userId = await useChallenge(db, challengeId, 'password', async (client, row: Record<string, never>) => {
+    const chosen = checkPasswordStrength(password, row.username);
+    if (await passwordMatches(chosen, row.password_hash)) {
+      throw new HttpError(422, 'WEAK_PASSWORD', 'Choose a password different from the temporary one.');
+    }
+    await client.query('update ecp.credentials set password_hash = $2, must_change_password = false where user_id = $1', [
+      row.user_id, await hashPassword(chosen),
+    ]);
+    return row.user_id as string;
+  });
+  if (!userId) throw new HttpError(401, 'EXPIRED', 'This step expired. Sign in again.');
+  await securityLog(db, userId, 'auth.password.set', true, ip);
+  return nextStep(db, key, userId, ip);
+}
+
+export async function changePassword(db: Db, session: Session, current: unknown, next: unknown, ip: string) {
+  rateLimit(`password:${session.user.id}`, 5, 15 * 60_000);
+  const { rows } = await db.engine.query('select username, password_hash from ecp.credentials where user_id = $1', [session.user.id]);
+  if (typeof current !== 'string' || current.length > 200 || !(await passwordMatches(current, rows[0].password_hash))) {
+    await securityLog(db, session.user.id, 'auth.password.change', false, ip);
+    throw new HttpError(422, 'VALIDATION', 'The current password is not correct.');
+  }
+  const chosen = checkPasswordStrength(next, rows[0].username);
+  await db.engine.query('update ecp.credentials set password_hash = $2 where user_id = $1', [session.user.id, await hashPassword(chosen)]);
+  await revokeSessions(db.engine, session.user.id, session.tokenHash);
+  await securityLog(db, session.user.id, 'auth.password.change', true, ip);
 }
 
 export function logout(db: Db, tokenHash: string) {

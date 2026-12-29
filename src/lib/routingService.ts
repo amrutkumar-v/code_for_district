@@ -1,3 +1,5 @@
+import { isBackendMode } from '../config/env';
+import { apiClient } from './apiClient';
 import type {
   CheckPost,
   CheckpostRouteEstimate,
@@ -110,6 +112,17 @@ export const osrmAdapter: RoutingProviderAdapter = {
   },
 };
 
+/** BACKEND mode: the server asks the authorised router; the browser never calls a public one. */
+export const serverAdapter: RoutingProviderAdapter = {
+  id: 'authorized_provider',
+  label: 'Authorised road router',
+  fetchEstimate: (req) =>
+    apiClient.post<CheckpostRouteEstimate>('/api/routing/estimate', {
+      originCheckpostId: req.originCheckpostId,
+      destinationCheckpostId: req.destinationCheckpostId,
+    }),
+};
+
 /** Adapter placeholder for future self-hosted Valhalla deployment. */
 export const valhallaAdapter: RoutingProviderAdapter = {
   id: 'valhalla',
@@ -180,7 +193,7 @@ export async function resolveRouteEstimate(options: {
     estimates,
     forceRefresh = false,
     skipNetwork = false,
-    provider = osrmAdapter,
+    provider = isBackendMode() ? serverAdapter : osrmAdapter,
   } = options;
 
   const existing = findLocalRouteEstimate(originPost.id, destPost.id, estimates);

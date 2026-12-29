@@ -1,6 +1,8 @@
 import type { UserRole } from '../types';
 
 export const ROLE_HOME: Record<UserRole, string> = {
+  revenue_officer: '/incidents',
+  excise_officer: '/incidents',
   officer: '/inspect',
   station_roster_manager: '/checkposts?tab=rosters',
   supervisor: '/dashboard',
@@ -8,6 +10,8 @@ export const ROLE_HOME: Record<UserRole, string> = {
 };
 
 export const ROLE_LABELS: Record<UserRole, string> = {
+  revenue_officer: 'Revenue Department',
+  excise_officer: 'Excise Department',
   officer: 'Check Post Officer',
   station_roster_manager: 'Station Roster Manager',
   supervisor: 'Senior Officer',
@@ -49,7 +53,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/incidents',
     label: 'Incidents',
     group: 'monitoring',
-    roles: ['supervisor', 'admin'],
+    roles: ['supervisor', 'admin', 'revenue_officer', 'excise_officer'],
     icon: 'incidents',
   },
   {
@@ -92,8 +96,8 @@ export const NAV_ITEMS: NavItemConfig[] = [
 export const ROUTE_ACCESS = {
   dashboard: ['supervisor', 'admin'] as UserRole[],
   map: ['supervisor', 'admin'] as UserRole[],
-  incidents: ['supervisor', 'admin'] as UserRole[],
-  incidentDetail: ['supervisor', 'admin', 'officer'] as UserRole[],
+  incidents: ['supervisor', 'admin', 'revenue_officer', 'excise_officer'] as UserRole[],
+  incidentDetail: ['supervisor', 'admin', 'officer', 'revenue_officer', 'excise_officer'] as UserRole[],
   reports: ['supervisor', 'admin', 'station_roster_manager'] as UserRole[],
   inspect: ['officer', 'admin'] as UserRole[],
   history: ['officer', 'supervisor', 'admin'] as UserRole[],

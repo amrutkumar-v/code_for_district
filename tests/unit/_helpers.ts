@@ -8,8 +8,8 @@ export const ROUTE_TYPES_EXTENDED: [
 ][] = [
   ['dashboard', ['supervisor', 'admin']],
   ['map', ['supervisor', 'admin']],
-  ['incidents', ['supervisor', 'admin']],
-  ['incidentDetail', ['supervisor', 'admin', 'officer']],
+  ['incidents', ['supervisor', 'admin', 'revenue_officer', 'excise_officer']],
+  ['incidentDetail', ['supervisor', 'admin', 'officer', 'revenue_officer', 'excise_officer']],
   ['reports', ['supervisor', 'admin', 'station_roster_manager']],
   ['inspect', ['officer', 'admin']],
   ['history', ['officer', 'supervisor', 'admin']],

@@ -60,8 +60,10 @@ export async function authorizeMedia(db: Db, user: User, id: string) {
   const { rows } = await db.engine.query('select * from ecp.media where id = $1', [id]);
   const media = rows[0];
   let allowed = Boolean(media) && (media.uploaded_by === user.id || user.role === 'admin' || user.role === 'supervisor');
-  if (media && !allowed && user.role === 'officer' && user.checkPostId) {
-    if (media.check_post_id === user.checkPostId) allowed = true;
+  // Department accounts reach only evidence linked to records their row-level security shows them.
+  const scoped = ['officer', 'revenue_officer', 'excise_officer'].includes(user.role);
+  if (media && !allowed && scoped && user.checkPostId) {
+    if (user.role === 'officer' && media.check_post_id === user.checkPostId) allowed = true;
     else {
       const snapshot = await transaction(db.reader, (c) => readSnapshot(c, user));
       allowed = JSON.stringify([snapshot.inspections, snapshot.incidents]).includes(id);

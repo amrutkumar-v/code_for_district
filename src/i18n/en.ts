@@ -42,10 +42,14 @@ export const EN_MESSAGES = {
   'app.notifications.viewIncidents': 'Open Incidents Queue',
 
   // Roles
+  'role.revenue_officer': 'Revenue Department',
+  'role.excise_officer': 'Excise Department',
   'role.officer': 'Check Post Officer',
   'role.station_roster_manager': 'Station Roster Manager',
   'role.supervisor': 'Senior Officer',
   'role.admin': 'Administrator',
+  'role.short.revenue_officer': 'Revenue',
+  'role.short.excise_officer': 'Excise',
   'role.short.officer': 'Officer',
   'role.short.station_roster_manager': 'Roster Mgr',
   'role.short.supervisor': 'Supervisor',
@@ -149,6 +153,8 @@ export const EN_MESSAGES = {
   'login.roleDesc.officer': 'Record vehicle inspections and report suspected violations',
   'login.roleDesc.station_roster_manager': 'Manage weekly shifts and rosters for authorized police stations',
   'login.roleDesc.supervisor': 'Monitor check posts, incidents, map view, and reports',
+  'login.roleDesc.revenue_officer': 'Cash and goods incidents at an assigned check post',
+  'login.roleDesc.excise_officer': 'Liquor and drug incidents at an assigned check post',
   'login.roleDesc.admin': 'Manage user roles, check posts, and system settings',
   'login.specificAccount': 'Or choose a specific account',
   'login.roleFilter': 'Role',

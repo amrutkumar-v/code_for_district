@@ -188,6 +188,30 @@ export class OfflineSyncQueue {
   private readonly nowFn: () => number;
   private readonly jitterFn: () => number;
   private inFlightFlush = false;
+  private lock: Promise<unknown> = Promise.resolve();
+
+  /** One read-modify-write at a time, so an enqueue during a flush is never overwritten. */
+  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.lock.then(work, work);
+    this.lock = run.catch(() => undefined);
+    return run;
+  }
+
+  private persist(changed: SyncQueueItem[]): Promise<void> {
+    const byId = new Map(changed.map((i) => [i.mutationId, i]));
+    return this.exclusive(async () => {
+      const current = await this.storage.loadAll();
+      await this.storage.saveAll(current.map((i) => byId.get(i.mutationId) ?? i));
+    });
+  }
+
+  /** Drops one of the caller's own unsent changes. */
+  discard(mutationId: string, userId: string): Promise<void> {
+    return this.exclusive(async () => {
+      const items = await this.storage.loadAll();
+      await this.storage.saveAll(items.filter((i) => i.mutationId !== mutationId || i.ownerUserId !== userId));
+    });
+  }
 
   constructor(options?: {
     storage?: SyncStorageBackend;
@@ -213,6 +237,7 @@ export class OfflineSyncQueue {
       );
     }
 
+    return this.exclusive(async () => {
     const items = await this.storage.loadAll();
     const key = input.idempotencyKey ?? generateIdempotencyKey('mut');
     // Prevent duplicate enqueue with the same idempotencyKey inside the same account
@@ -243,6 +268,7 @@ export class OfflineSyncQueue {
     items.push(record);
     await this.storage.saveAll(items);
     return record;
+    });
   }
 
   async listForUser(userId: string): Promise<SyncQueueItem[]> {
@@ -357,7 +383,8 @@ export class OfflineSyncQueue {
     this.inFlightFlush = true;
 
     try {
-      const items = await this.storage.loadAll();
+      // A send interrupted by a reload is retried; the idempotency key stops a second effect.
+      const items = (await this.storage.loadAll()).map((i) => (i.status === 'syncing' ? { ...i, status: 'pending' as const } : i));
       const now = this.nowFn();
 
       for (let i = 0; i < items.length; i += 1) {
@@ -372,7 +399,7 @@ export class OfflineSyncQueue {
         if (!options?.ignoreBackoff && item.nextRetryAtMs > now) continue;
 
         items[i] = { ...item, status: 'syncing', updatedAt: new Date(now).toISOString() };
-        await this.storage.saveAll(items);
+        await this.persist([items[i]]);
 
         result.processed += 1;
         const outcome = await dispatch(items[i]);
@@ -449,7 +476,7 @@ export class OfflineSyncQueue {
         }
       }
 
-      await this.storage.saveAll(items);
+      await this.persist(items);
       return result;
     } finally {
       this.inFlightFlush = false;

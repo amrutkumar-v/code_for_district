@@ -27,6 +27,7 @@ import {
   DocumentVerificationList,
   MaskedSensitiveValue,
 } from '../components/field/DocumentVerificationList';
+import { DEPARTMENT_CATEGORIES } from '../lib/departments';
 import { SeizureCustodyPanel } from '../components/seizure/SeizureCustodyPanel';
 import { useI18n } from '../i18n';
 import {
@@ -127,8 +128,10 @@ export function IncidentDetailPage() {
   const canManage =
     currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
 
-  const backPath = canManage ? '/incidents' : '/history';
-  const backLabel = canManage ? t('incidentDetail.backIncidents') : t('incidentDetail.backHistory');
+  // Department accounts have the incident list but no inspection history.
+  const fromList = canManage || Boolean(currentUser && DEPARTMENT_CATEGORIES[currentUser.role]);
+  const backPath = fromList ? '/incidents' : '/history';
+  const backLabel = fromList ? t('incidentDetail.backIncidents') : t('incidentDetail.backHistory');
 
   if (!incident) {
     return (

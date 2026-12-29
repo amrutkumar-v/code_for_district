@@ -34,6 +34,7 @@ import {
 } from '../../types';
 import { formatDateTime } from './commandUtils';
 import { Badge, Button, Card, Input, Modal, Select, StatStrip } from '../ui';
+import { useEditVersion } from '../../lib/conflicts';
 
 const REVIEW_BADGE: Record<InsightReviewStatus, 'amber' | 'navy' | 'neutral' | 'cleared'> = {
   open: 'amber',
@@ -68,6 +69,7 @@ export function OperationalInsightsPanel() {
 
   // Review / Dismiss / Resolve modal state
   const [reviewTarget, setReviewTarget] = useState<OperationalInsight | null>(null);
+  useEditVersion(reviewTarget && `insight_reviews/${reviewTarget.dedupKey}`);
   const [targetStatus, setTargetStatus] = useState<InsightReviewStatus>('reviewed');
   const [reviewNote, setReviewNote] = useState('');
   const [dismissReason, setDismissReason] = useState('');

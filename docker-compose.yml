@@ -1,0 +1,53 @@
+# Single-host deployment: PostgreSQL/PostGIS, a one-shot migration, then the application on loopback
+# for a TLS-terminating reverse proxy. Provide the variables in an untracked .env file next to this one;
+# docs/phase22/SETUP_AND_DEPLOYMENT.md lists them.
+x-app-env: &app-env
+  ECP_ENVIRONMENT: ${ECP_ENVIRONMENT:-production}
+  ECP_ENGINE_DATABASE_URL: postgres://ecp_engine:${ECP_ENGINE_PASSWORD:?set it}@db:5432/ecp
+  ECP_READER_DATABASE_URL: postgres://ecp_reader:${ECP_READER_PASSWORD:?set it}@db:5432/ecp
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ecp
+      POSTGRES_PASSWORD: ${ECP_DB_ADMIN_PASSWORD:?set it}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d ecp -h 127.0.0.1']
+      interval: 5s
+      retries: 30
+
+  migrate:
+    build: .
+    command: ['node', 'server/scripts/migrate.mjs']
+    environment:
+      <<: *app-env
+      ECP_ADMIN_DATABASE_URL: postgres://postgres:${ECP_DB_ADMIN_PASSWORD}@db:5432/ecp
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      ECP_MFA_KEY: ${ECP_MFA_KEY:?set it}
+      ECP_URL_SECRET: ${ECP_URL_SECRET:?set it}
+      ECP_TRUST_PROXY: 'true'
+      ECP_ROUTING_URL: ${ECP_ROUTING_URL:-}
+      ECP_ROUTING_TOKEN: ${ECP_ROUTING_TOKEN:-}
+    ports:
+      - '127.0.0.1:8797:8797'
+    volumes:
+      - evidence:/data/evidence
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db-data:
+  evidence:

@@ -115,6 +115,8 @@ import {
   type VehicleJourney,
   type VehicleType,
 } from './types';
+import { knownVersions } from './lib/versionTargets';
+import type { OcrReviewRecord, DuplicateReviewAcknowledgement } from './types';
 import {
   ENV_CONFIG,
   assertDemoModeOnly,
@@ -935,6 +937,11 @@ export interface SubmitInspectionResult {
   journeyOutcome?: JourneyActionOutcome;
 }
 
+export type ArrivalInput = Omit<JourneyContinueAction, 'kind'> & {
+  checkpostId: string;
+  inspectionId?: string | null;
+};
+
 export type NewCheckPostInput = Omit<CheckPost, 'id'> &
   Partial<Pick<CheckPost, 'id'>>;
 
@@ -1006,6 +1013,9 @@ export interface AppStoreState {
   updateUser: (id: string, patch: UserPatch) => User | null;
   addInspection: (input: NewInspectionInput) => Inspection;
   submitInspection: (input: SubmitInspectionInput) => SubmitInspectionResult;
+  recordJourneyArrival: (input: ArrivalInput) => JourneyActionOutcome | null;
+  attachOcrReview: (input: { inspectionId: string; review: OcrReviewRecord }) => OcrReviewRecord | null;
+  acknowledgeDuplicateInspection: (input: { inspectionId: string; ack: DuplicateReviewAcknowledgement }) => DuplicateReviewAcknowledgement | null;
   addIncident: (input: NewIncidentInput) => Incident;
   updateIncident: (
     id: string,
@@ -2117,7 +2127,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     },
     hydrateBackendSnapshot: (snapshot) => {
       set({
-        recordVersions: snapshot.recordVersions,
+        recordVersions: (knownVersions.current = snapshot.recordVersions ?? {}),
         users: snapshot.users,
         checkPosts: snapshot.checkPosts,
         inspections: snapshot.inspections,
@@ -2224,6 +2234,85 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       };
       commitSharedData(next);
       return record;
+    },
+
+    recordJourneyArrival: ({ checkpostId, inspectionId, ...action }) => {
+      const latest = readSharedData();
+      const journey = latest.journeys.find((j) => j.id === action.journeyId);
+      const actor = get().currentUser;
+      if (!journey || !actor) return null;
+      const mutated = applyJourneyMutation(
+        latest,
+        actor.id,
+        new Date().toISOString(),
+        checkpostId,
+        journey.displayVehicleNumber ?? journey.vehicleNumber,
+        inspectionId ?? null,
+        { ...action, kind: 'continue' }
+      );
+      commitSharedData({
+        ...latest,
+        journeys: mutated.journeys,
+        journeyEvents: mutated.journeyEvents,
+        journeyAlerts: mutated.journeyAlerts,
+        journeyLegs: mutated.journeyLegs,
+        travelTimeAnomalies: mutated.travelTimeAnomalies,
+        recentJourneyRealtimeEvents: prependRealtimeEvents(latest.recentJourneyRealtimeEvents, mutated.realtimeEvents),
+      });
+      return mutated.outcome;
+    },
+
+    attachOcrReview: ({ inspectionId, review }) => {
+      const latest = readSharedData();
+      const inspection = latest.inspections.find((i) => i.id === inspectionId);
+      const actor = get().currentUser;
+      if (!inspection || !actor) return null;
+      const saved: OcrReviewRecord = { ...review, id: createId('ocr'), reviewedBy: actor.id, reviewedAt: new Date().toISOString() };
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: saved.reviewedAt,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'ocr_review',
+        entityId: inspection.id,
+        checkPostId: inspection.checkPostId,
+        action: 'ocr.reviewed',
+        summary: `Local OCR review (${saved.docType}) added to ${inspection.refNo} (not government-verified; sensitive values omitted).`,
+        source: 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        inspections: latest.inspections.map((i) => (i.id === inspectionId ? { ...i, ocrReviews: [...(i.ocrReviews ?? []), saved] } : i)),
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return saved;
+    },
+
+    acknowledgeDuplicateInspection: ({ inspectionId, ack }) => {
+      const latest = readSharedData();
+      const inspection = latest.inspections.find((i) => i.id === inspectionId);
+      const actor = get().currentUser;
+      if (!inspection || !actor) return null;
+      if (inspection.duplicateReview) throw new Error('This inspection already has a duplicate acknowledgement.');
+      const saved: DuplicateReviewAcknowledgement = { ...ack, acknowledgedBy: actor.id, acknowledgedAt: new Date().toISOString() };
+      const audit: AuditLogEntry = {
+        id: createId('aud'),
+        time: saved.acknowledgedAt,
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'inspection',
+        entityId: inspection.id,
+        checkPostId: inspection.checkPostId,
+        action: 'inspection.duplicate_acknowledged',
+        summary: `Repeat-vehicle notice acknowledged on ${inspection.refNo}.`,
+        source: 'demo_local',
+      };
+      commitSharedData({
+        ...latest,
+        inspections: latest.inspections.map((i) => (i.id === inspectionId ? { ...i, duplicateReview: saved } : i)),
+        auditLogs: [audit, ...latest.auditLogs].slice(0, 500),
+      });
+      return saved;
     },
 
     submitInspection: ({ inspection: input, incident: incidentInput, journeyAction }) => {

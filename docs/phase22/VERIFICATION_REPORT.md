@@ -1,52 +1,61 @@
 # Phase 22 verification report
 
-Branch `feat/phase22-backend-integration`, from 96bedbb. All runs were on one Windows laptop with synthetic data and a local PostGIS container.
+Branch `feat/phase22-backend-integration`, final completion pass after `91d6b1a`. All runs were on one Windows laptop with synthetic data and a local PostGIS container. Nothing was deployed.
 
-## Test results
+## Acceptance run
+
+`npm run server:accept`, 30 December 2026. All steps passed.
 
 | Check | Result |
 | --- | --- |
-| TypeScript check (frontend) | pass; `server/` is built by Vite and not type-checked |
-| Unit and integration tests | 326 passed |
+| TypeScript, frontend and server | no errors |
+| Unit and integration tests | 329 passed |
 | DEMO browser tests (Playwright) | 24 passed |
-| DEMO, BACKEND and server builds | pass |
-| Server integration and authorization checks | 63 passed |
-| Two-device BACKEND browser check | 19 passed |
-| Dump and restore into a throwaway database | row counts match |
+| DEMO and BACKEND builds | pass |
 | `npm audit` | 0 vulnerabilities |
+| Server integration and authorization checks | 99 passed |
+| Simultaneous writes from seven officers | 105 of 105 stored once, unique reference numbers; of ten competing edits one succeeded and nine got 409 |
+| Dump and restore into a throwaway database | row counts match |
+| Screen write actions (`writes.mjs`) | 47 passed in the run; 53 after account enrolment and reset steps were added and it was rerun on its own |
+| Ten-step scenario, departments and offline queue through the screens (`scenario.mjs`) | 28 passed |
+| Two-device conflict check (`browser.mjs`) | pass |
+| Content-Security-Policy: local OCR and map (`csp.mjs`) | pass |
 
-One snapshot contract test in `tests/unit/apiAndAdapters.test.ts` was rewritten because BACKEND mode now reads `/api/workspace` in one request.
+## Performance
 
-## Requirements
+Local machine, loopback network, so these exclude real network and hosting latency.
 
-| # | Requirement | Status | Notes |
-| --- | --- | --- | --- |
-| 1 | Discover existing infrastructure | PASS | No backend existed |
-| 2 | Integration branch and gap analysis | PASS | |
-| 3 | PostgreSQL/PostGIS schema | PARTIAL | Document columns with generated, constrained fields. No separate tables for departments, police stations and jurisdiction, notifications, OCR reviews, duplicate acknowledgements or consistency observations |
-| 4 | Authentication and authorization | PARTIAL | No Revenue or Excise login roles; no account provisioning, password change or MFA enrolment |
-| 5 | Endpoints | PARTIAL | Geo analytics, deployment summary and routing estimate are missing |
-| 6 | Frontend in BACKEND mode | PARTIAL | All store mutations go to the server. Inspection, evidence, incident and page loading were exercised in a browser; other screens' write buttons were checked only through the API |
-| 7 | Realtime | PASS | Across two isolated sessions, one server instance. Reconnect recovery is implemented but not tested |
-| 8 | Private evidence storage | PARTIAL | No encryption at rest, malware scan or upload progress bar |
-| 9 | Offline sync and concurrency | PARTIAL | Idempotency and 409 conflicts work for incidents, check posts and users. No offline queue (disabled pending policy), no draft recovery in BACKEND mode, no merge screen |
-| 10 | Business rules on the server | PASS | Same code as DEMO, plus database constraints |
-| 11 | DEMO/BACKEND isolation | PASS | |
-| 12 | Reports and analytics | PARTIAL | Server report covers totals, cash, posts and incidents; other breakdowns are computed in the browser from permitted records |
-| 13 | Testing and security baseline | PARTIAL | No ASVS assessment, penetration or load test |
-| 14 | Demonstration scenario | PASS | All ten steps through the API; steps 3, 4, 7, 8, 9 also through the UI |
-| - | Hosted database and deployment | BLOCKED | Needs a decision on hosting and authorisation |
+| Measure | Result |
+| --- | --- |
+| 700 simultaneous inspection submissions, about 1,700 stored | 85 writes/s; p50 36 ms, p95 236 ms, max 2.3 s |
+| 105 submissions on a fresh database (acceptance run) | p50 76 ms, p95 608 ms, max 2.3 s |
+| Workspace read | median 48-60 ms |
+| Paged list | median 15-17 ms |
 
-## Reused and new
+## Clean installation
 
-Reused: the React screens, store business rules, API client, data provider, realtime adapter, roster, journey and anomaly engines. New: `server/`, `src/lib/backendStore.ts`, `src/lib/serverMedia.ts`, two migrations, `docs/phase22/`.
+On an empty database owned by a non-superuser with `CREATEROLE`: all four migrations applied, a second run was a no-op, the first administrator was created (a second attempt was refused), changed the temporary password, enrolled an authenticator, added the first check post and loaded the workspace. Cookies were marked Secure and HSTS was sent.
+
+## Priorities
+
+| Priority | Status | What is done, and what is not |
+| --- | --- | --- |
+| 1 Data integrity | PARTIAL | Updates require a record version (428, 409); conflict dialog; each command loads only the rows it needs; serializable transactions with retry replace the global write queue. Not done: `GET /api/workspace` still returns every row the caller may see, so read cost grows with data |
+| 2 Account management | PASS | Create, activate, deactivate, password change and reset, MFA enrolment, recovery and reset, session revocation, Revenue and Excise accounts, audit. The department permission set is an assumption awaiting an approved policy |
+| 3 Missing endpoints | PASS, routing BLOCKED | GIS analytics, deployment summary, reports, preferences, arrivals, OCR review, duplicate acknowledgement, evidence verification. Road estimates need an authorised router URL; without one the API says so |
+| 4 Offline synchronization | PARTIAL | Inspection submit, amendment, incident update and coordination message are queued with idempotency keys and retried; other writes and evidence files are not queued. Off unless the build and a sample server both allow it |
+| 5 Browser integration | PARTIAL | Screen tests cover the write actions and the ten steps. Not clicked on screen: travel-time anomaly review and operational insight review (their data needs elapsed time), and roster archive (offered only for completed weeks; checked by API). Desktop width only in BACKEND mode |
+| 6 Security and performance | PARTIAL | RBAC, row-level security, CSRF, MFA, lockout, evidence access, append-only audit, headers, load and restore checked. No OWASP ASVS assessment, penetration test or malware scanning |
+| 7 Deployment readiness | PARTIAL | Environment configuration, Dockerfile, compose, migrations, health check, first-administrator command, backup and rollback notes. The Docker image has not been built (base images not available locally); no hosted database or HTTPS proxy was tried |
+
+## Defects found by the screen tests and fixed
+
+- Pages kept open for Back navigation held their live-update connections; after several the browser ran out of connections and a roster publish timed out.
+- Revenue and Excise accounts got a back link to a page they cannot open.
+- A live update could let an open form overwrite newer values; forms now send the version they were opened with.
 
 ## Readiness
 
-Hackathon demonstration: ready on a local machine, with the limits above stated.
+Hackathon demonstration on a local machine: ready, with synthetic data.
 
-Production or real police data: not ready. See the open items in `SECURITY_MATRIX.md`; also each write loads the full state and writes are serialised.
-
-## Known behaviour
-
-A rejected action shows in the error banner; some buttons also log the rejection in the browser console. A screen refreshed by a live update while a form is open can still overwrite the newer values when that form is saved.
+Production or real police or election data: not ready. It needs a hosted deployment exercised end to end, an approved device-security and departmental-access policy, a security assessment, and written authorisation.

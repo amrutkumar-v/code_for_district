@@ -2,11 +2,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { User } from '../../src/types';
+import * as accounts from './accounts';
+import { analytics } from './analytics';
+import { routeEstimate } from './routing';
 import * as auth from './auth';
 import { createDb, HttpError, transaction } from './db';
 import { runCommand } from './engine';
 import * as media from './media';
-import { readSnapshot } from './state';
+import { readSnapshot, setReadScope } from './state';
 
 const env = process.env;
 const need = (name: string) => {
@@ -18,13 +21,19 @@ const db = createDb(env);
 const PORT = Number(env.ECP_PORT ?? 8797);
 const HOST = env.ECP_HOST ?? '127.0.0.1';
 const SECURE = env.ECP_SECURE_COOKIES === 'true';
+// Behind a TLS-terminating proxy every socket has the proxy's address, so sign-in limits would be shared
+// by all users. Only then take the address the proxy appended; never trust the header otherwise.
+const TRUST_PROXY = env.ECP_TRUST_PROXY === 'true';
 const MFA_KEY = Buffer.from(need('ECP_MFA_KEY'), 'base64');
 const URL_SECRET = need('ECP_URL_SECRET');
 const EVIDENCE_DIR = path.resolve(need('ECP_EVIDENCE_DIR'));
 const STATIC_DIR = env.ECP_STATIC_DIR ? path.resolve(env.ECP_STATIC_DIR) : null;
 
 // ---------------------------------------------------------------- realtime
-interface Listener { res: ServerResponse; tokenHash: string }
+interface Listener { res: ServerResponse; tokenHash: string; userId: string }
+function dropListeners(match: (l: Listener) => boolean) {
+  for (const l of listeners) if (match(l)) l.res.end();
+}
 const listeners = new Set<Listener>();
 let eventId = Date.now();
 /** Events carry no record data: each client re-reads its own row-level-secured snapshot. */
@@ -49,6 +58,20 @@ const SECURITY_HEADERS: Record<string, string> = {
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-store',
+  ...(SECURE ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
+};
+// Everything is served from this origin except the OpenStreetMap tiles. 'wasm-unsafe-eval' and blob:
+// are what the local OCR worker and the evidence previews need; inline styles come from the map library.
+const PAGE_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(self), geolocation=(self), microphone=()',
+  'Content-Security-Policy': [
+    "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https://*.tile.openstreetmap.org", "media-src 'self' blob:", "worker-src 'self' blob:",
+    "connect-src 'self' blob: data:", "frame-src 'self' blob:", "object-src 'none'", "base-uri 'self'",
+    "form-action 'self'", "frame-ancestors 'none'",
+  ].join('; '),
+  ...(SECURE ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
 };
 function send(res: ServerResponse, status: number, body?: unknown, headers: Record<string, string | string[]> = {}) {
   res.writeHead(status, { ...SECURITY_HEADERS, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers });
@@ -75,7 +98,13 @@ async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
   throw new HttpError(400, 'BAD_JSON', 'Request body is not a JSON object.');
 }
 
+const SIGN_IN_PATHS = new Set(['/api/auth/login', '/api/auth/mfa/verify', '/api/auth/mfa/enrol', '/api/auth/password/complete']);
 const snapshotFor = (user: User) => transaction(db.reader, (c) => readSnapshot(c, user));
+const asUser = <T>(user: User, work: (c: import('pg').PoolClient) => Promise<T>) =>
+  transaction(db.reader, async (c) => {
+    await setReadScope(c, user);
+    return work(c);
+  });
 
 // ---------------------------------------------------------------- REST contract -> business commands
 type Rest = [method: string, pattern: RegExp, command: string, args: (m: string[], b: Record<string, unknown>) => unknown[], pick?: string];
@@ -92,6 +121,10 @@ const REST: Rest[] = [
   ['POST', /^\/api\/inspections\/([^/]+)\/corrections$/, 'requestInspectionCorrection', (m, b) => [{ ...b, inspectionId: m[1] }]],
   ['POST', /^\/api\/inspections\/([^/]+)\/amendments$/, 'addInspectionAmendment', (m, b) => [{ ...b, inspectionId: m[1] }]],
   ['PATCH', /^\/api\/inspection-corrections\/([^/]+)$/, 'reviewInspectionCorrection', (m, b) => [{ correctionId: m[1], decision: b.approvalStatus, approvalNote: b.approvalNote }]],
+  ['POST', /^\/api\/journeys\/([^/]+)\/arrivals$/, 'recordJourneyArrival', (m, b) => [{ ...b, journeyId: m[1] }]],
+  ['POST', /^\/api\/inspections\/([^/]+)\/ocr-reviews$/, 'attachOcrReview', (m, b) => [{ inspectionId: m[1], review: b.review }]],
+  ['POST', /^\/api\/inspections\/([^/]+)\/duplicate-acknowledgement$/, 'acknowledgeDuplicateInspection', (m, b) => [{ inspectionId: m[1], ack: b }]],
+  ['PUT', /^\/api\/route-estimates\/([^/]+)\/([^/]+)$/, 'upsertRouteEstimate', (m, b) => [{ ...(b.estimate as object), originCheckpostId: m[1], destinationCheckpostId: m[2] }, 'OVERRIDDEN', b.reason]],
   ['POST', /^\/api\/evidence\/metadata$/, 'registerEvidenceMetadata', (_, b) => [b.records ?? [b]]],
   ['POST', /^\/api\/seizures$/, 'addSeizureItem', (_, b) => [b]],
   ['PATCH', /^\/api\/seizures\/([^/]+)$/, 'updateSeizureDisposition', (m, b) => [{ ...b, seizureId: m[1], nextDisposition: b.disposition ?? b.nextDisposition }]],
@@ -112,37 +145,46 @@ const REST: Rest[] = [
   ['POST', /^\/api\/analytics\/insights\/([^/]+)\/review$/, 'reviewOperationalInsight', (m, b) => [{ ...b, dedupKey: decodeURIComponent(m[1]) }]],
 ];
 
-/** GET collections of the handover contract, served from the caller's scoped snapshot. */
+/** GET collections of the handover contract: paginated SQL under the caller's row-level security. */
 const LISTS: Record<string, string> = {
-  '/api/admin/users': 'users', '/api/checkposts': 'checkPosts', '/api/inspections': 'inspections',
-  '/api/incidents': 'incidents', '/api/journeys': 'journeys', '/api/journey-alerts': 'journeyAlerts',
-  '/api/travel-time-anomalies': 'travelTimeAnomalies', '/api/route-estimates': 'routeEstimates',
-  '/api/inspection-corrections': 'inspectionCorrections', '/api/seizures': 'seizureItems',
-  '/api/coordination/messages': 'coordMessages', '/api/coordination/reinforcements': 'reinforcementRequests',
-  '/api/deployments/assignments': 'officerAssignments', '/api/rosters/personnel': 'personnelRecords',
-  '/api/rosters/shifts': 'shiftDefinitions', '/api/audit-logs': 'auditLogs',
+  '/api/admin/users': 'users', '/api/checkposts': 'check_posts', '/api/inspections': 'inspections',
+  '/api/incidents': 'incidents', '/api/journeys': 'journeys', '/api/journey-alerts': 'journey_alerts',
+  '/api/travel-time-anomalies': 'travel_time_anomalies', '/api/route-estimates': 'route_estimates',
+  '/api/inspection-corrections': 'inspection_corrections', '/api/seizures': 'seizure_items',
+  '/api/coordination/messages': 'coord_messages', '/api/coordination/reinforcements': 'reinforcement_requests',
+  '/api/deployments/assignments': 'officer_assignments', '/api/rosters/personnel': 'personnel_records',
+  '/api/rosters/shifts': 'shift_definitions', '/api/audit-logs': 'audit_logs',
 };
 const FILTERS = ['checkPostId', 'status', 'category', 'result', 'vehicleType', 'vehicleNo', 'officerId', 'policeStation', 'department', 'entityType', 'entityId', 'incidentId', 'disposition'];
+const CREATED = `coalesce(doc->>'createdAt', doc->>'time', '')`;
 
-function listResponse(items: Record<string, unknown>[], url: URL) {
-  let out = items;
-  for (const f of FILTERS) {
-    const want = url.searchParams.get(f);
-    if (want) out = out.filter((r) => String(r[f]) === want);
+async function listRecords(user: User, table: string, url: URL) {
+  const params: unknown[] = [];
+  const where = ['true'];
+  const bind = (value: unknown) => `$${params.push(value)}`;
+  for (const field of FILTERS) {
+    const want = url.searchParams.get(field);
+    if (want) where.push(`doc->>'${field}' = ${bind(want)}`); // field names come from the fixed list above
   }
-  const at = (r: Record<string, unknown>) => String(r.createdAt ?? r.time ?? '');
   const from = url.searchParams.get('from');
   const to = url.searchParams.get('to');
-  if (from) out = out.filter((r) => at(r) >= from);
-  if (to) out = out.filter((r) => at(r) <= `${to}\uffff`);
+  if (from) where.push(`${CREATED} >= ${bind(from)}`);
+  if (to) where.push(`${CREATED} <= ${bind(`${to}\uffff`)}`);
   const sortBy = url.searchParams.get('sortBy');
-  if (sortBy) {
-    const dir = url.searchParams.get('sortDir') === 'asc' ? 1 : -1;
-    out = [...out].sort((a, b) => dir * String(a[sortBy] ?? '').localeCompare(String(b[sortBy] ?? '')));
-  }
-  const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
-  const pageSize = Math.min(500, Math.max(1, Number(url.searchParams.get('pageSize')) || 100));
-  return { items: out.slice((page - 1) * pageSize, page * pageSize), total: out.length, page, pageSize };
+  const direction = url.searchParams.get('sortDir') === 'asc' ? 'asc' : 'desc';
+  const order = sortBy ? `doc->>${bind(sortBy)} ${direction}, ord desc` : 'ord desc';
+  const page = Math.max(1, Math.floor(Number(url.searchParams.get('page')) || 1));
+  const pageSize = Math.min(500, Math.max(1, Math.floor(Number(url.searchParams.get('pageSize')) || 100)));
+  const condition = where.join(' and ');
+  return asUser(user, async (c) => {
+    const countParams = params.slice(0, sortBy ? -1 : params.length);
+    const total = await c.query(`select count(*)::int n from ecp.${table} where ${condition}`, countParams);
+    const rows = await c.query(
+      `select doc from ecp.${table} where ${condition} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`,
+      params
+    );
+    return { items: rows.rows.map((r) => r.doc), total: total.rows[0].n, page, pageSize };
+  });
 }
 
 /** IST calendar-day boundaries over UTC timestamps; runs under the caller's row-level security. */
@@ -158,7 +200,7 @@ async function consolidatedReport(user: User, url: URL) {
     and ($2::date is null or (doc->>'createdAt')::timestamptz < (($2::date + 1)::timestamp at time zone 'Asia/Kolkata'))
     and ($3::text is null or check_post_id = $3)`;
   return transaction(db.reader, async (c) => {
-    await readSnapshotScope(c, user);
+    await setReadScope(c, user);
     const totals = await c.query(
       `select count(*)::int as inspections,
          count(*) filter (where result = 'suspected')::int as suspected,
@@ -177,32 +219,29 @@ async function consolidatedReport(user: User, url: URL) {
     return { ...totals.rows[0], byCheckPost: byPost.rows, incidents: incidents.rows, timezone: 'Asia/Kolkata', generatedAt: new Date().toISOString() };
   });
 }
-const readSnapshotScope = (c: import('pg').PoolClient, user: User) =>
-  c.query(
-    `select set_config('app.user_id', $1, true), set_config('app.role', $2, true),
-            set_config('app.check_post_id', $3, true), set_config('app.stations', $4, true)`,
-    [user.id, user.role, user.checkPostId ?? '', JSON.stringify(user.stationScope ?? [])]
-  );
-
 // ---------------------------------------------------------------- router
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://local');
   const p = url.pathname;
   const method = req.method ?? 'GET';
-  const ip = req.socket.remoteAddress ?? '';
+  const forwarded = TRUST_PROXY ? String(req.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim() : '';
+  const ip = forwarded || (req.socket.remoteAddress ?? '');
 
   if (!p.startsWith('/api/')) return serveStatic(res, p);
   if (p === '/api/health') {
     await db.engine.query('select 1');
-    return send(res, 200, { ok: true });
+    return send(res, 200, { ok: true, environment: process.env.ECP_ENVIRONMENT ?? 'production' });
   }
-  if (method === 'POST' && (p === '/api/auth/login' || p === '/api/auth/mfa/verify')) {
+  if (method === 'POST' && SIGN_IN_PATHS.has(p)) {
     const b = await json(req);
-    const out = p.endsWith('login')
-      ? await auth.login(db, b.identifier, b.password, ip)
-      : await auth.verifyMfa(db, MFA_KEY, b.challengeId, b.code, ip);
+    const out =
+      p === '/api/auth/login' ? await auth.login(db, MFA_KEY, b.identifier, b.password, ip)
+      : p === '/api/auth/mfa/verify' ? await auth.verifyMfa(db, MFA_KEY, b.challengeId, b.code, ip)
+      : p === '/api/auth/mfa/enrol' ? await auth.completeEnrolment(db, MFA_KEY, b.challengeId, b.code, ip)
+      : await auth.completePasswordChange(db, MFA_KEY, b.challengeId, b.newPassword, ip);
     if ('challenge' in out) return send(res, 200, out.challenge);
-    return send(res, 200, out.user, { 'Set-Cookie': auth.sessionCookies(out.session.token, out.session.csrf, SECURE) });
+    const body = 'recoveryCodes' in out ? { ...out.user, recoveryCodes: out.recoveryCodes } : out.user;
+    return send(res, 200, body, { 'Set-Cookie': auth.sessionCookies(out.session.token, out.session.csrf, SECURE) });
   }
 
   const session = await auth.readSession(db, req);
@@ -219,17 +258,73 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     for (const l of listeners) if (l.tokenHash === session.tokenHash) l.res.end();
     return send(res, 204, undefined, { 'Set-Cookie': auth.sessionCookies('', '', SECURE, 0) });
   }
+  if (p === '/api/auth/password' && method === 'POST') {
+    const b = await json(req);
+    await auth.changePassword(db, session, b.currentPassword, b.newPassword, ip);
+    dropListeners((l) => l.userId === user.id && l.tokenHash !== session.tokenHash);
+    return send(res, 204);
+  }
+  if (p === '/api/admin/accounts' || p.startsWith('/api/admin/accounts/')) {
+    if (user.role !== 'admin') {
+      await auth.securityLog(db, user.id, 'account.denied', false, ip, p);
+      throw new HttpError(403, 'FORBIDDEN', 'Account management is restricted to administrators.');
+    }
+    if (p === '/api/admin/accounts' && method === 'GET') return send(res, 200, { items: await accounts.listAccounts(db) });
+    if (p === '/api/admin/accounts' && method === 'POST') {
+      const created = await accounts.createAccount(db, user, await json(req));
+      publish(['users']);
+      return send(res, 201, created);
+    }
+    const action = method === 'POST' && /^\/api\/admin\/accounts\/([^/]+)\/([a-z-]+)$/.exec(p);
+    if (action) {
+      const out = await accounts.accountAction(db, user, action[1], action[2]);
+      if (action[2] !== 'activate') dropListeners((l) => l.userId === action[1]);
+      return send(res, 200, out);
+    }
+    throw new HttpError(404, 'NOT_FOUND', 'No such endpoint.');
+  }
   if (p === '/api/events/stream' && method === 'GET') {
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
     // Tells a (re)connecting client to reconcile: anything missed is in the snapshot.
     res.write(`retry: 3000\ndata: ${JSON.stringify({ id: `sync-${++eventId}`, type: 'sync', entityId: 'workspace', occurredAt: new Date().toISOString() })}\n\n`);
-    const listener = { res, tokenHash: session.tokenHash };
+    const listener = { res, tokenHash: session.tokenHash, userId: user.id };
     listeners.add(listener);
     res.on('close', () => listeners.delete(listener));
     return;
   }
   if (p === '/api/workspace' && method === 'GET') return send(res, 200, await snapshotFor(user));
   if (p === '/api/reports/consolidated' && method === 'GET') return send(res, 200, await consolidatedReport(user, url));
+  if (method === 'GET' && ['/api/analytics/geo', '/api/analytics/insights', '/api/deployments/summary'].includes(p)) {
+    return send(res, 200, await analytics(db, user, p, url));
+  }
+  if (method === 'GET' && p === '/api/rosters/weekly') {
+    const post = url.searchParams.get('checkPostId');
+    const station = url.searchParams.get('policeStation');
+    return send(res, 200, await asUser(user, async (c) => {
+      const rosters = await c.query(
+        `select doc from ecp.weekly_rosters where ($1::text is null or check_post_id = $1)
+           and ($2::text is null or doc->>'policeStation' = $2) order by ord desc limit 200`,
+        [post, station]
+      );
+      const assignments = await c.query(`select doc from ecp.roster_assignments where doc->>'rosterId' = any($1) order by ord`, [
+        rosters.rows.map((r) => r.doc.id),
+      ]);
+      return { rosters: rosters.rows.map((r) => r.doc), assignments: assignments.rows.map((r) => r.doc) };
+    }));
+  }
+  if (method === 'POST' && p === '/api/routing/estimate') {
+    const b = await json(req);
+    const estimate = await routeEstimate(db, user, b.originCheckpostId, b.destinationCheckpostId);
+    if (estimate.source === 'authorized_provider') {
+      const out = await runCommand(db, { name: 'upsertRouteEstimate', args: [estimate, 'REFRESHED', 'Authorised routing provider'], user });
+      publish(out.changed);
+    }
+    return send(res, 200, estimate);
+  }
+  if (p === '/api/users/me/preferences' && method === 'GET') {
+    const { rows } = await db.engine.query('select doc from ecp.settings where id = $1', [`pref:${user.id}`]);
+    return send(res, 200, rows[0]?.doc.value ?? {});
+  }
   if (p === '/api/users/me/preferences' && method === 'PUT') {
     const b = await json(req);
     if (b.language !== 'en' && b.language !== 'kn') throw new HttpError(422, 'VALIDATION', 'Unsupported language.');
@@ -253,19 +348,46 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (route) command = { name: route[2], args: route[3](route[1].exec(p)!, await json(req)) };
   }
   if (command) {
-    const version = Number(req.headers['x-record-version']);
-    const firstArg = command.args[0];
+    const header = req.headers['x-record-version'];
+    const version = header === undefined || header === '' ? undefined : Number(header);
     const out = await runCommand(db, {
       ...command,
       user,
       idempotencyKey: String(req.headers['idempotency-key'] ?? '').slice(0, 120) || undefined,
-      expected: version && typeof firstArg === 'string' ? { id: firstArg, version } : undefined,
+      expectedVersion: Number.isInteger(version) ? version : undefined,
     });
+    // A changed role or assignment takes effect by signing the person in again.
+    if (command.name === 'updateUser' && command.args[0] !== user.id) {
+      await accounts.revokeSessions(db.engine, String(command.args[0]));
+      dropListeners((l) => l.userId === command!.args[0]);
+    }
     publish(out.changed);
-    return send(res, 200, { result: out.result, replayed: out.replayed });
+    // The command endpoint keeps its envelope; REST routes answer with the record, as the provider contract expects.
+    if (cmd) return send(res, 200, { result: out.result, replayed: out.replayed });
+    if (out.result === null) throw new HttpError(404, 'NOT_FOUND', 'Record not found.');
+    return send(res, 200, out.result ?? {});
   }
 
   // Evidence
+  const verify = method === 'POST' && /^\/api\/media\/([^/]+)\/verify$/.exec(p);
+  if (verify) {
+    const b = await json(req);
+    const m = await media.authorizeMedia(db, user, verify[1]);
+    await media.readContent(EVIDENCE_DIR, m); // the stored bytes still match the hash taken at upload
+    const match = b.expectedSha256 === m.sha256;
+    const out = await runCommand(db, {
+      name: 'recordEvidenceCheck',
+      args: [{
+        mediaId: m.id,
+        action: match ? 'server_verified' : 'verified_local_mismatch',
+        verificationStatus: match ? 'server_verified' : 'mismatch',
+        note: match ? 'Server compared the stored file with the supplied hash: match.' : 'Supplied hash does not match the stored file.',
+      }],
+      user,
+    });
+    publish(out.changed);
+    return send(res, 200, out.result ?? {});
+  }
   const upload = method === 'PUT' && /^\/api\/media\/([^/]+)$/.exec(p);
   if (upload) {
     auth.rateLimit(`upload:${user.id}`, 60, 60_000);
@@ -298,18 +420,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return res.end(bytes);
   }
 
-  if (method === 'GET' && Object.hasOwn(LISTS, p)) {
-    const snapshot = await snapshotFor(user);
-    return send(res, 200, listResponse(snapshot[LISTS[p]] as Record<string, unknown>[], url));
-  }
+  if (method === 'GET' && Object.hasOwn(LISTS, p)) return send(res, 200, await listRecords(user, LISTS[p], url));
   const one = method === 'GET' && /^\/api\/(inspections|incidents|checkposts|journeys)\/([^/]+)$/.exec(p);
   if (one) {
-    const key = one[1] === 'checkposts' ? 'checkPosts' : one[1];
-    const found = ((await snapshotFor(user))[key] as { id: string }[]).find((r) => r.id === one[2]);
-    if (!found) throw new HttpError(404, 'NOT_FOUND', 'Record not found.');
-    const table = key === 'checkPosts' ? 'check_posts' : key;
-    const v = await db.engine.query(`select version from ecp.${table} where id = $1`, [one[2]]);
-    return send(res, 200, found, { 'X-Record-Version': String(v.rows[0]?.version ?? '') });
+    const table = one[1] === 'checkposts' ? 'check_posts' : one[1];
+    const { rows } = await asUser(user, (c) => c.query(`select doc, version from ecp.${table} where id = $1`, [one[2]]));
+    if (!rows[0]) throw new HttpError(404, 'NOT_FOUND', 'Record not found.');
+    return send(res, 200, rows[0].doc, { 'X-Record-Version': String(rows[0].version) });
   }
   throw new HttpError(404, 'NOT_FOUND', 'No such endpoint.');
 }
@@ -328,15 +445,24 @@ async function serveStatic(res: ServerResponse, pathname: string) {
   if (!body) return send(res, 404, { code: 'NOT_FOUND', message: 'Not found.' });
   res.writeHead(200, {
     'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream',
-    'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+    ...PAGE_HEADERS,
   });
   res.end(body);
 }
 
-createServer((req, res) => {
+const ACCESS_LOG = process.env.ECP_ACCESS_LOG === 'true';
+
+const server = createServer((req, res) => {
+  if (ACCESS_LOG) {
+    // Method, path without query string, status and duration only: no identifiers beyond the path, no bodies.
+    const started = Date.now();
+    const route = (req.url ?? '').split('?')[0];
+    console.log(`> ${req.method} ${route}`);
+    res.on('close', () => console.log(`< ${res.writableFinished ? res.statusCode : 'aborted'} ${req.method} ${route} ${Date.now() - started}ms`));
+  }
   handle(req, res).catch((err) => {
     if (err instanceof HttpError) {
-      return send(res, err.status, { code: err.code, message: err.message }, err.headers);
+      return send(res, err.status, { code: err.code, message: err.message, details: err.details }, err.headers);
     }
     const pgCode = (err as { code?: string }).code;
     if (pgCode === '23505') return send(res, 409, { code: 'CONFLICT', message: 'That record already exists or the slot is taken.' });
@@ -346,3 +472,12 @@ createServer((req, res) => {
     send(res, 500, { code: 'INTERNAL', message: 'The server could not complete the request.' });
   });
 }).listen(PORT, HOST, () => console.log(`ECP backend listening on http://${HOST}:${PORT}`));
+
+// Hosts stop a container with SIGTERM: stop accepting work, let requests in flight finish, then exit.
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    server.close(() => void Promise.allSettled([db.engine.end(), db.reader.end()]).then(() => process.exit(0)));
+    for (const l of listeners) l.res.end();
+    setTimeout(() => process.exit(1), 10_000).unref();
+  });
+}

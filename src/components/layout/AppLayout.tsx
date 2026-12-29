@@ -22,6 +22,10 @@ import { isAssignmentExpiredNeedsRenewal, isAssignmentExpiringSoon } from '../..
 import { useAppStore } from '../../store';
 import { Badge } from '../ui';
 import { BrandEmblem } from '../ui/BrandEmblem';
+import { isBackendMode } from '../../config/env';
+import { ChangePassword } from '../account/ChangePassword';
+import { SyncStatus } from './SyncStatus';
+import { ConflictDialog } from './ConflictDialog';
 
 const ICONS: Record<NavItemConfig['icon'], React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
@@ -270,6 +274,7 @@ export function AppLayout() {
         {assignedCheckPost && (
           <p className="text-xs leading-snug text-slate-400">{assignedCheckPost.name}</p>
         )}
+        {isBackendMode() && <ChangePassword />}
         <button
           type="button"
           onClick={handleLogout}
@@ -579,6 +584,8 @@ export function AppLayout() {
         <main className="min-w-0 flex-1 p-3 pb-24 sm:p-6 sm:pb-24 lg:p-6 lg:pb-6 xl:px-8 print:p-0 flex flex-col">
           <div className="mx-auto w-full max-w-[1400px] flex-1 print:max-w-none">
             <Outlet />
+            <SyncStatus />
+        <ConflictDialog />
           </div>
           <footer
             aria-label={t('branding.hackathonDisclosure')}

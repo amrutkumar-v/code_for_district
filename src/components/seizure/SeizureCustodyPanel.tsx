@@ -19,6 +19,7 @@ import {
   type SeizureDisposition,
   type SeizureItemRecord,
 } from '../../types';
+import { useEditVersion } from '../../lib/conflicts';
 
 const DISPOSITION_BADGE_VARIANT: Record<SeizureDisposition, BadgeVariant> = {
   reported: 'neutral',
@@ -85,6 +86,7 @@ export function SeizureCustodyPanel({ incident }: SeizureCustodyPanelProps) {
 
   // Disposition / authorization modal state
   const [activeItem, setActiveItem] = useState<SeizureItemRecord | null>(null);
+  useEditVersion(activeItem && `seizure_items/${activeItem.id}`);
   const [nextDisp, setNextDisp] = useState<SeizureDisposition>('referred_for_examination');
   const [actionNote, setActionNote] = useState('');
   const [actionLocation, setActionLocation] = useState('');

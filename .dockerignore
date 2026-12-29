@@ -1,0 +1,12 @@
+.git
+node_modules
+dist
+dist-backend
+server/dist
+server/.env
+server/.accounts.json
+server/.data
+test-results
+playwright-report
+redesign-screens
+*.local

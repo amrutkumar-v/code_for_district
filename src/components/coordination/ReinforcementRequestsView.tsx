@@ -13,6 +13,7 @@ import {
 } from '../../types';
 import { formatDateTime } from '../command/commandUtils';
 import { Badge, Button, Input, Modal, Select, type BadgeVariant } from '../ui';
+import { useEditVersion } from '../../lib/conflicts';
 
 const STATUS_BADGE: Record<ReinforcementRequestStatus, BadgeVariant> = {
   pending: 'amber',
@@ -63,6 +64,7 @@ export function ReinforcementRequestsView() {
 
   // Approval / assignment modal state
   const [actionTarget, setActionTarget] = useState<ReinforcementRequest | null>(null);
+  useEditVersion(actionTarget && `reinforcement_requests/${actionTarget.id}`);
   const [targetNextStatus, setTargetNextStatus] = useState<ReinforcementRequestStatus>('acknowledged');
   const [actionNote, setActionNote] = useState('');
   const [selectedOfficerIds, setSelectedOfficerIds] = useState<string[]>([]);
