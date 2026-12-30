@@ -129,6 +129,15 @@ For a sample-data presentation without the database, run `npm run build` and
 This is DEMO mode: it is not connected to Neon, does not prove server authorization
 or cross-device sync, and must never be used for real operational data.
 
+## Temporary MFA bypass (sample data only)
+
+Setting `ECP_MFA_BYPASS_UNTIL` on the Render service to an ISO time, such as
+`2026-12-31T04:00:00Z`, lets privileged accounts sign in with the password alone until then. It
+works only when `ECP_ENVIRONMENT=sample`, is ignored if the time is more than 72 hours ahead, and
+lapses without a redeploy. To end it early, delete the variable and redeploy. Sessions opened
+while it was on stay signed in for up to 8 hours. `hosted-verify.mjs` expects MFA and reports a
+failure while the bypass is on.
+
 ## Public deployment and repeatable verification
 
 - Public demo URL: https://ecp-shivamogga.onrender.com

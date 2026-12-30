@@ -116,6 +116,12 @@ async function challenge(db: Db, userId: string, purpose: 'mfa' | 'password' | '
 }
 
 /** What still stands between a correct password and a session. */
+/** SAMPLE deployments only: a dated switch that skips the second factor and lapses by itself (72 hours at most). */
+export function mfaBypassed(now = Date.now()): boolean {
+  const left = Date.parse(process.env.ECP_MFA_BYPASS_UNTIL ?? '') - now;
+  return process.env.ECP_ENVIRONMENT === 'sample' && left > 0 && left <= 72 * 3_600_000;
+}
+
 async function nextStep(db: Db, key: Buffer, userId: string, ip: string) {
   const { rows } = await db.engine.query(
     'select c.*, u.doc from ecp.credentials c join ecp.users u on u.id = c.user_id where c.user_id = $1 and c.active',
@@ -126,7 +132,8 @@ async function nextStep(db: Db, key: Buffer, userId: string, ip: string) {
   if (account.must_change_password) {
     return { challenge: { passwordChangeRequired: true, challengeId: await challenge(db, userId, 'password') } };
   }
-  if (PRIVILEGED.has(account.doc.role)) {
+  const skipMfa = PRIVILEGED.has(account.doc.role) && mfaBypassed();
+  if (PRIVILEGED.has(account.doc.role) && !skipMfa) {
     if (!account.totp_secret_enc) {
       return {
         challenge: {
@@ -146,7 +153,7 @@ async function nextStep(db: Db, key: Buffer, userId: string, ip: string) {
     };
   }
   const session = await openSession(db, userId);
-  await securityLog(db, userId, 'auth.login', true, ip);
+  await securityLog(db, userId, skipMfa ? 'auth.login.mfa_bypassed' : 'auth.login', true, ip);
   return { user: account.doc as User, session };
 }
 
