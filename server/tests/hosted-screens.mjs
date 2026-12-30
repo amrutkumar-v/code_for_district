@@ -19,6 +19,10 @@ const off = await device('usr-off-3');
 const sup = await device('usr-sup-1');
 const adm = await device('usr-adm-1');
 
+// The language is remembered per account, so set it rather than assume it.
+const english = (d) => d.run(`[...document.querySelectorAll('button')].find((x) => x.innerText.trim() === 'EN')?.click(); await wait(800)`);
+for (const d of [off, sup, adm]) { await d.open('/history'); await english(d); }
+
 // Live dashboard: the supervisor's page is left open while an officer submits on another device.
 await sup.open('/dashboard');
 const total = async () => (await sup.workspace()).inspections.length;
@@ -54,7 +58,8 @@ check(await stored(adm, (w) => w.checkPosts.some((p) => p.name === name)), 'the 
 await sup.open('/map');
 check(await sup.until(`return !!document.querySelector('.leaflet-container') && document.querySelectorAll('.leaflet-marker-icon, path.leaflet-interactive').length >= 7`, 30000), 'GIS map shows the posts');
 await sup.shot('hosted-map');
-const journey = (await sup.workspace()).journeys[0];
+// Replay needs a journey seen more than once.
+const journey = (await sup.workspace()).journeys.find((j) => j.status !== 'ACTIVE');
 if (journey) {
   await sup.open('/map?journey=' + encodeURIComponent(journey.id));
   await act(sup, 'journey replay opens', `must(await click('Journeys')); await wait(800); must(await click('Journey replay')); await wait(1500); if (!/not GPS tracking/i.test(document.querySelector('[data-testid=journey-replay]')?.innerText ?? '')) throw new Error('no replay')`);

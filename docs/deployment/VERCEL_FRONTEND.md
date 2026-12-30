@@ -52,3 +52,38 @@ use blob URLs allowed by the CSP.
 A successful build and public health check alone do not establish authenticated
 workflow parity through the additional proxy. If any test fails or the proxy stalls,
 use the verified original Render URL for the demonstration. No real operational data.
+
+## Deployed configuration (30 December 2026)
+
+- Public URL: https://ecp-shivamogga-frontend.vercel.app
+- Project: `ecp-shivamogga-frontend`, team `amrutkumar-v1`, Hobby plan.
+- Settings: Vite, `npm ci`, `npm run build:backend`, output `dist-backend`, Node 24.x.
+- Production branch: `feat/vercel-frontend-deployment`, connected to GitHub.
+- Environment variables: none.
+- First correct deployment: commit `627d382`, deployed with the CLI from a clean clone. It replaced
+  an earlier Git import of `command-centre`, which had no backend mode and no API proxy.
+
+## Verification through the Vercel URL
+
+| Check | Result |
+| --- | --- |
+| `/api/health`, signed-out `/api/workspace` (401), deep links, no-store API headers | PASS |
+| `hosted-public-mobile.mjs` (390, 768, 1440 px, English and Kannada sign-in) | 9 of 9 |
+| `hosted-verify.mjs` (MFA, cookies, live update, evidence, permissions) | 17 of 17 |
+| `hosted-screens.mjs` (quick and detailed inspection, PDF, dashboard, map, replay, rosters, insights, briefing, three widths) | 22 of 22 |
+| `hosted-files.mjs` (photo, video, CSV, Excel, PDF, signed-in Kannada) | 17 of 17 |
+| Write without or with a wrong CSRF token | Refused with 403 |
+| 19 MB video upload and download through the proxy | PASS, SHA-256 matched |
+| Live-update stream held open | Still open after 200 seconds |
+
+The deployed-file list was checked: no `.env` files other than the two public ones, no `server/.data`,
+no account files.
+
+## Limitations of the Vercel route
+
+- Every request passes through Vercel and then Render. Render's free instance still sleeps.
+- The sign-in limit is per client address (30 a minute). Behind the proxy, users may share one
+  allowance; this was not tested.
+- No physical phone, camera capture or voice input was tested.
+- Some Kannada view text is still English. PDF pages were not reviewed by eye.
+- The checks added synthetic records to the shared database.
