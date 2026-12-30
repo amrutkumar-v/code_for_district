@@ -41,6 +41,10 @@ import {
 } from '../components/command/commandUtils';
 import { isBackendMode } from '../config/env';
 import { useI18n } from '../i18n';
+import { ExportButtons, useReportContext } from '../components/export/ExportButtons';
+import { useWorkloadData } from '../components/analytics/useWorkload';
+import { computeWorkload, inShift } from '../lib/workload';
+import { istDate, istHour } from '../lib/ist';
 import { normalizeVehicleNo, useAppStore } from '../store';
 import {
   INCIDENT_CATEGORIES,
@@ -233,6 +237,11 @@ export function ReportsPage() {
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(validCat);
   const [checkPostFilter, setCheckPostFilter] = useState<string>(qpPost);
   const [stationFilter, setStationFilter] = useState<string>('all');
+  const [talukFilter, setTalukFilter] = useState<string>('all');
+  const [shiftFilter, setShiftFilter] = useState<string>('all');
+  const workloadData = useWorkloadData();
+  const reportContext = useReportContext();
+  const shift = workloadData.shiftDefinitions.find((s) => s.id === shiftFilter);
   const [searchQuery, setSearchQuery] = useState('');
   const [cashOnlyPositive, setCashOnlyPositive] = useState(false);
   const [generatedAtIso, setGeneratedAtIso] = useState(() => new Date().toISOString());
@@ -278,11 +287,12 @@ export function ReportsPage() {
         .filter((cp) => {
           if (checkPostFilter !== 'all' && cp.id !== checkPostFilter) return false;
           if (stationFilter !== 'all' && cp.policeStation !== stationFilter) return false;
+          if (talukFilter !== 'all' && cp.taluk !== talukFilter) return false;
           return true;
         })
         .map((cp) => cp.id)
     );
-  }, [checkPosts, checkPostFilter, stationFilter]);
+  }, [checkPosts, checkPostFilter, stationFilter, talukFilter]);
 
   const handlePresetChange = (preset: DateRangePreset) => {
     setSingleDay('');
@@ -301,6 +311,8 @@ export function ReportsPage() {
     setCategoryFilter('all');
     setCheckPostFilter('all');
     setStationFilter('all');
+    setTalukFilter('all');
+    setShiftFilter('all');
     setSearchQuery('');
     setCashOnlyPositive(false);
     setGeneratedAtIso(new Date().toISOString());
@@ -312,6 +324,7 @@ export function ReportsPage() {
     return inspections.filter((ins) => {
       if (!isWithinKolkataDateRange(ins.createdAt, effectiveFrom, effectiveTo)) return false;
       if (!allowedPostIds.has(ins.checkPostId)) return false;
+      if (!inShift(istHour(ins.createdAt), shift)) return false;
       if (categoryFilter !== 'all') {
         const linked = incidentsByInspection.get(ins.id) ?? [];
         const issues = getInspectionIssues(ins, linked);
@@ -334,6 +347,7 @@ export function ReportsPage() {
     incidentsByInspection,
     checkPostMap,
     userNameMap,
+    shift,
   ]);
 
   // Filtered Incidents (deduplicated strictly by incident.id)
@@ -341,20 +355,22 @@ export function ReportsPage() {
     return incidents.filter((inc) => {
       if (!isWithinKolkataDateRange(inc.createdAt, effectiveFrom, effectiveTo)) return false;
       if (!allowedPostIds.has(inc.checkPostId)) return false;
+      if (!inShift(istHour(inc.createdAt), shift)) return false;
       if (categoryFilter !== 'all' && inc.category !== categoryFilter) return false;
       return true;
     });
-  }, [incidents, effectiveFrom, effectiveTo, allowedPostIds, categoryFilter]);
+  }, [incidents, effectiveFrom, effectiveTo, allowedPostIds, categoryFilter, shift]);
 
   // Filtered Seizure Items (strictly separate from reported inspection cash!)
   const filteredSeizures = useMemo(() => {
     return seizureItems.filter((sz) => {
       if (!isWithinKolkataDateRange(sz.recordedAt, effectiveFrom, effectiveTo)) return false;
       if (!allowedPostIds.has(sz.checkPostId)) return false;
+      if (!inShift(istHour(sz.recordedAt), shift)) return false;
       if (categoryFilter !== 'all' && sz.itemCategory !== categoryFilter) return false;
       return true;
     });
-  }, [seizureItems, effectiveFrom, effectiveTo, allowedPostIds, categoryFilter]);
+  }, [seizureItems, effectiveFrom, effectiveTo, allowedPostIds, categoryFilter, shift]);
 
   // Filtered Audit Logs (supervisory actions)
   const filteredAuditLogs = useMemo(() => {
@@ -718,6 +734,8 @@ export function ReportsPage() {
         ['Metadata', 'Date Range', `${effectiveFrom || 'Any'} to ${effectiveTo || 'Any'}`, ''],
         ['Metadata', 'Police Station', stationFilter, ''],
         ['Metadata', 'Check Post', checkPostFilter, ''],
+        ['Metadata', 'Taluk', talukFilter, ''],
+        ['Metadata', 'Shift', shift?.name ?? 'all', ''],
         ['Inspections', 'Total Inspections', summary.total, ''],
         ['Inspections', 'Cleared', summary.cleared, ''],
         ['Inspections', 'Suspected Violations', summary.suspected, ''],
@@ -827,6 +845,50 @@ export function ReportsPage() {
         r.publishedAt ?? '',
         r.exceptionReason ?? '',
       ])
+    );
+  };
+
+  // Excel and PDF use the same filtered records as the tables on screen.
+  const buildExport = async () => {
+    const { buildReportModel } = await import('../lib/export/reportData');
+    const searching = searchQuery.trim() !== '';
+    const shown = new Set(filteredInspections.map((i) => i.id));
+    const inPeriod = (iso: string) => isWithinKolkataDateRange(iso, effectiveFrom, effectiveTo) && inShift(istHour(iso), shift);
+    const workload = computeWorkload(
+      workloadData,
+      { from: effectiveFrom || '2000-01-01', to: effectiveTo || istDate(new Date()), shiftId: shiftFilter, station: stationFilter, taluk: talukFilter },
+      new Date()
+    ).filter((w) => allowedPostIds.has(w.post.id));
+    const all = t('common.all');
+    return buildReportModel(
+      {
+        fileBase: `ecp-report-${effectiveFrom || 'all'}-${effectiveTo || istDate(new Date())}`,
+        title: t('ex.reportTitle'),
+        from: effectiveFrom,
+        to: effectiveTo,
+        filters: [
+          [t('common.policeStation'), stationFilter === 'all' ? all : stationFilter],
+          [t('wl.taluk'), talukFilter === 'all' ? all : talukFilter],
+          [t('common.checkPost'), checkPostFilter === 'all' ? all : checkPostMap.get(checkPostFilter)?.name ?? checkPostFilter],
+          [t('wl.shift'), shift?.name ?? all],
+          [t('common.category'), categoryFilter === 'all' ? all : categoryLabel(categoryFilter)],
+          [t('common.search'), searchQuery.trim() || all],
+        ],
+      },
+      {
+        checkPosts: checkPosts.filter((cp) => allowedPostIds.has(cp.id)),
+        inspections: filteredInspections,
+        incidents: searching ? filteredIncidents.filter((i) => shown.has(i.inspectionId)) : filteredIncidents,
+        seizures: searching ? filteredSeizures.filter((s) => shown.has(s.inspectionId)) : filteredSeizures,
+        alerts: journeyAlerts.filter((a) => {
+          const post = a.actualCheckpostId ?? a.expectedCheckpostId;
+          return inPeriod(a.observedAt) && (!post || allowedPostIds.has(post));
+        }),
+        anomalies: travelTimeAnomalies.filter((a) => inPeriod(a.actualArrivalAt) && (allowedPostIds.has(a.actualCheckpostId) || allowedPostIds.has(a.originCheckpostId))),
+        requests: workloadData.reinforcementRequests.filter((r) => inPeriod(r.requestedAt) && allowedPostIds.has(r.checkPostId)),
+        workload,
+      },
+      reportContext
     );
   };
 
@@ -964,6 +1026,8 @@ export function ReportsPage() {
     categoryFilter !== 'all' ||
     checkPostFilter !== 'all' ||
     stationFilter !== 'all' ||
+    talukFilter !== 'all' ||
+    shiftFilter !== 'all' ||
     searchQuery.trim() !== '' ||
     cashOnlyPositive;
 
@@ -1012,6 +1076,7 @@ export function ReportsPage() {
               <Button variant="secondary" size="sm" leftIcon={<Download className="h-4 w-4" />} onClick={exportActiveTabCsv}>
                 {t('reports.exportActiveCsv')}
               </Button>
+              <ExportButtons build={buildExport} />
               <Button
                 size="sm"
                 leftIcon={<Printer className="h-4 w-4" />}
@@ -1020,7 +1085,7 @@ export function ReportsPage() {
                   window.setTimeout(() => window.print(), 50);
                 }}
               >
-                {t('reports.printPdf')}
+                {t('ex.print')}
               </Button>
             </div>
           }
@@ -1064,6 +1129,18 @@ export function ReportsPage() {
                 { value: 'all', label: t('incidents.allPosts') },
                 ...checkPosts.map((cp) => ({ value: cp.id, label: cp.name })),
               ]}
+            />
+            <Select
+              label={t('wl.taluk')}
+              value={talukFilter}
+              onChange={(e) => setTalukFilter(e.target.value)}
+              options={[{ value: 'all', label: t('wl.allTaluks') }, ...Array.from(new Set(checkPosts.flatMap((cp) => (cp.taluk ? [cp.taluk] : [])))).sort().map((v) => ({ value: v, label: v }))]}
+            />
+            <Select
+              label={t('wl.shift')}
+              value={shiftFilter}
+              onChange={(e) => setShiftFilter(e.target.value)}
+              options={[{ value: 'all', label: t('wl.allShifts') }, ...workloadData.shiftDefinitions.map((s) => ({ value: s.id, label: s.name }))]}
             />
             <Select
               label={t('common.category')}

@@ -10,6 +10,7 @@ import { computeWorkload } from '../lib/workload';
 import { istDate, istDateTime } from '../lib/ist';
 import { addDaysToIsoDate } from '../lib/deploymentEngine';
 import { downloadCsv } from '../components/command/commandUtils';
+import { ExportButtons, useReportContext } from '../components/export/ExportButtons';
 import { useNow, useWorkloadData } from '../components/analytics/useWorkload';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Card } from '../components/ui/Card';
@@ -31,6 +32,7 @@ export function BriefingPage() {
   const [day, setDay] = useState(() => istDate(new Date()));
   const [customFrom, setCustomFrom] = useState(() => addDaysToIsoDate(istDate(new Date()), -29));
   const [refreshError, setRefreshError] = useState('');
+  const reportContext = useReportContext();
 
   const from = range === 'daily' ? day : range === 'weekly' ? addDaysToIsoDate(day, -6) : customFrom;
   const to = day;
@@ -112,6 +114,25 @@ export function BriefingPage() {
     );
   };
 
+  const buildExport = async () => {
+    const { buildReportModel } = await import('../lib/export/reportData');
+    const period = (iso: string) => istDate(iso) >= from && istDate(iso) <= to;
+    return buildReportModel(
+      { fileBase: `ecp-briefing-${from}-to-${to}`, title: t('br.title'), from, to, filters: [[t('common.checkPost'), t('common.all')]], summary: sentences },
+      {
+        checkPosts: data.checkPosts,
+        inspections: data.inspections.filter((i) => period(i.createdAt)),
+        incidents: data.incidents.filter((i) => period(i.createdAt)),
+        seizures: seizureItems.filter((s) => period(s.recordedAt)),
+        alerts: journeyAlerts.filter((a) => period(a.observedAt)),
+        anomalies: travelTimeAnomalies.filter((a) => period(a.actualArrivalAt)),
+        requests: data.reinforcementRequests.filter((r) => period(r.requestedAt)),
+        workload: computeWorkload(data, { from, to, shiftId: 'all', station: 'all', taluk: 'all' }, now),
+      },
+      reportContext
+    );
+  };
+
   const links = (refs: Ref[]) => (
     <ul className="mt-1 space-y-0.5">
       {refs.slice(0, 50).map((r) => (
@@ -138,6 +159,7 @@ export function BriefingPage() {
             <Button variant="secondary" size="sm" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={!briefing}>
               {t('br.csv')}
             </Button>
+            <ExportButtons build={buildExport} disabled={!briefing} />
             <Button size="sm" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()} disabled={!briefing}>
               {t('br.print')}
             </Button>

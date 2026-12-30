@@ -1015,6 +1015,9 @@ export const EN_MESSAGES = {
   'ex.methodStaff': 'Staffing is the position at the time of generation, from published rosters or current assignments; it is not filtered by date.',
   'ex.methodTrend': 'The daily trend uses IST calendar days and includes days with no inspections.',
   'ev.already': '"{name}" is already attached.',
+  'ex.reportTitle': 'Consolidated inspection report',
+  'ex.basisRoster': 'Published roster',
+  'ex.basisAssignments': 'Current assignments',
   'ev.pdfTitle': 'Evidence documents (PDF)',
 } as const;
 

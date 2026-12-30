@@ -111,6 +111,108 @@ const over = await off.run(`return document.documentElement.scrollWidth - window
 check(over <= 1, 'evidence section fits a 375px screen', `${over}px too wide`);
 await off.run(`${q('violation-evidence')}.scrollIntoView()`); await off.shot('p24-mobile-evidence');
 
+// ---- Exports over a populated database --------------------------------------------------------
+const command = (d, name, input) => d.run(`const csrf = /ecp_csrf=([^;]+)/.exec(document.cookie)[1];
+  const w = await (await fetch('/api/workspace')).json(); const input = ${JSON.stringify(input)};
+  const version = w.recordVersions?.[input.seizureId] ?? w.recordVersions?.['seizureItems:' + input.seizureId];
+  const r = await fetch('/api/commands/${name}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'Idempotency-Key': crypto.randomUUID(), ...(version ? { 'X-Record-Version': String(version) } : {}) }, body: JSON.stringify({ args: [input] }) });
+  return r.ok ? true : r.status + ' ' + (await r.text()).slice(0, 200)`);
+const record = (vehicleNo, extra = {}) => ({ vehicleNo, vehicleType: 'Car', make: 'Synthetic', driver: { name: 'Synthetic Driver' }, passengers: [], purpose: 'Business travel', destination: 'Sagar', documents: [], cashAmount: null, cashCheckStatus: 'not_checked', goods: '', photos: [], remarks: '', result: 'cleared', inspectionMode: 'detailed', ...extra });
+const problem = (category, vehicleNo, extra) => ({ inspection: record(vehicleNo, { result: 'suspected', issues: [category], issueDescription: 'Synthetic observation.', ...extra }), incident: { category, description: `Synthetic ${category} observation, "=HYPERLINK(1)" typed by an officer.`, evidence: [], status: 'reported' } });
+const added = [
+  await command(off, 'submitInspection', { inspection: record('KA 14 EX 2001', { vehicleType: 'Truck', goods: '=SUM(A1:A9) synthetic rice bags', cashCheckStatus: 'checked_none', cashAmount: 0 }) }),
+  await command(other, 'submitInspection', problem('cash', 'KA 14 EX 2002', { vehicleType: 'SUV', cashCheckStatus: 'cash_found', cashAmount: 250000 })),
+  await command(other, 'submitInspection', problem('liquor', 'KA 14 EX 2003', { vehicleType: 'Bus', goods: 'Synthetic cartons' })),
+  await command(off, 'submitReinforcementRequest', { checkPostId: 'cp-1', additionalOfficersNeeded: 2, urgency: 'high', reason: 'Synthetic heavy traffic', expectedDuration: 'Current shift' }),
+];
+check(added.every((r) => r === true), 'synthetic records are stored', JSON.stringify(added));
+let now = await sup.workspace();
+const cashIncident = now.incidents.find((i) => i.category === 'cash' && i.checkPostId === 'cp-2');
+const liquorIncident = now.incidents.find((i) => i.category === 'liquor');
+check((await command(sup, 'addSeizureItem', { incidentId: cashIncident.id, itemCategory: 'cash', description: 'Synthetic currency bundle', quantity: 1, unit: 'bundle', reportedAmountOrValue: 250000, disposition: 'reported', evidenceIds: [] })) === true, 'a custody item is recorded for the cash');
+check((await command(sup, 'addSeizureItem', { incidentId: liquorIncident.id, itemCategory: 'liquor', description: 'Synthetic bottles', quantity: 24, unit: 'bottles', disposition: 'referred_for_examination', evidenceIds: [] })) === true, 'a custody item is recorded for the bottles');
+
+const capture = `window.__files = []; const real = URL.createObjectURL.bind(URL); if (!window.__hooked) { window.__hooked = true; URL.createObjectURL = (b) => { if (b instanceof Blob) window.__last = b; return real(b); }; const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__name = this.download; else click.call(this); }; }`;
+const download = async (d, testId, file) => {
+  await d.run(`${capture}; window.__name = ''; document.querySelector('[data-testid=${testId}]').click()`);
+  if (!(await d.until(`return !!window.__name`, 60000))) return null;
+  const data = await d.run(`return await new Promise((r) => { const f = new FileReader(); f.onload = () => r([window.__name, f.result]); f.readAsDataURL(window.__last); })`);
+  const out = path.join(outDir, file);
+  fs.writeFileSync(out, Buffer.from(data[1].split(',')[1], 'base64'));
+  return { name: data[0], path: out, bytes: fs.readFileSync(out) };
+};
+/** The workbook is a ZIP with stored (uncompressed) entries. */
+const unzip = (bytes) => {
+  const files = {};
+  for (let at = 0; bytes.readUInt32LE(at) === 0x04034b50; ) {
+    const size = bytes.readUInt32LE(at + 18), nameLen = bytes.readUInt16LE(at + 26), extra = bytes.readUInt16LE(at + 28);
+    const name = bytes.toString('utf8', at + 30, at + 30 + nameLen);
+    files[name] = bytes.toString('utf8', at + 30 + nameLen + extra, at + 30 + nameLen + extra + size);
+    at += 30 + nameLen + extra + size;
+  }
+  return files;
+};
+const pagesOf = (pdf, tag) => {
+  let n = 0;
+  for (let at = 0; (at = pdf.indexOf('/DCTDecode', at)) !== -1; at += 10) {
+    const start = pdf.indexOf('stream\n', at) + 7;
+    fs.writeFileSync(path.join(outDir, `${tag}-page${++n}.jpg`), pdf.subarray(start, pdf.indexOf('\nendstream', start)));
+  }
+  return n;
+};
+
+await sup.open('/reports');
+now = await sup.workspace();
+const xlsx = await download(sup, 'export-xlsx', 'p24-report.xlsx');
+check(xlsx && /^ecp-report-.*\.xlsx$/.test(xlsx.name), 'Excel downloads with a meaningful name', xlsx?.name);
+const parts = unzip(xlsx.bytes);
+const charts = Object.keys(parts).filter((n) => /^xl\/charts\/chart\d+\.xml$/.test(n)).length;
+check(charts >= 8, 'workbook contains native chart parts', String(charts));
+const rowsOf = (sheet) => (parts[`xl/worksheets/sheet${sheet}.xml`].match(/<row /g) ?? []).length - 1;
+check(rowsOf(2) === now.inspections.length && rowsOf(3) === now.incidents.length, 'detail rows match stored inspections and incidents', `${rowsOf(2)}/${now.inspections.length}, ${rowsOf(3)}/${now.incidents.length}`);
+check(!Object.values(parts).some((x) => x.includes('<f>=') || /<f>(SUM|HYPERLINK)/.test(x)), 'typed text never becomes a formula');
+check(!Object.values(parts).some((x) => /\/api\/media|ecp_csrf|sig=/.test(x)), 'no evidence links or tokens in the workbook');
+
+const pdf = await download(sup, 'export-pdf', 'p24-report.pdf');
+check(pdf && pdf.bytes.subarray(0, 8).toString() === '%PDF-1.4', 'PDF downloads');
+const pages = pagesOf(pdf.bytes, 'p24-en');
+check(pages >= 2, 'PDF is paginated', String(pages));
+
+const csv = await sup.run(`${capture}; window.__name = ''; must(await click('Consolidated CSV')); return [window.__name, await window.__last.text()]`);
+check(csv[0]?.endsWith('.csv') && csv[1].includes(`Total Inspections","${now.inspections.length}"`) || csv[1].includes(`Total Inspections,${now.inspections.length},`), 'consolidated CSV still downloads with the stored total', csv[1]?.slice(0, 700));
+
+// Filters apply to the files: one check post only.
+const post2 = now.checkPosts.find((p) => p.id === 'cp-2').name;
+await act(sup, 'supervisor filters to one check post', `must(await fill('Check Post', ${JSON.stringify('__POST__')}))`.replace('__POST__', post2));
+const filtered = await download(sup, 'export-xlsx', 'p24-report-cp2.xlsx');
+const cp2 = now.inspections.filter((i) => i.checkPostId === 'cp-2').length;
+const filteredRows = (unzip(filtered.bytes)['xl/worksheets/sheet2.xml'].match(/<row /g) ?? []).length - 1;
+check(filteredRows === cp2 && cp2 > 0 && cp2 < now.inspections.length, 'filtered export matches filtered records', `${filteredRows}/${cp2}`);
+
+await sup.open('/briefing');
+const brief = await download(sup, 'export-xlsx', 'p24-briefing.xlsx');
+const today = new Date(Date.now() + 19_800_000).toISOString().slice(0, 10);
+const todays = now.inspections.filter((i) => new Date(Date.parse(i.createdAt) + 19_800_000).toISOString().slice(0, 10) === today).length;
+check((unzip(brief.bytes)['xl/worksheets/sheet2.xml'].match(/<row /g) ?? []).length - 1 === todays, 'briefing workbook matches today’s records');
+check(await sup.until(`return document.querySelector('[data-testid=briefing]').innerText.includes('${now.inspections.length}')`), 'briefing screen counts the stored inspections');
+const briefPdf = await download(sup, 'export-pdf', 'p24-briefing.pdf');
+check(briefPdf && pagesOf(briefPdf.bytes, 'p24-brief') >= 2, 'briefing PDF downloads');
+
+// Kannada.
+await sup.open('/reports');
+await act(sup, 'language switches to Kannada', `[...document.querySelectorAll('button')].find((x) => x.innerText.trim() === 'ಕನ್ನಡ').click(); await wait(800)`);
+const kn = await download(sup, 'export-pdf', 'p24-report-kn.pdf');
+check(kn && pagesOf(kn.bytes, 'p24-kn') >= 2, 'Kannada PDF downloads');
+await sup.shot('p24-reports-kn');
+const knx = await download(sup, 'export-xlsx', 'p24-report-kn.xlsx');
+check(knx && /ಕಾರ್ಯನಿರ್ವಾಹಕ ಸಾರಾಂಶ/.test(unzip(knx.bytes)['xl/workbook.xml']), 'Kannada workbook has Kannada sheet names');
+await act(sup, 'language switches back', `[...document.querySelectorAll('button')].find((x) => x.innerText.trim() === 'EN').click(); await wait(500)`);
+await sup.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
+await sup.open('/reports');
+const wide = await sup.run(`return document.documentElement.scrollWidth - window.innerWidth`);
+check(wide <= 1, 'reports with export buttons fit a 375px screen', `${wide}px too wide`);
+await sup.shot('p24-mobile-reports');
+
 check(b.errors.length === 0, 'no page errors or blocked content', b.errors.join(' | '));
 console.log(failed ? `${failed} Phase 24 checks FAILED` : 'All Phase 24 checks passed');
 b.close();
