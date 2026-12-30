@@ -109,8 +109,10 @@ for (const post of posts) {
 }
 state = await admin.workspace();
 for (const post of posts) {
-  if (state.weeklyRosters.some((r) => r.checkPostId === post.id && r.weekStartDate === weekStartDate)) continue;
-  const roster = await admin.cmd('createWeeklyRoster', [{ checkPostId: post.id, weekStartDate }], 'rosters');
+  const existing = state.weeklyRosters.find((r) => r.checkPostId === post.id && r.weekStartDate === weekStartDate);
+  if (existing && existing.status !== 'draft') continue; // already published
+  // A draft left by an interrupted run is finished, not duplicated.
+  const roster = existing ?? await admin.cmd('createWeeklyRoster', [{ checkPostId: post.id, weekStartDate }], 'rosters');
   if (!roster) continue;
   const local = state.personnelRecords.filter((p) => p.active && p.availability === 'available' && p.policeStation === post.policeStation);
   let filled = 0, wanted = 0;
@@ -121,6 +123,7 @@ for (const post of posts) {
         const pool = local.filter((p) => p.designation === roleCode);
         if (!pool.length) continue;
         wanted++;
+        if (state.rosterAssignments.some((a) => a.rosterId === roster.id && a.date === date && a.shiftId === shiftId && a.roleCode === roleCode)) { filled++; continue; }
         if (await admin.cmd('assignRosterShift', [{ rosterId: roster.id, date, shiftId, roleCode, personnelId: pool[s % pool.length].id }], 'roster slots')) filled++;
       }
     }

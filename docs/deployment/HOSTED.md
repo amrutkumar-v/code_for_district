@@ -133,7 +133,7 @@ or cross-device sync, and must never be used for real operational data.
 
 - Public demo URL: https://ecp-shivamogga.onrender.com
 - Health: https://ecp-shivamogga.onrender.com/api/health
-- Render branch: `feat/neon-deployment-setup`; verified deployed version reported as `907654e`.
+- Render branch: `feat/neon-deployment-setup`; the tested version is in the verification report.
 - Hosted private account handover: `server/.data/hosted/accounts.json`, never committed.
 - The free Render instance may take time to wake. Warm it before judging and check
   health. Auto-deploy is disabled; subsequent Git commits do not change the running app.

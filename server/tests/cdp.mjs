@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const BASE = process.env.ECP_BASE ?? 'http://127.0.0.1:8797';
+const SLOW = BASE.startsWith('https:') ? 4 : 1; // a hosted server is a long way further than loopback
 export const outDir = path.join(os.tmpdir(), 'ecp-browser-check');
 const PORT = 9334;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,8 +93,8 @@ export async function launch() {
         if (r?.exceptionDetails) return 'script error: ' + r.exceptionDetails.exception?.description?.slice(0, 200);
         return r?.result?.value;
       },
-      async go(p, ms = 2200) { await page.send('Page.navigate', { url: BASE + p }); await sleep(ms); },
-      async until(js, ms = 8000) { for (let t = 0; t < ms; t += 250) { if ((await d.run(js)) === true) return true; await sleep(250); } return false; },
+      async go(p, ms = 2200) { await page.send('Page.navigate', { url: BASE + p }); await sleep(ms * (SLOW > 1 ? 2 : 1)); },
+      async until(js, ms = 8000) { for (let t = 0; t < ms * SLOW; t += 250) { if ((await d.run(js)) === true) return true; await sleep(250); } return false; },
       async upload(selector, files) {
         const r = await page.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(selector)})` });
         await page.send('DOM.setFileInputFiles', { objectId: r.result.result.objectId, files });
@@ -116,10 +117,11 @@ const totp = (hex) => {
   const h = createHmac('sha1', Buffer.from(hex, 'hex')).update(m).digest();
   return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
 };
-export const accounts = () => JSON.parse(fs.readFileSync('server/.accounts.json', 'utf8'));
+export const accounts = () => JSON.parse(fs.readFileSync(process.env.ECP_ACCOUNTS_FILE || 'server/.accounts.json', 'utf8'));
 
 export async function signIn(d, account) {
   await d.go('/login', 1200);
+  await d.until(`return !!document.querySelector('input[autocomplete="username"]')`, 30000);
   await d.run(`const i = (ac) => document.querySelector('input[autocomplete="' + ac + '"]'); put(i('username'), ${JSON.stringify(account.username)}); put(i('current-password'), ${JSON.stringify(account.password)}); await wait(100); i('username').closest('form').requestSubmit();`);
   if (account.totpSecretHex) {
     await d.until(`return !!document.querySelector('input[autocomplete="one-time-code"]')`);
