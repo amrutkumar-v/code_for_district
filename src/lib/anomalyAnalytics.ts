@@ -466,7 +466,7 @@ export function computeOperationalInsights(params: {
     if (sCurIns.length >= 3) {
       const missingCount = sCurIns.filter((ins) => {
         if (Number.isNaN(new Date(ins.createdAt).getTime())) return true;
-        if (ins.inspectionMode === 'quick') return false;
+        if (ins.inspectionMode === 'quick' || ins.inspectionMode === 'voice') return false;
         return (
           !ins.driver?.name?.trim() ||
           !ins.purpose?.trim() ||

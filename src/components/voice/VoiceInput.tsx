@@ -8,7 +8,7 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { ENV_CONFIG } from '../../config/env';
 import { Button } from '../ui/Button';
 
-interface Recognition {
+export interface Recognition {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
@@ -23,12 +23,12 @@ interface Recognition {
 type RecognitionClass = (new () => Recognition) & {
   available?: (o: { langs: string[]; processLocally: boolean }) => Promise<string>;
 };
-const recognitionClass = (): RecognitionClass | undefined => {
+export const recognitionClass = (): RecognitionClass | undefined => {
   const w = window as unknown as { SpeechRecognition?: RecognitionClass; webkitSpeechRecognition?: RecognitionClass };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
 };
 
-const ERRORS: Record<string, TranslationKey> = {
+export const ERRORS: Record<string, TranslationKey> = {
   'not-allowed': 'voice.e.denied',
   'service-not-allowed': 'voice.e.denied',
   'audio-capture': 'voice.e.nomic',
@@ -38,9 +38,9 @@ const ERRORS: Record<string, TranslationKey> = {
 };
 
 /** `local`: on this device. `remote`: the browser's own service. `blocked`: remote, but real data may be in use. */
-type Route = 'checking' | 'local' | 'remote' | 'blocked' | 'unsupported';
+export type Route = 'checking' | 'local' | 'remote' | 'blocked' | 'unsupported';
 
-async function chooseRoute(lang: string): Promise<Route> {
+export async function chooseRoute(lang: string): Promise<Route> {
   const SR = recognitionClass();
   if (!SR) return 'unsupported';
   const local = await SR.available?.({ langs: [lang], processLocally: true }).catch(() => '');

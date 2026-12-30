@@ -1,5 +1,6 @@
 import { DEPARTMENT_CATEGORIES } from '../../src/lib/departments';
 import type { IncidentCategory, User, UserRole } from '../../src/types';
+import { MAX_TRANSCRIPT, VOICE_LANGUAGES } from '../../src/lib/voiceExtract';
 import { HttpError } from './db';
 
 type Args = unknown[];
@@ -47,13 +48,48 @@ const atOwnPost = (field: string): Command['prepare'] => (args, user) => {
   return [user.role === O ? { ...input, [field]: ownPost(user) } : input];
 };
 
+const invalid = (message: string) => new HttpError(422, 'VALIDATION', message);
+
+/** A spoken inspection carries only what was said and the outcome the officer chose. Nothing counts as checked. */
+function voiceInspection(inspection: Obj, incident: Obj | undefined): Obj {
+  const v = obj(inspection.voice, 'voice');
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+  const transcript = text(v.transcript);
+  const corrected = text(v.correctedTranscript);
+  const narrative = corrected || transcript;
+  if (!narrative) throw invalid('The transcript is empty.');
+  if (transcript.length > MAX_TRANSCRIPT || corrected.length > MAX_TRANSCRIPT) throw invalid('The transcript is too long.');
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(text(v.clientRef))) throw invalid('The voice record has no valid reference.');
+  if (!(VOICE_LANGUAGES as readonly string[]).includes(text(v.language))) throw invalid('Unsupported speech language.');
+  if (!['browser_service', 'on_device', 'typed'].includes(text(v.recognition))) throw invalid('Unknown recognition source.');
+  if (!/^[A-Z0-9 -]{4,20}$/.test(text(inspection.vehicleNo))) throw invalid('Enter the vehicle registration number.');
+  if (inspection.result !== 'cleared' && inspection.result !== 'suspected') throw invalid('Choose ALL CLEAR or PROBLEM FOUND.');
+  if ((inspection.result === 'suspected') !== Boolean(incident)) throw invalid('A problem needs exactly one incident.');
+  return {
+    ...inspection,
+    documents: [],
+    cashAmount: null,
+    cashCheckStatus: 'not_checked',
+    remarks: narrative,
+    voice: {
+      clientRef: text(v.clientRef),
+      transcript,
+      ...(corrected && corrected !== transcript ? { correctedTranscript: corrected } : {}),
+      language: text(v.language),
+      recognition: text(v.recognition),
+      recordedSeconds: Math.min(600, Math.max(0, Math.round(Number(v.recordedSeconds) || 0))),
+      vehicleTypeStated: v.vehicleTypeStated === true,
+    },
+  };
+}
+
 export const COMMANDS: Record<string, Command> = {
   submitInspection: {
     roles: [O],
     prepare: (args, user) => {
       const input = obj(args[0]);
       const post = ownPost(user);
-      const inspection = {
+      const inspection: Obj = {
         ...omit(obj(input.inspection, 'inspection'), 'id', 'refNo', 'createdAt'),
         officerId: user.id,
         checkPostId: post,
@@ -61,7 +97,11 @@ export const COMMANDS: Record<string, Command> = {
       const incident = input.incident
         ? { ...omit(obj(input.incident, 'incident'), 'id', 'createdAt', 'timeline', 'assignedTo'), status: 'reported' }
         : undefined;
-      return [{ inspection, incident, journeyAction: input.journeyAction }];
+      return [
+        inspection.inspectionMode === 'voice'
+          ? { inspection: voiceInspection(inspection, incident), incident }
+          : { inspection, incident, journeyAction: input.journeyAction },
+      ];
     },
   },
   updateIncident: {

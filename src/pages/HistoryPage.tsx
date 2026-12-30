@@ -755,9 +755,11 @@ export function HistoryPage() {
                   <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="navy" dot={false}>
-                        {selectedInspection.inspectionMode === 'quick'
-                          ? t('quick.modeQuick')
-                          : t('quick.modeDetailed')}
+                        {selectedInspection.inspectionMode === 'voice'
+                          ? t('vi.mode')
+                          : selectedInspection.inspectionMode === 'quick'
+                            ? t('quick.modeQuick')
+                            : t('quick.modeDetailed')}
                       </Badge>
                       {selectedInspection.quickFindings?.map((f) => (
                         <Badge key={f} variant="neutral" dot={false}>
@@ -765,6 +767,17 @@ export function HistoryPage() {
                         </Badge>
                       ))}
                     </div>
+                    {selectedInspection.voice && (
+                      <div data-testid="history-transcript" className="space-y-1 text-slate-800">
+                        <p lang={selectedInspection.voice.language}>“{selectedInspection.voice.correctedTranscript ?? selectedInspection.voice.transcript}”</p>
+                        {selectedInspection.voice.recognition === 'typed' && <p className="text-[11px] text-slate-600">{t('vi.typed')}</p>}
+                        {selectedInspection.voice.correctedTranscript && selectedInspection.voice.transcript && (
+                          <p className="text-[11px] text-slate-600">
+                            {t('vi.original')}: {selectedInspection.voice.transcript}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     {selectedInspection.quickFindingsNote && (
                       <p className="text-slate-700">{selectedInspection.quickFindingsNote}</p>
                     )}

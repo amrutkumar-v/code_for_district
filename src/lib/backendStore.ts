@@ -54,7 +54,9 @@ export function runRemoteCommand(name: string, args: unknown[], forceVersion?: n
 async function send(name: string, args: unknown[], target: string | null, forceVersion?: number): Promise<unknown> {
   // An open edit form keeps the version it was opened with, even if a live update has arrived since.
   const version = target ? forceVersion ?? pinnedVersion(target) ?? useAppStore.getState().recordVersions?.[target] ?? 0 : undefined;
-  const key = generateIdempotencyKey(name); // reused if the request has to be queued
+  // A spoken inspection keeps one key across retries, so a lost reply cannot save it twice.
+  const voiceRef = (args[0] as { inspection?: { voice?: { clientRef?: string } } } | undefined)?.inspection?.voice?.clientRef;
+  const key = name === 'submitInspection' && voiceRef ? `voice-${voiceRef}` : generateIdempotencyKey(name); // reused if the request has to be queued
   try {
     const res = await apiClient.post<{ result: unknown }>(
       `/api/commands/${name}`,

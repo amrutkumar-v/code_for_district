@@ -138,7 +138,22 @@ export const DOCUMENT_VERIFICATION_STATUSES: Exclude<DocumentStatus, 'mismatch'>
 ];
 
 // Phase 19 — Rapid Inspection Workflow & Progressive Data Entry (additive)
-export type InspectionMode = 'quick' | 'detailed';
+export type InspectionMode = 'quick' | 'detailed' | 'voice';
+
+/** What was said at a Voice Inspection. Audio is never kept. */
+export interface VoiceRecord {
+  /** Stable per inspection, so that sending it again cannot create a second record. */
+  clientRef: string;
+  /** Words as recognised; empty when the officer typed instead. */
+  transcript: string;
+  /** Present when the officer changed the recognised words. */
+  correctedTranscript?: string;
+  language: string;
+  recognition: 'browser_service' | 'on_device' | 'typed';
+  recordedSeconds: number;
+  /** False when the words did not name a vehicle type; `vehicleType` is then 'Other'. */
+  vehicleTypeStated: boolean;
+}
 
 export type CashCheckStatus = 'not_checked' | 'checked_none' | 'cash_found';
 
@@ -229,6 +244,7 @@ export interface Inspection {
   duplicateReview?: DuplicateReviewAcknowledgement;
   // Phase 19 — Rapid Inspection Workflow & Progressive Data Entry (additive, optional)
   inspectionMode?: InspectionMode;
+  voice?: VoiceRecord;
   cashCheckStatus?: CashCheckStatus;
   quickFindings?: QuickFindingCode[];
   quickFindingsNote?: string;
