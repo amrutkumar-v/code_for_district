@@ -44,7 +44,7 @@ Verify `http://127.0.0.1:8797/api/health` returns HTTP 200, sign in using the pr
 
 ### Existing manual setup alternative
 
-1. Create a free Neon project (region Singapore). Copy its connection string (direct, not pooled)
+1. Create a free Neon project (Render and Neon in the same region; the current project is in US East, Ohio). Copy its connection string (direct, not pooled)
    into `server/.data/hosted/database-url.txt`. That folder is ignored by git.
 2. Run:
 

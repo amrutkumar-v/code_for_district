@@ -6,8 +6,8 @@ services:
     name: ecp-shivamogga
     runtime: docker
     plan: free
-    region: singapore
-    branch: feat/phase24-final-operational-release
+    region: ohio # same region as the Neon database
+    branch: feat/neon-deployment-setup
     autoDeploy: false
     healthCheckPath: /api/health
     envVars:

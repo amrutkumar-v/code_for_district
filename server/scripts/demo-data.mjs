@@ -1,7 +1,8 @@
 // Fills a freshly seeded SAMPLE deployment with SYNTHETIC demonstration records, through the same
 // public API and accounts the screens use, so every rule and permission applies.
 //   ECP_BASE=https://host ECP_ACCOUNTS_FILE=path/to/accounts.json node server/scripts/demo-data.mjs
-// Needs ffmpeg on the path (labelled test-pattern photo and video). Refuses to run twice.
+// Needs ffmpeg on the path (labelled test-pattern photo and video). Existing records are kept: rosters
+// already made for this week are skipped, and it refuses once its own inspections are present.
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -67,7 +68,7 @@ const admin = await signIn('usr-adm-1');
 const sup = await signIn('usr-sup-1');
 const officers = [];
 for (let i = 1; i <= 7; i++) officers.push(await signIn(`usr-off-${i}`));
-if ((await sup.workspace()).inspections.length) throw new Error('This database already has inspections; nothing was changed.');
+if ((await sup.workspace()).inspections.some((i) => i.vehicleNo.replace(/\W/g, '') === 'KA14ZZ1001')) throw new Error('The demonstration records are already loaded; nothing was changed.');
 
 // Labelled test-pattern media: obviously not a real scene.
 const dir = mkdtempSync(path.join(tmpdir(), 'ecp-demo-'));
@@ -108,6 +109,7 @@ for (const post of posts) {
 }
 state = await admin.workspace();
 for (const post of posts) {
+  if (state.weeklyRosters.some((r) => r.checkPostId === post.id && r.weekStartDate === weekStartDate)) continue;
   const roster = await admin.cmd('createWeeklyRoster', [{ checkPostId: post.id, weekStartDate }], 'rosters');
   if (!roster) continue;
   const local = state.personnelRecords.filter((p) => p.active && p.availability === 'available' && p.policeStation === post.policeStation);
