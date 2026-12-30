@@ -213,6 +213,41 @@ const wide = await sup.run(`return document.documentElement.scrollWidth - window
 check(wide <= 1, 'reports with export buttons fit a 375px screen', `${wide}px too wide`);
 await sup.shot('p24-mobile-reports');
 
+// ---- Phase 23 features over the same populated database ----------------------------------------
+const journey = (d, name, input, id) => d.run(`const csrf = /ecp_csrf=([^;]+)/.exec(document.cookie)[1]; const w = await (await fetch('/api/workspace')).json();
+  const version = w.recordVersions?.['${id ?? ''}'] ?? w.recordVersions?.['journeys:${id ?? ''}'] ?? ('${id ?? ''}' ? 1 : undefined);
+  const r = await fetch('/api/commands/${name}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'Idempotency-Key': crypto.randomUUID(), ...(version ? { 'X-Record-Version': String(version) } : {}) }, body: JSON.stringify({ args: [${JSON.stringify(input)}] }) });
+  return r.ok ? true : r.status + ' ' + (await r.text()).slice(0, 200)`);
+check((await journey(off, 'startJourney', { vehicleNumber: 'KA 14 ZZ 2401', origin: 'Synthetic origin', declaredDestination: 'Synthetic destination', purposeOfTravel: 'Synthetic run', expectedNextCheckpostId: 'cp-3', expectedArrivalAt: new Date(Date.now() + 3600000).toISOString(), estimatedDurationMinutes: 60 })) === true, 'a journey starts at post 1');
+const journeyId = (await other.workspace()).journeys.find((j) => j.vehicleNumber.includes('2401'))?.id;
+const arrival = await journey(other, 'recordJourneyArrival', { journeyId, expectedNextCheckpostId: null, explanation: 'Synthetic detour' }, journeyId);
+check(arrival === true, 'the vehicle is recorded at post 2 instead of post 3', arrival);
+
+await sup.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await sup.open('/dashboard');
+now = await sup.workspace();
+await sup.until(`return !!document.querySelector('[data-testid=workload-panel] tbody tr')`);
+const grid = await sup.run(`return [...document.querySelectorAll('[data-testid=workload-panel] tbody tr')].map((tr) => [tr.innerText, Number(tr.lastElementChild.innerText)])`);
+const wrong = now.checkPosts.filter((p) => {
+  const expected = now.inspections.filter((i) => i.checkPostId === p.id).length;
+  const row = grid.find((g) => g[0].includes(p.name.split(' (')[0]));
+  return row ? row[1] !== expected : expected !== 0;
+});
+check(grid.length > 0 && wrong.length === 0, 'workload totals equal the stored inspections of each post', wrong.map((p) => p.name).join(', '));
+
+await sup.open('/briefing');
+const money = now.inspections.reduce((sum, i) => sum + (i.cashAmount ?? 0), 0).toLocaleString('en-IN');
+const briefing = await sup.run(`return document.querySelector('[data-testid=briefing]').innerText`);
+check(briefing.includes(money), 'briefing cash total equals the stored amounts', `${money} missing`);
+await sup.shot('p24-briefing');
+
+await sup.open('/map?journey=' + encodeURIComponent(journeyId));
+await act(sup, 'journey replay opens', `must(await click('Journeys')); await wait(600); must(await click('Journey replay')); await wait(1200)`);
+const replay = await sup.run(`return document.querySelector('[data-testid=journey-replay]')?.innerText ?? ''`);
+check(/of 2/.test(replay), 'replay includes the off-route sighting');
+check(/not GPS tracking/i.test(replay) && /Recorded checkpoint visits/i.test(replay), 'replay separates recorded visits from estimates and states it is not GPS', replay.slice(0, 300));
+await sup.shot('p24-replay');
+
 check(b.errors.length === 0, 'no page errors or blocked content', b.errors.join(' | '));
 console.log(failed ? `${failed} Phase 24 checks FAILED` : 'All Phase 24 checks passed');
 b.close();

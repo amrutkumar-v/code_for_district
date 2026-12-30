@@ -67,4 +67,16 @@ describe('Phase 23 calculations', () => {
     expect(replay.expected).toEqual(['x', 'y']);
     expect(replay.timeline).toHaveLength(4);
   });
+
+  it('keeps an off-route sighting recorded without an inspection', () => {
+    const journey = { id: 'j', originCheckpostId: 'x', expectedNextCheckpostId: 'y' } as VehicleJourney;
+    const event = (eventType: string, checkpostId: string, at: string) =>
+      ({ id: at + eventType, journeyId: 'j', eventType, checkpostId, observedAt: at, createdAt: at, inspectionId: null }) as JourneyEvent;
+    const replay = buildReplay(journey, [
+      event('JOURNEY_STARTED', 'x', '2026-03-02T01:00:00Z'),
+      event('ROUTE_DISCREPANCY', 'z', '2026-03-02T02:00:00Z'),
+      event('DISCREPANCY_ACKNOWLEDGED', 'z', '2026-03-02T02:00:00Z'),
+    ], []);
+    expect(replay.visits.map((v) => v.checkpostId)).toEqual(['x', 'z']);
+  });
 });

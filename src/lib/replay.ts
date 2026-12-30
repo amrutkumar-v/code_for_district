@@ -13,7 +13,7 @@ export interface Visit {
 
 /** Events an officer recorded with the vehicle in front of them. Reviews and overdue notices are not sightings. */
 const isObservation = (e: JourneyEvent) =>
-  e.eventType === 'JOURNEY_STARTED' || e.eventType === 'CHECKPOINT_ARRIVED' ||
+  e.eventType === 'JOURNEY_STARTED' || e.eventType === 'CHECKPOINT_ARRIVED' || e.eventType === 'ROUTE_DISCREPANCY' ||
   (Boolean(e.inspectionId) && e.eventType !== 'ALERT_REVIEWED' && e.eventType !== 'ANOMALY_EXPLAINED');
 
 export function buildReplay(journey: VehicleJourney, events: JourneyEvent[], legs: JourneyLeg[]) {
