@@ -233,6 +233,9 @@ export interface Inspection {
   quickFindings?: QuickFindingCode[];
   quickFindingsNote?: string;
   optionalFieldsStatus?: OptionalFieldsCompletionStatus;
+  /** Phase 24: officer notes on the attached photos and video, keyed by media ID. */
+  evidenceRemarks?: string;
+  evidenceNotes?: Record<string, string>;
 }
 
 export type IncidentCategory = 'cash' | 'liquor' | 'drugs' | 'weapons' | 'other';
@@ -649,6 +652,8 @@ export interface EvidenceMetadataRecord {
   incidentId?: string;
   duplicateOfMediaId?: string;
   duplicateOfRef?: string;
+  /** Officer description entered at capture. */
+  description?: string;
   lastVerifiedAt?: string;
   lastVerifiedBy?: string;
   history: EvidenceHistoryEntry[];

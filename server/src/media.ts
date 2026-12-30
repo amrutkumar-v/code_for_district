@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { User } from '../../src/types';
 import { HttpError, transaction, type Db } from './db';
@@ -48,8 +48,12 @@ export async function storeMedia(
       [id, kind, cleanName, mime, bytes.length, sha256, storageName, user.id, user.checkPostId ?? null]
     );
   } catch (err) {
-    if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'CONFLICT', 'Evidence identifier already exists.');
-    throw err;
+    await rm(path.join(dir, storageName), { force: true }); // nothing refers to this copy
+    if ((err as { code?: string }).code !== '23505') throw err;
+    // A retry of an upload whose reply was lost: the same person, file, name and kind is already stored.
+    const { rows } = await db.engine.query('select * from ecp.media where id = $1', [id]);
+    const same = rows[0]?.uploaded_by === user.id && rows[0].sha256 === sha256 && rows[0].kind === kind && rows[0].name === cleanName;
+    if (!same) throw new HttpError(409, 'CONFLICT', 'Evidence identifier already exists.');
   }
   const duplicate = await db.engine.query('select id from ecp.media where sha256 = $1 and id <> $2 limit 1', [sha256, id]);
   return { id, kind, name: cleanName, mimeType: mime, size: bytes.length, sha256, duplicateOfMediaId: duplicate.rows[0]?.id ?? null };

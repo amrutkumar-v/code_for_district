@@ -12,7 +12,6 @@ import {
   FileText,
   HardDrive,
   History,
-  Image as ImageIcon,
   Loader2,
   Plus,
   RefreshCw,
@@ -21,7 +20,6 @@ import {
   Timer,
   Trash2,
   Upload,
-  Video,
 } from 'lucide-react';
 import {
   JourneyLookupPanel,
@@ -82,10 +80,13 @@ import {
   formatFileSize,
   getMediaFile,
   saveMediaFile,
+  createMediaId,
   validateDocumentFile,
   validateInspectionVideo,
   validateVehiclePhoto,
 } from '../lib/mediaDb';
+import { computeSha256Hex } from '../lib/evidenceIntegrity';
+import { EvidenceCapture, type PendingUpload } from '../components/field/EvidenceCapture';
 import {
   getVehicleHistory,
   normalizeVehicleNo,
@@ -199,6 +200,8 @@ interface PersistedDraft {
   cashNote?: string;
   quickFindings?: QuickFindingCode[];
   quickFindingsNote?: string;
+  evidenceRemarks?: string;
+  evidenceNotes?: Record<string, string>;
   // Optional additive journey draft fields (backward-compatible with older drafts)
   journey?: {
     recordJourney: boolean;
@@ -331,11 +334,16 @@ export function InspectPage() {
 
   const [vehiclePhotos, setVehiclePhotos] = useState<MediaPreviewItem[]>([]);
   const [photoError, setPhotoError] = useState<string>('');
-  const [photoUploading, setPhotoUploading] = useState<boolean>(false);
 
   const [videoItem, setVideoItem] = useState<MediaPreviewItem | null>(null);
   const [videoError, setVideoError] = useState<string>('');
-  const [videoUploading, setVideoUploading] = useState<boolean>(false);
+  // Photo and video uploads in flight or failed. The files stay in memory only, never on disk.
+  const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
+  const uploadJobs = useRef(new Map<string, { file: File; kind: 'vehicle_photo' | 'video'; sha256?: string; durationSec?: number }>());
+  const [evidenceNotes, setEvidenceNotes] = useState<Record<string, string>>({});
+  const [evidenceRemarks, setEvidenceRemarks] = useState('');
+  const photoUploading = pendingUploads.some((u) => u.kind === 'vehicle_photo' && u.status === 'uploading');
+  const videoUploading = pendingUploads.some((u) => u.kind === 'video' && u.status === 'uploading');
 
   const [pdfFiles, setPdfFiles] = useState<MediaPreviewItem[]>([]);
   const [pdfError, setPdfError] = useState<string>('');
@@ -531,6 +539,8 @@ export function InspectPage() {
       if (saved.cashCheckStatus) setCashCheckStatus(saved.cashCheckStatus);
       if (Array.isArray(saved.quickFindings)) setQuickFindings(saved.quickFindings);
       if (typeof saved.quickFindingsNote === 'string') setQuickFindingsNote(saved.quickFindingsNote);
+      setEvidenceRemarks(saved.evidenceRemarks ?? '');
+      setEvidenceNotes(saved.evidenceNotes ?? {});
       setVehiclePhotos(photoMedia.items);
       setVideoItem(restoredVideo);
       setPdfFiles(pdfMedia.items);
@@ -587,6 +597,8 @@ export function InspectPage() {
       remarks.trim() !== '' ||
       vehiclePhotos.length > 0 ||
       Boolean(videoItem) ||
+      pendingUploads.length > 0 ||
+      evidenceRemarks.trim() !== '' ||
       decision !== null ||
       selectedIssues.length > 0 ||
       issueDescription.trim() !== '' ||
@@ -619,6 +631,8 @@ export function InspectPage() {
     quickFindingsNote,
     vehiclePhotos,
     videoItem,
+    pendingUploads,
+    evidenceRemarks,
     decision,
     selectedIssues,
     issueDescription,
@@ -666,6 +680,8 @@ export function InspectPage() {
         cashCheckStatus,
         quickFindings,
         quickFindingsNote,
+        evidenceRemarks,
+        evidenceNotes,
         documents: docRows.map((r) => ({
           localId: r.localId,
           type: r.type,
@@ -728,6 +744,8 @@ export function InspectPage() {
     cashCheckStatus,
     quickFindings,
     quickFindingsNote,
+    evidenceRemarks,
+    evidenceNotes,
     vehiclePhotos,
     videoItem,
     decision,
@@ -866,55 +884,78 @@ export function InspectPage() {
     }
   };
 
-  // Handlers: Vehicle photos
-  const handleVehiclePhotoFiles = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  // Handlers: photo and video evidence. Each file is a job that can be retried under the same ID.
+  const patchPending = (id: string, patch: Partial<PendingUpload>) =>
+    setPendingUploads((prev) => prev.map((u) => (u.id === id ? { ...u, ...patch } : u)));
+
+  const runUpload = async (id: string) => {
+    const job = uploadJobs.current.get(id);
+    if (!job) return;
+    patchPending(id, { status: 'uploading', progress: 0, error: undefined });
+    try {
+      const record = await saveMediaFile(job.file, job.kind, job.durationSec, { id, onProgress: (progress) => patchPending(id, { progress }) });
+      // The form was reset while this was uploading: do not attach it to the next inspection.
+      if (!uploadJobs.current.delete(id)) return;
+      const dup = checkDuplicateAttachment(record.sha256, record.id);
+      const item: MediaPreviewItem = {
+        id: record.id,
+        name: record.name,
+        mimeType: record.mimeType,
+        size: record.size,
+        url: createTrackedObjectUrl(record.blob),
+        durationSec: record.durationSec,
+        sha256: record.sha256,
+        duplicateOfMediaId: dup?.existing.mediaId,
+        duplicateOfRef: dup?.matchRef,
+      };
+      if (job.kind === 'vehicle_photo') {
+        setVehiclePhotos((prev) => [...prev.filter((p) => p.id !== id), item]);
+      } else {
+        if (videoItem) {
+          revokeTrackedObjectUrl(videoItem.url);
+          await deleteMediaFile(videoItem.id).catch(() => undefined); // the new video is already saved
+        }
+        setVideoItem(item);
+      }
+      setPendingUploads((prev) => prev.filter((u) => u.id !== id));
+    } catch (err) {
+      patchPending(id, { status: 'failed', error: err instanceof Error ? err.message : `Failed to save "${job.file.name}".` });
+    }
+  };
+
+  const queueUpload = async (file: File, kind: 'vehicle_photo' | 'video', durationSec?: number): Promise<string | null> => {
+    const sha256 = await computeSha256Hex(file).catch(() => undefined);
+    const attached = [...vehiclePhotos, ...(videoItem ? [videoItem] : [])].some((m) => m.sha256 === sha256);
+    if (sha256 && (attached || [...uploadJobs.current.values()].some((j) => j.sha256 === sha256))) {
+      return t('ev.already', { name: file.name });
+    }
+    const id = createMediaId(kind);
+    if (kind === 'video') {
+      // Only one video is allowed, so a newer choice replaces one still waiting.
+      for (const [other, job] of uploadJobs.current) if (job.kind === 'video') uploadJobs.current.delete(other);
+      setPendingUploads((prev) => prev.filter((u) => u.kind !== 'video'));
+    }
+    uploadJobs.current.set(id, { file, kind, sha256, durationSec });
+    setPendingUploads((prev) => [...prev, { id, name: file.name, size: file.size, kind, status: 'uploading', progress: 0 }]);
+    void runUpload(id);
+    return null;
+  };
+
+  const handleDiscardUpload = (id: string) => {
+    uploadJobs.current.delete(id);
+    setPendingUploads((prev) => prev.filter((u) => u.id !== id));
+  };
+
+  const handleVehiclePhotoFiles = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
     event.target.value = '';
     if (files.length === 0) return;
-
-    setPhotoError('');
-    setPhotoUploading(true);
-
     const errors: string[] = [];
-    const saved: MediaPreviewItem[] = [];
-
     for (const file of files) {
-      const validationError = validateVehiclePhoto(file);
-      if (validationError) {
-        errors.push(validationError);
-        continue;
-      }
-      try {
-        const record = await saveMediaFile(file, 'vehicle_photo');
-        const dup = checkDuplicateAttachment(record.sha256, record.id);
-        saved.push({
-          id: record.id,
-          name: record.name,
-          mimeType: record.mimeType,
-          size: record.size,
-          url: createTrackedObjectUrl(record.blob),
-          sha256: record.sha256,
-          duplicateOfMediaId: dup?.existing.mediaId,
-          duplicateOfRef: dup?.matchRef,
-        });
-      } catch (err) {
-        errors.push(
-          err instanceof Error
-            ? err.message
-            : `Failed to save "${file.name}".`
-        );
-      }
+      const problem = validateVehiclePhoto(file) ?? (await queueUpload(file, 'vehicle_photo'));
+      if (problem) errors.push(problem);
     }
-
-    if (saved.length > 0) {
-      setVehiclePhotos((prev) => [...prev, ...saved]);
-    }
-    if (errors.length > 0) {
-      setPhotoError(errors.join(' '));
-    }
-    setPhotoUploading(false);
+    setPhotoError(errors.join(' '));
   };
 
   const handleRemoveVehiclePhoto = async (item: MediaPreviewItem) => {
@@ -937,49 +978,10 @@ export function InspectPage() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-
     setVideoError('');
-    setVideoUploading(true);
-
     const validation = await validateInspectionVideo(file);
-    if (validation.error) {
-      setVideoError(validation.error);
-      setVideoUploading(false);
-      return;
-    }
-
-    try {
-      const record = await saveMediaFile(file, 'video', validation.durationSec);
-      const dup = checkDuplicateAttachment(record.sha256, record.id);
-      const previousVideo = videoItem;
-      const nextPreview: MediaPreviewItem = {
-        id: record.id,
-        name: record.name,
-        mimeType: record.mimeType,
-        size: record.size,
-        url: createTrackedObjectUrl(record.blob),
-        durationSec: record.durationSec,
-        sha256: record.sha256,
-        duplicateOfMediaId: dup?.existing.mediaId,
-        duplicateOfRef: dup?.matchRef,
-      };
-      setVideoItem(nextPreview);
-
-      if (previousVideo) {
-        revokeTrackedObjectUrl(previousVideo.url);
-        await deleteMediaFile(previousVideo.id).catch(() => {
-          // Non-fatal: new video is already saved.
-        });
-      }
-    } catch (err) {
-      setVideoError(
-        err instanceof Error
-          ? err.message
-          : `Failed to save video "${file.name}".`
-      );
-    } finally {
-      setVideoUploading(false);
-    }
+    const problem = validation.error ?? (await queueUpload(file, 'video', validation.durationSec));
+    if (problem) setVideoError(problem);
   };
 
   const handleRemoveVideo = async () => {
@@ -1069,10 +1071,12 @@ export function InspectPage() {
     setQuickConfirmed(false);
     setVehiclePhotos([]);
     setPhotoError('');
-    setPhotoUploading(false);
     setVideoItem(null);
     setVideoError('');
-    setVideoUploading(false);
+    uploadJobs.current.clear();
+    setPendingUploads([]);
+    setEvidenceNotes({});
+    setEvidenceRemarks('');
     setPdfFiles([]);
     setPdfError('');
     setPdfUploading(false);
@@ -1358,6 +1362,10 @@ export function InspectPage() {
       const cleanedVehicleNo = vehicleNo.trim().toUpperCase();
       const photoIds = vehiclePhotos.map((p) => p.id);
       const evidenceIds = pdfFiles.map((f) => f.id);
+      // Descriptions of attachments that were removed are not saved.
+      const attachedNotes = Object.fromEntries(
+        [...photoIds, ...(videoItem ? [videoItem.id] : [])].flatMap((id) => (evidenceNotes[id]?.trim() ? [[id, evidenceNotes[id].trim()]] : []))
+      );
       const cleanedPassengers: Person[] = passengers
         .map((p) => ({
           name: p.name.trim(),
@@ -1367,8 +1375,9 @@ export function InspectPage() {
         }))
         .filter((p) => p.name.length > 0);
 
+      // Quick mode states the cash check explicitly: not checked means no amount, whatever the hidden field holds.
       const numericCash: number | null =
-        cashCheckStatus === 'not_checked' && cashAmount.trim() === ''
+        cashCheckStatus === 'not_checked' && (inspectionMode === 'quick' || cashAmount.trim() === '')
           ? null
           : inspectionMode === 'quick' && cashCheckStatus === 'checked_none'
             ? 0
@@ -1601,6 +1610,8 @@ export function InspectPage() {
           cashCheckStatus: effectiveCashStatus,
           ...(quickFindings.length > 0 ? { quickFindings } : {}),
           ...(quickFindingsNote.trim() ? { quickFindingsNote: quickFindingsNote.trim() } : {}),
+          ...(evidenceRemarks.trim() ? { evidenceRemarks: evidenceRemarks.trim() } : {}),
+          ...(Object.keys(attachedNotes).length ? { evidenceNotes: attachedNotes } : {}),
           optionalFieldsStatus: {
             driverProvided: Boolean(driverName.trim()),
             journeyProvided: Boolean(expectedNextCheckpostId || journeyOrigin.trim() || destination.trim()),
@@ -1650,6 +1661,7 @@ export function InspectPage() {
         incidentId: incident?.id,
         duplicateOfMediaId: item.duplicateOfMediaId,
         duplicateOfRef: item.duplicateOfRef,
+        description: evidenceNotes[item.id]?.trim() || undefined,
         history: [
           {
             id: `evh-${item.id}-up`,
@@ -1727,6 +1739,11 @@ export function InspectPage() {
 
     if (activeUploadInProgress) {
       setSubmitError('Please wait until file uploads finish before submitting.');
+      return;
+    }
+    // Nothing is dropped quietly: a failed upload must be retried or discarded by the officer.
+    if (pendingUploads.length > 0) {
+      setSubmitError(t('ev.pendingBlock'));
       return;
     }
 
@@ -1877,6 +1894,27 @@ export function InspectPage() {
       setCopiedRef(false);
     }
   };
+
+  const evidenceSlot = (
+    <EvidenceCapture
+      suspected={decision === 'problem'}
+      photos={vehiclePhotos}
+      video={videoItem}
+      pending={pendingUploads}
+      errors={[photoError, videoError]}
+      notes={evidenceNotes}
+      remarks={evidenceRemarks}
+      onPhotos={(e) => void handleVehiclePhotoFiles(e)}
+      onVideo={(e) => void handleVideoFile(e)}
+      onRemovePhoto={(item) => void handleRemoveVehiclePhoto(item as MediaPreviewItem)}
+      onRemoveVideo={() => void handleRemoveVideo()}
+      onRetry={(id) => void runUpload(id)}
+      onDiscard={handleDiscardUpload}
+      onNote={(id, text) => setEvidenceNotes((prev) => ({ ...prev, [id]: text }))}
+      onRemarks={setEvidenceRemarks}
+      onPreview={(item, mimeType) => setPreviewModal({ title: item.name, url: item.url, mimeType, size: item.size })}
+    />
+  );
 
   if (savedResult) {
     const meta = resultBadgeMeta(savedResult.inspection.result);
@@ -2375,6 +2413,7 @@ export function InspectPage() {
           onAddPdfFiles={(e) => void handlePdfFiles(e)}
           onAddVideoFile={(e) => void handleVideoFile(e)}
           photoUploading={photoUploading}
+          evidenceSlot={evidenceSlot}
           pdfUploading={pdfUploading}
           videoUploading={videoUploading}
           mediaSummary={{ photosCount: vehiclePhotos.length, hasVideo: Boolean(videoItem), pdfCount: pdfFiles.length }}
@@ -3357,184 +3396,13 @@ export function InspectPage() {
         </div>
       </Card>
 
-      {/* Section 5: Vehicle Photos & Inspection Video */}
+      {/* Section 5: PDF evidence. Photos and video are captured next to the finding. */}
       <Card
         id="step-media"
-        title={`5. ${t('inspect.section.evidence')}`}
+        title={`5. ${t('ev.pdfTitle')}`}
         subtitle={t(isBackendMode() ? 'inspect.hashNoticeServer' : 'inspect.hashNotice')}
       >
         <div className="space-y-6">
-          {/* Vehicle photos */}
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ImageIcon className="h-4 w-4 text-navy-800" aria-hidden="true" />
-                <h3 className="text-sm font-semibold text-navy-900">
-                  Vehicle Photos ({vehiclePhotos.length})
-                </h3>
-              </div>
-              <label className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 hover:border-slate-400 transition-colors cursor-pointer">
-                <Upload className="h-3.5 w-3.5 text-navy-700" aria-hidden="true" />
-                {photoUploading ? 'Saving photos...' : 'Add vehicle photos'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="sr-only"
-                  disabled={photoUploading}
-                  onChange={(e) => void handleVehiclePhotoFiles(e)}
-                />
-              </label>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              Multiple image files supported (JPG, PNG, WebP, GIF) • Max 10 MB per photo
-            </p>
-
-            {photoError && (
-              <p role="alert" className="text-xs font-medium text-red-700">
-                {photoError}
-              </p>
-            )}
-
-            {vehiclePhotos.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {vehiclePhotos.map((photo) => (
-                  <div
-                    key={photo.id}
-                    className="rounded-lg border border-slate-200 bg-white overflow-hidden flex flex-col"
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPreviewModal({
-                          title: `Vehicle Photo — ${photo.name}`,
-                          url: photo.url,
-                          mimeType: photo.mimeType,
-                          size: photo.size,
-                        })
-                      }
-                      className="aspect-video w-full overflow-hidden bg-slate-100 cursor-pointer"
-                      title="Click to enlarge"
-                    >
-                      <img
-                        src={photo.url}
-                        alt={photo.name}
-                        className="h-full w-full object-cover"
-                      />
-                    </button>
-                    <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-medium text-slate-900">
-                          {photo.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {formatFileSize(photo.size)}
-                        </p>
-                        {photo.sha256 && (
-                          <p className="truncate font-mono text-[9.5px] text-slate-500">
-                            SHA-256: {formatShortHash(photo.sha256, 6)}
-                          </p>
-                        )}
-                        {photo.duplicateOfRef && (
-                          <p className="text-[10px] font-semibold text-amber-800">
-                            {t('inspect.duplicateAttachmentAlert', { ref: photo.duplicateOfRef })}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleRemoveVehiclePhoto(photo)}
-                        aria-label={`Remove ${photo.name}`}
-                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded p-1 text-slate-500 hover:bg-red-50 hover:text-red-700 cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-slate-200" />
-
-          {/* Inspection video (1 max, 15s max, 20 MB max) */}
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Video className="h-4 w-4 text-navy-800" aria-hidden="true" />
-                <h3 className="text-sm font-semibold text-navy-900">
-                  Inspection Video {videoItem ? '(1 / 1)' : '(0 / 1)'}
-                </h3>
-              </div>
-              <label className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 hover:border-slate-400 transition-colors cursor-pointer">
-                <Upload className="h-3.5 w-3.5 text-navy-700" aria-hidden="true" />
-                {videoUploading
-                  ? 'Checking video...'
-                  : videoItem
-                    ? 'Replace video'
-                    : 'Upload video'}
-                <input
-                  type="file"
-                  accept="video/*"
-                  className="sr-only"
-                  disabled={videoUploading}
-                  onChange={(e) => void handleVideoFile(e)}
-                />
-              </label>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              Maximum 1 video clip • Max 15 seconds • Max 20 MB (MP4, WebM, MOV)
-            </p>
-
-            {videoError && (
-              <p role="alert" className="text-xs font-medium text-red-700">
-                {videoError}
-              </p>
-            )}
-
-            {videoItem && (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5 max-w-md">
-                <video
-                  src={videoItem.url}
-                  controls
-                  preload="metadata"
-                  className="w-full rounded-lg bg-slate-900 max-h-60"
-                />
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-slate-900">
-                      {videoItem.name}
-                    </p>
-                    <p className="text-[11px] text-slate-600">
-                      {videoItem.durationSec !== undefined
-                        ? `${videoItem.durationSec.toFixed(1)}s • `
-                        : ''}
-                      {formatFileSize(videoItem.size)}
-                      {videoItem.sha256 ? ` • SHA-256: ${formatShortHash(videoItem.sha256, 8)}` : ''}
-                    </p>
-                    {videoItem.duplicateOfRef && (
-                      <p className="text-[10.5px] font-semibold text-amber-800">
-                        {t('inspect.duplicateAttachmentAlert', { ref: videoItem.duplicateOfRef })}
-                      </p>
-                    )}
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="min-h-[44px]"
-                    leftIcon={<Trash2 className="h-3.5 w-3.5 text-red-700" />}
-                    onClick={() => void handleRemoveVideo()}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-slate-200" />
-
           {/* PDF evidence */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3755,6 +3623,8 @@ export function InspectPage() {
               )}
             </div>
           )}
+
+          {evidenceSlot}
 
           {/* Submit bar */}
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-2 border-t border-slate-200">

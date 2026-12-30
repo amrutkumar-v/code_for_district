@@ -83,7 +83,7 @@ function openMediaDb(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-function createMediaId(kind: MediaKind): string {
+export function createMediaId(kind: MediaKind): string {
   const prefix =
     kind === 'document' ? 'doc' : kind === 'vehicle_photo' ? 'pho' : 'vid';
   const rand =
@@ -252,9 +252,12 @@ function friendlyStorageError(err: DOMException | Error | null | undefined, fall
 export async function saveMediaFile(
   file: File,
   kind: MediaKind,
-  durationSec?: number
+  durationSec?: number,
+  /** A retry passes the same `id`, so a file that already arrived is not stored twice. */
+  options: { id?: string; onProgress?: (percent: number) => void } = {}
 ): Promise<StoredMediaRecord> {
-  if (isBackendMode()) return uploadServerMedia(createMediaId(kind), file, kind, durationSec);
+  const id = options.id ?? createMediaId(kind);
+  if (isBackendMode()) return uploadServerMedia(id, file, kind, durationSec, options.onProgress);
   const db = await openMediaDb();
   // Compute SHA-256 locally at upload time (gracefully omit if Web Crypto is unavailable).
   let sha256: string | undefined;
@@ -264,7 +267,7 @@ export async function saveMediaFile(
     sha256 = undefined;
   }
   const record: StoredMediaRecord = {
-    id: createMediaId(kind),
+    id,
     kind,
     name: file.name,
     mimeType: resolveMimeType(file),

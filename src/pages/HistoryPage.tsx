@@ -970,6 +970,14 @@ export function HistoryPage() {
                     kindHint="video"
                   />
                 )}
+                {(selectedInspection.evidenceRemarks || selectedInspection.evidenceNotes) && (
+                  <div className="space-y-1 text-xs text-slate-700">
+                    {selectedInspection.evidenceRemarks && <p className="break-words">{selectedInspection.evidenceRemarks}</p>}
+                    {Object.values(selectedInspection.evidenceNotes ?? {}).map((note, i) => (
+                      <p key={i} className="break-words">• {note}</p>
+                    ))}
+                  </div>
+                )}
                 {(selectedInspection.evidenceIds?.length ?? 0) > 0 && (
                   <MediaEvidenceList
                     title="Evidence PDFs"

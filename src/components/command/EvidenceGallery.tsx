@@ -333,6 +333,11 @@ export function EvidenceGallery({ incident, inspection }: EvidenceGalleryProps) 
 
         {meta && (
           <div className="space-y-0.5 text-[10.5px] text-slate-600">
+            {meta.description && (
+              <p className="break-words">
+                <strong>{t('ev.description')}:</strong> {meta.description}
+              </p>
+            )}
             <p className="truncate">
               <strong>{t('evidence.originalFilename')}:</strong> {meta.originalFilename}
             </p>

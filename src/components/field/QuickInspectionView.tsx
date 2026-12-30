@@ -6,10 +6,8 @@ import {
   ChevronUp,
   ClipboardCheck,
   FileText,
-  Image as ImageIcon,
   ShieldAlert,
   Upload,
-  Video,
 } from 'lucide-react';
 import { ENV_CONFIG } from '../../config/env';
 import { useI18n } from '../../i18n';
@@ -78,6 +76,8 @@ export interface QuickInspectionViewProps {
   mediaSummary: QuickMediaSummary;
   mediaDetails: { photos: { id: string; name: string; size: number }[]; pdfs: { id: string; name: string; size: number }[]; videoName?: string };
   relevantDocsSlot: React.ReactNode;
+  /** Photo and video capture, shown below the finding. */
+  evidenceSlot: React.ReactNode;
 
   // Expandable Add Details
   make: string;
@@ -436,18 +436,6 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
           {/* Compact evidence upload triggers (reuse existing handlers + SHA-256) */}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-navy-900 hover:bg-slate-50">
-              <ImageIcon className="h-4 w-4 text-navy-700" aria-hidden="true" />
-              {props.photoUploading ? 'Saving…' : `${t('quick.addPhoto')} (${props.mediaSummary.photosCount})`}
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                className="sr-only"
-                disabled={props.photoUploading}
-                onChange={props.onAddVehiclePhotos}
-              />
-            </label>
-            <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-navy-900 hover:bg-slate-50">
               <FileText className="h-4 w-4 text-navy-700" aria-hidden="true" />
               {props.pdfUploading ? 'Saving…' : `${t('quick.addPdf')} (${props.mediaSummary.pdfCount})`}
               <input
@@ -459,40 +447,19 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
                 onChange={props.onAddPdfFiles}
               />
             </label>
-            <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-navy-900 hover:bg-slate-50">
-              <Video className="h-4 w-4 text-navy-700" aria-hidden="true" />
-              {props.videoUploading ? 'Checking…' : `${t('quick.addVideo')} (${props.mediaSummary.hasVideo ? '1/1' : '0/1'})`}
-              <input
-                type="file"
-                accept="video/*"
-                className="sr-only"
-                disabled={props.videoUploading}
-                onChange={props.onAddVideoFile}
-              />
-            </label>
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               SHA-256 local hash
             </span>
           </div>
 
-          {(props.mediaDetails.photos.length > 0 || props.mediaDetails.pdfs.length > 0 || props.mediaDetails.videoName) && (
+          {props.mediaDetails.pdfs.length > 0 && (
             <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-700">
-              {props.mediaDetails.photos.map((p) => (
-                <Badge key={p.id} variant="neutral" dot={false}>
-                  {p.name} ({formatFileSize(p.size)})
-                </Badge>
-              ))}
               {props.mediaDetails.pdfs.map((p) => (
                 <Badge key={p.id} variant="neutral" dot={false}>
                   {p.name} ({formatFileSize(p.size)})
                 </Badge>
               ))}
-              {props.mediaDetails.videoName && (
-                <Badge variant="neutral" dot={false}>
-                  {props.mediaDetails.videoName}
-                </Badge>
-              )}
             </div>
           )}
 
@@ -724,6 +691,8 @@ export function QuickInspectionView(props: QuickInspectionViewProps) {
               )}
             </div>
           )}
+
+          {props.evidenceSlot}
 
           <label className="flex items-start gap-2.5 rounded-lg border border-navy-200 bg-navy-50/60 px-3 py-2.5 text-xs text-navy-950 cursor-pointer">
             <input
