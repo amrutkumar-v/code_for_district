@@ -43,5 +43,8 @@ fresh; run screens-phase24 node server/tests/phase24.mjs
 stop
 # Leave the default build behind: no offline persistence of operational data.
 run build-backend npm run build:backend
+# Voice Inspection is checked on the default build, the one that is deployed.
+fresh; run screens-voice node server/tests/voice.mjs
+stop
 [ $failed = 0 ] && echo "ACCEPTANCE PASSED (logs: $log)" || echo "ACCEPTANCE FAILED (logs: $log)"
 exit $failed

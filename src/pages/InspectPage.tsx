@@ -29,6 +29,7 @@ import {
 import { OfficerMyDeploymentCard } from '../components/checkposts/OfficerMyDeploymentCard';
 import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
 import { PlateOcrPanel } from '../components/field/PlateOcrPanel';
+import { VoiceInspectionView, readPendingVoice } from '../components/voice/VoiceInspectionView';
 import { QuickInspectionView } from '../components/field/QuickInspectionView';
 import {
   RelevantDocumentsPanel,
@@ -326,7 +327,8 @@ export function InspectPage() {
   const [transportDocObservation, setTransportDocObservation] = useState<string>('');
 
   // Phase 19 — Rapid Inspection Mode & Progressive Entry state (shared form state!)
-  const [inspectionMode, setInspectionMode] = useState<InspectionMode>('quick');
+  // An unsent spoken record brings the officer back to it.
+  const [inspectionMode, setInspectionMode] = useState<InspectionMode>(() => (readPendingVoice(currentUser?.id) ? 'voice' : 'quick'));
   const [cashCheckStatus, setCashCheckStatus] = useState<CashCheckStatus>('not_checked');
   const [quickFindings, setQuickFindings] = useState<QuickFindingCode[]>([]);
   const [quickFindingsNote, setQuickFindingsNote] = useState<string>('');
@@ -2163,6 +2165,68 @@ export function InspectPage() {
     );
   }
 
+  const modeTabs = (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+        <div role="tablist" aria-label={t('quick.modeSwitcherAria')} className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inspectionMode === 'quick'}
+            onClick={() => setInspectionMode('quick')}
+            className={`cursor-pointer rounded-md px-3 py-1.5 transition-colors ${
+              inspectionMode === 'quick' ? 'bg-navy-900 text-white' : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {t('quick.modeQuick')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inspectionMode === 'detailed'}
+            onClick={() => setInspectionMode('detailed')}
+            className={`cursor-pointer rounded-md px-3 py-1.5 transition-colors ${
+              inspectionMode === 'detailed' ? 'bg-navy-900 text-white' : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {t('quick.modeDetailed')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inspectionMode === 'voice'}
+            onClick={() => setInspectionMode('voice')}
+            className={`cursor-pointer rounded-md px-3 py-1.5 transition-colors ${
+              inspectionMode === 'voice' ? 'bg-navy-900 text-white' : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {t('vi.mode')}
+          </button>
+        </div>
+        {inspectionMode !== 'voice' && <p className="text-[11px] text-slate-500">
+          {t('quick.modePreserveHint')}
+        </p>}
+      </div>
+  );
+
+  if (inspectionMode === 'voice') {
+    return (
+      <div className="space-y-4">
+        {/* Phones give the space to the microphone and the outcomes. */}
+        <div className="hidden sm:block">
+          <PageHeader title={t('inspect.title')} subtitle={t('vi.subtitle')} />
+        </div>
+        {modeTabs}
+        <VoiceInspectionView
+          onConvert={(plate, narrative) => {
+            if (plate) setVehicleNo(plate);
+            if (narrative) setRemarks((current) => appendSpoken(current, narrative));
+            setInspectionMode('detailed');
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
     <OfficerMyDeploymentCard />
@@ -2250,35 +2314,7 @@ export function InspectPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-        <div role="tablist" aria-label={t('quick.modeSwitcherAria')} className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={inspectionMode === 'quick'}
-            onClick={() => setInspectionMode('quick')}
-            className={`cursor-pointer rounded-md px-3 py-1.5 transition-colors ${
-              inspectionMode === 'quick' ? 'bg-navy-900 text-white' : 'text-slate-700 hover:bg-white'
-            }`}
-          >
-            {t('quick.modeQuick')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={inspectionMode === 'detailed'}
-            onClick={() => setInspectionMode('detailed')}
-            className={`cursor-pointer rounded-md px-3 py-1.5 transition-colors ${
-              inspectionMode === 'detailed' ? 'bg-navy-900 text-white' : 'text-slate-700 hover:bg-white'
-            }`}
-          >
-            {t('quick.modeDetailed')}
-          </button>
-        </div>
-        <p className="text-[11px] text-slate-500">
-          {t('quick.modePreserveHint')}
-        </p>
-      </div>
+      {modeTabs}
 
       {inspectionMode === 'quick' ? (
         <QuickInspectionView
