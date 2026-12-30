@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { VoiceInput, appendSpoken } from '../voice/VoiceInput';
 import { Link } from 'react-router-dom';
 import {
   Bell,
@@ -15,6 +16,7 @@ import { useI18n } from '../../i18n';
 import { useAppStore } from '../../store';
 import { ReinforcementRequestsView } from './ReinforcementRequestsView';
 import type {
+  CongestionLevel,
   CoordMessagePriority,
   CoordMessageType,
 } from '../../types';
@@ -67,6 +69,8 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
   const [refIncidentId, setRefIncidentId] = useState<string>(incidentId ?? '');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
+  const [congestion, setCongestion] = useState<CongestionLevel | ''>('');
+  const reportsOwnPost = currentUser?.role === 'officer' && Boolean(currentUser.checkPostId);
   const [requireAck, setRequireAck] = useState(true);
   const [formError, setFormError] = useState('');
   const [ackNotes, setAckNotes] = useState<Record<string, string>>({});
@@ -142,8 +146,10 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
         incidentId: (incidentId || refIncidentId) || undefined,
         subject: subject.trim(),
         body: body.trim(),
-        requiresAcknowledgement: requireAck,
+        requiresAcknowledgement: congestion ? false : requireAck,
+        congestionLevel: congestion || undefined,
       });
+      setCongestion('');
       setSubject('');
       setBody('');
       setFormError('');
@@ -362,21 +368,42 @@ export function CoordinationPanel({ incidentId, compact = false }: CoordinationP
                 setFormError('');
               }}
             />
+            {reportsOwnPost && !incidentId && (
+              <Select
+                label={t('wl.report')}
+                value={congestion}
+                onChange={(e) => {
+                  const level = e.target.value as CongestionLevel | '';
+                  setCongestion(level);
+                  if (!level) return;
+                  const text = `${t('wl.congestion')}: ${t(`wl.cong.${level}`)}`;
+                  setSubject((v) => v || text);
+                  setBody((v) => v || text);
+                }}
+                options={[
+                  { value: '', label: t('wl.reportNot') },
+                  ...(['none', 'moderate', 'heavy'] as const).map((level) => ({ value: level, label: t(`wl.cong.${level}`) })),
+                ]}
+              />
+            )}
             <div className="flex flex-col gap-1.5">
               <label htmlFor={`coord-body-${incidentId ?? 'global'}`} className="text-xs font-semibold text-slate-800">
                 {t('coord.body')} *
               </label>
-              <textarea
-                id={`coord-body-${incidentId ?? 'global'}`}
-                rows={2}
-                required
-                value={body}
-                onChange={(e) => {
-                  setBody(e.target.value);
-                  setFormError('');
-                }}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              />
+              <div className="space-y-1.5">
+                <textarea
+                  id={`coord-body-${incidentId ?? 'global'}`}
+                  rows={2}
+                  required
+                  value={body}
+                  onChange={(e) => {
+                    setBody(e.target.value);
+                    setFormError('');
+                  }}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+                <VoiceInput onInsert={(spoken) => setBody((v) => appendSpoken(v, spoken))} />
+              </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">

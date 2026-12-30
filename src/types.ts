@@ -797,7 +797,11 @@ export interface CoordAcknowledgement {
   responseNote?: string;
 }
 
+/** What an officer reports seeing at their post. There is no traffic feed behind it. */
+export type CongestionLevel = 'none' | 'moderate' | 'heavy';
+
 export interface CoordinationMessage {
+  congestionLevel?: CongestionLevel;
   id: string;
   type: CoordMessageType;
   priority: CoordMessagePriority;

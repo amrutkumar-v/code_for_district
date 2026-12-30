@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { VoiceInput, appendSpoken } from '../components/voice/VoiceInput';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -772,22 +773,25 @@ export function IncidentDetailPage() {
                   >
                     {t('incidentDetail.reviewSummary')}
                   </label>
-                  <textarea
-                    id="supervisory-note"
-                    rows={3}
-                    value={reviewNote}
-                    onChange={(e) => {
-                      setReviewNote(e.target.value);
-                      if (reviewError) setReviewError('');
-                    }}
-                    placeholder="Record supervisory verification findings, follow-up instructions, or receipt checks..."
-                    className={[
-                      'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
-                      reviewError
-                        ? 'border-red-600 focus:border-red-700'
-                        : 'border-slate-300 focus:border-navy-700',
-                    ].join(' ')}
-                  />
+                  <div className="space-y-1.5">
+                    <textarea
+                      id="supervisory-note"
+                      rows={3}
+                      value={reviewNote}
+                      onChange={(e) => {
+                        setReviewNote(e.target.value);
+                        if (reviewError) setReviewError('');
+                      }}
+                      placeholder="Record supervisory verification findings, follow-up instructions, or receipt checks..."
+                      className={[
+                        'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
+                        reviewError
+                          ? 'border-red-600 focus:border-red-700'
+                          : 'border-slate-300 focus:border-navy-700',
+                      ].join(' ')}
+                    />
+                    <VoiceInput onInsert={(spoken) => setReviewNote((v) => appendSpoken(v, spoken))} />
+                  </div>
                   {reviewError && (
                     <p role="alert" className="text-xs font-medium text-red-700">
                       {reviewError}
@@ -964,14 +968,17 @@ export function IncidentDetailPage() {
             >
               Additional Supervisory Remarks (Optional)
             </label>
-            <textarea
-              id="closure-remarks"
-              rows={2}
-              value={closureRemarks}
-              onChange={(e) => setClosureRemarks(e.target.value)}
-              placeholder="Reference voucher, station diary number, or follow-up note..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700"
-            />
+            <div className="space-y-1.5">
+              <textarea
+                id="closure-remarks"
+                rows={2}
+                value={closureRemarks}
+                onChange={(e) => setClosureRemarks(e.target.value)}
+                placeholder="Reference voucher, station diary number, or follow-up note..."
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700"
+              />
+              <VoiceInput onInsert={(spoken) => setClosureRemarks((v) => appendSpoken(v, spoken))} />
+            </div>
           </div>
         </form>
       </Modal>

@@ -8,6 +8,7 @@ import {
   History,
   Languages,
   LayoutDashboard,
+  Newspaper,
   LogOut,
   Map,
   MapPin,
@@ -29,6 +30,7 @@ import { ConflictDialog } from './ConflictDialog';
 
 const ICONS: Record<NavItemConfig['icon'], React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
+  briefing: Newspaper,
   map: Map,
   incidents: AlertTriangle,
   reports: BarChart3,
@@ -40,6 +42,7 @@ const ICONS: Record<NavItemConfig['icon'], React.ComponentType<{ className?: str
 
 const NAV_LABEL_KEYS: Record<string, TranslationKey> = {
   '/dashboard': 'app.nav.dashboard',
+  '/briefing': 'br.title',
   '/map': 'app.nav.map',
   '/incidents': 'app.nav.incidents',
   '/reports': 'app.nav.reports',
@@ -49,7 +52,7 @@ const NAV_LABEL_KEYS: Record<string, TranslationKey> = {
   '/admin': 'app.nav.admin',
 };
 
-const MOBILE_PRIORITY = ['/inspect', '/dashboard', '/map', '/incidents', '/history', '/reports', '/checkposts', '/admin'];
+const MOBILE_PRIORITY = ['/inspect', '/dashboard', '/briefing', '/map', '/incidents', '/history', '/reports', '/checkposts', '/admin'];
 
 export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { JourneyReplayButton } from '../components/journey/JourneyReplay';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -84,7 +85,8 @@ export function HistoryPage() {
   const isOfficer = currentUser?.role === 'officer';
   const assignedPostId = currentUser?.checkPostId;
 
-  const [searchQuery, setSearchQuery] = useState('');
+  // The briefing links to a single inspection by its reference number.
+  const [searchQuery, setSearchQuery] = useState(() => new URLSearchParams(window.location.search).get('ref') ?? '');
   const [selectedPostId, setSelectedPostId] = useState('all');
   const [selectedVehicleType, setSelectedVehicleType] = useState('all');
   const [selectedResult, setSelectedResult] = useState<'all' | InspectionOutcome>('all');
@@ -331,11 +333,14 @@ export function HistoryPage() {
             : t('history.subtitleAll')
         }
         actions={
+          <div className="flex flex-wrap gap-2">
+          <JourneyReplayButton className="min-h-[44px] sm:min-h-[38px]" />
           <Link to="/inspect">
             <Button size="sm" className="min-h-[44px] sm:min-h-[38px]">
               {t('history.newInspection')}
             </Button>
           </Link>
+          </div>
         }
       />
 

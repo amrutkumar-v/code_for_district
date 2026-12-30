@@ -19,6 +19,7 @@ function totp(hex, offset = 0) {
   return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
 
+const usedCodes = {}; // the exact codes already spent, so the replay check does not depend on the clock
 class Client {
   jar = {};
   async req(method, path, body, headers = {}) {
@@ -55,7 +56,8 @@ async function signIn(userId) {
   let res = await c.req('POST', '/api/auth/login', { identifier: a.username, password: a.password });
   if (res.body.mfaRequired) {
     check(`${a.username}: password alone gives no session`, !c.jar.ecp_session);
-    res = await c.req('POST', '/api/auth/mfa/verify', { challengeId: res.body.challengeId, code: totp(a.totpSecretHex) });
+    usedCodes[a.username] = totp(a.totpSecretHex);
+    res = await c.req('POST', '/api/auth/mfa/verify', { challengeId: res.body.challengeId, code: usedCodes[a.username] });
   }
   if (res.status !== 200) throw new Error(`sign-in failed for ${userId}: ${JSON.stringify(res.body)}`);
   c.user = res.body;
@@ -89,7 +91,7 @@ check('session restores', (await officer1.req('GET', '/api/auth/me')).body.id ==
   const c = new Client();
   const ch = (await c.req('POST', '/api/auth/login', { identifier: a.username, password: a.password })).body;
   check('wrong MFA code rejected', (await c.req('POST', '/api/auth/mfa/verify', { challengeId: ch.challengeId, code: totp(a.totpSecretHex, 40) })).status === 401);
-  check('used TOTP step cannot be replayed', (await c.req('POST', '/api/auth/mfa/verify', { challengeId: ch.challengeId, code: totp(a.totpSecretHex) })).status === 401);
+  check('used TOTP step cannot be replayed', (await c.req('POST', '/api/auth/mfa/verify', { challengeId: ch.challengeId, code: usedCodes[a.username] })).status === 401);
 }
 check('missing CSRF token rejected', (await officer1.req('POST', '/api/commands/sendCoordMessage', { args: [{}] }, { 'X-CSRF-Token': 'wrong' })).status === 403);
 

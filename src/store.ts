@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { CongestionLevel } from './types';
 import {
   SAMPLE_CHECK_POSTS,
   SAMPLE_INCIDENTS,
@@ -1133,6 +1134,7 @@ export interface AppStoreState {
     subject: string;
     body: string;
     requiresAcknowledgement: boolean;
+    congestionLevel?: CongestionLevel;
   }) => CoordinationMessage;
   acknowledgeCoordMessage: (input: {
     messageId: string;
@@ -3863,6 +3865,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       const latest = readSharedData();
       const actor = get().currentUser;
       const now = new Date().toISOString();
+      // A congestion report is an officer's own observation of their own post.
+      const congestion =
+        actor?.role === 'officer' && actor.checkPostId && ['none', 'moderate', 'heavy'].includes(input.congestionLevel ?? '')
+          ? input.congestionLevel
+          : undefined;
       const msg: CoordinationMessage = {
         id: createId('msg'),
         type: input.type,
@@ -3870,13 +3877,14 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         senderId: actor?.id ?? 'system',
         senderRole: actor?.role ?? 'officer',
         checkPostId: actor?.checkPostId,
-        targetCheckPostId: input.targetCheckPostId || undefined,
+        targetCheckPostId: congestion ? actor!.checkPostId : input.targetCheckPostId || undefined,
         incidentId: input.incidentId || undefined,
         subject,
         body,
         createdAt: now,
         requiresAcknowledgement: input.requiresAcknowledgement,
         acknowledgements: [],
+        ...(congestion ? { congestionLevel: congestion } : {}),
       };
       const audit: AuditLogEntry = {
         id: createId('aud'),

@@ -24,6 +24,9 @@ const IncidentsPage = lazy(() =>
 const IncidentDetailPage = lazy(() =>
   import('./pages/IncidentDetailPage').then((m) => ({ default: m.IncidentDetailPage }))
 );
+const BriefingPage = lazy(() =>
+  import('./pages/BriefingPage').then((m) => ({ default: m.BriefingPage }))
+);
 const ReportsPage = lazy(() =>
   import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
 );
@@ -118,6 +121,16 @@ export default function App() {
               <ProtectedRoute allowedRoles={ROUTE_ACCESS.incidentDetail}>
                 <Suspense fallback={<RouteLoader />}>
                   <IncidentDetailPage />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/briefing"
+            element={
+              <ProtectedRoute allowedRoles={ROUTE_ACCESS.briefing}>
+                <Suspense fallback={<RouteLoader />}>
+                  <BriefingPage />
                 </Suspense>
               </ProtectedRoute>
             }

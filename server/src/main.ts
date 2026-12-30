@@ -64,7 +64,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 // are what the local OCR worker and the evidence previews need; inline styles come from the map library.
 const PAGE_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(self), geolocation=(self), microphone=()',
+  'Permissions-Policy': 'camera=(self), geolocation=(self), microphone=(self)',
   'Content-Security-Policy': [
     "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.tile.openstreetmap.org", "media-src 'self' blob:", "worker-src 'self' blob:",

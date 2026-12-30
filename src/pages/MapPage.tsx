@@ -1,5 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { JourneyReplayButton } from '../components/journey/JourneyReplay';
+import { useWorkload } from '../components/analytics/useWorkload';
+import { WorkloadPanel, INTENSITY_COLOR } from '../components/analytics/WorkloadPanel';
 import L from 'leaflet';
 import {
   CircleMarker,
@@ -90,7 +93,7 @@ import { useEditVersion } from '../lib/conflicts';
 
 type PostStatusFilter = 'all' | 'active' | 'inactive';
 type IncidentStatusFilter = 'all' | 'has_open' | IncidentStatus;
-type SidebarTab = 'posts' | 'journeys' | 'routing';
+type SidebarTab = 'posts' | 'workload' | 'journeys' | 'routing';
 type BasemapMode = 'osm' | 'vector';
 
 interface LayerState {
@@ -369,6 +372,7 @@ export function MapPage() {
   const [layerDrawerOpen, setLayerDrawerOpen] = useState(false);
 
   const [searchParams] = useSearchParams();
+  const workload = useWorkload();
   const initialPostParam = searchParams.get('post');
   const initialJourneyParam = searchParams.get('journey');
 
@@ -1439,6 +1443,22 @@ export function MapPage() {
                 );
               })()}
 
+              {sidebarTab === 'workload' &&
+                workload.rows.map((row) => (
+                  <CircleMarker
+                    key={`wl-${row.post.id}`}
+                    center={[row.post.lat, row.post.lng]}
+                    radius={14 + row.intensity * 7}
+                    pathOptions={{
+                      color: row.overloaded ? '#b91c1c' : '#14243d',
+                      weight: row.overloaded ? 4 : 1,
+                      fillColor: INTENSITY_COLOR[row.intensity],
+                      fillOpacity: 0.7,
+                    }}
+                    eventHandlers={{ click: () => setSelectedPostId(row.post.id) }}
+                  />
+                ))}
+
               {/* 9. Configured Checkposts */}
               {layers.checkposts &&
                 filteredPosts.map((item) => {
@@ -1727,10 +1747,11 @@ export function MapPage() {
 
         {/* Right Column: Tabbed Info / Journeys / Routing Panel */}
         <div className="min-w-0 space-y-3 xl:col-span-4 xl:max-h-[max(calc(100vh-14rem),600px)] xl:overflow-y-auto">
-          <div className="grid grid-cols-3 rounded-xl border border-slate-200 bg-white p-1 shadow-xs text-xs font-semibold">
+          <div className="grid grid-cols-4 rounded-xl border border-slate-200 bg-white p-1 shadow-xs text-xs font-semibold">
             {(
               [
                 { id: 'posts', label: 'Checkposts' },
+                { id: 'workload', label: t('wl.tab') },
                 { id: 'journeys', label: 'Journeys' },
                 { id: 'routing', label: 'Routing' },
               ] as const
@@ -1750,6 +1771,10 @@ export function MapPage() {
             ))}
           </div>
 
+          {sidebarTab === 'workload' && (
+            <WorkloadPanel compact workload={workload} selectedId={selectedPostId} onSelect={setSelectedPostId} />
+          )}
+
           {sidebarTab === 'routing' && (
             <Card
               title="Road Network Routing"
@@ -1762,6 +1787,8 @@ export function MapPage() {
               />
             </Card>
           )}
+
+          {sidebarTab === 'journeys' && <JourneyReplayButton className="w-full" />}
 
           {sidebarTab === 'journeys' && (
             <Card

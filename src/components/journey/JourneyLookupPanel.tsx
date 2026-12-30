@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { VoiceInput, appendSpoken } from '../voice/VoiceInput';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -317,19 +318,22 @@ export function JourneyLookupPanel({
                     Driver explanation / verification note{' '}
                     {!flagForSupervisoryReview && <span className="text-red-700">*</span>}
                   </label>
-                  <textarea
-                    id="discrepancy-explanation"
-                    rows={2}
-                    value={driverExplanation}
-                    onChange={(e) => onDriverExplanationChange(e.target.value)}
-                    placeholder="Record why the vehicle took a different checkpoint (e.g. detour, fuel stop, updated delivery)..."
-                    className={[
-                      'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
-                      discrepancyError
-                        ? 'border-red-600 focus:border-red-700'
-                        : 'border-amber-300 focus:border-amber-600',
-                    ].join(' ')}
-                  />
+                  <div className="space-y-1.5">
+                    <textarea
+                      id="discrepancy-explanation"
+                      rows={2}
+                      value={driverExplanation}
+                      onChange={(e) => onDriverExplanationChange(e.target.value)}
+                      placeholder="Record why the vehicle took a different checkpoint (e.g. detour, fuel stop, updated delivery)..."
+                      className={[
+                        'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
+                        discrepancyError
+                          ? 'border-red-600 focus:border-red-700'
+                          : 'border-amber-300 focus:border-amber-600',
+                      ].join(' ')}
+                    />
+                    <VoiceInput onInsert={(spoken) => onDriverExplanationChange(appendSpoken(driverExplanation, spoken))} />
+                  </div>
                 </div>
 
                 <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer select-none">
@@ -546,19 +550,22 @@ export function JourneyLookupPanel({
                       </span>
                     )}
                   </label>
-                  <textarea
-                    id="ttad-explanation-notes"
-                    rows={2}
-                    value={anomalyExplanationNotes}
-                    onChange={(e) => onAnomalyExplanationNotesChange?.(e.target.value)}
-                    placeholder="Record the driver's explanation, or note if the explanation was declined or unavailable..."
-                    className={[
-                      'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
-                      anomalyError
-                        ? 'border-red-600 focus:border-red-700'
-                        : 'border-amber-300 focus:border-amber-600',
-                    ].join(' ')}
-                  />
+                  <div className="space-y-1.5">
+                    <textarea
+                      id="ttad-explanation-notes"
+                      rows={2}
+                      value={anomalyExplanationNotes}
+                      onChange={(e) => onAnomalyExplanationNotesChange?.(e.target.value)}
+                      placeholder="Record the driver's explanation, or note if the explanation was declined or unavailable..."
+                      className={[
+                        'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400',
+                        anomalyError
+                          ? 'border-red-600 focus:border-red-700'
+                          : 'border-amber-300 focus:border-amber-600',
+                      ].join(' ')}
+                    />
+                    <VoiceInput onInsert={(spoken) => onAnomalyExplanationNotesChange?.(appendSpoken(anomalyExplanationNotes, spoken))} />
+                  </div>
                 </div>
 
                 {anomalyError && (

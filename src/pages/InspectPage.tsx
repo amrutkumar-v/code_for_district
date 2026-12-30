@@ -1,4 +1,5 @@
 import { QueuedOfflineError } from '../lib/offline';
+import { VoiceInput, appendSpoken } from '../components/voice/VoiceInput';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -3281,14 +3282,17 @@ export function InspectPage() {
             >
               {t('inspect.transportDocObs')} ({t('common.optional')})
             </label>
-            <textarea
-              id="transport-doc-observation"
-              rows={2}
-              value={transportDocObservation}
-              onChange={(e) => setTransportDocObservation(e.target.value)}
-              placeholder={t('inspect.transportDocObsPlaceholder')}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 hover:border-slate-400 focus:border-navy-700"
-            />
+            <div className="space-y-1.5">
+              <textarea
+                id="transport-doc-observation"
+                rows={2}
+                value={transportDocObservation}
+                onChange={(e) => setTransportDocObservation(e.target.value)}
+                placeholder={t('inspect.transportDocObsPlaceholder')}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 hover:border-slate-400 focus:border-navy-700"
+              />
+              <VoiceInput onInsert={(spoken) => setTransportDocObservation((v) => appendSpoken(v, spoken))} />
+            </div>
             <p className="text-[11px] text-slate-500">{t('inspect.transportDocObsHint')}</p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3310,21 +3314,27 @@ export function InspectPage() {
               error={formErrors.cashAmount}
               className="min-h-[44px]"
             />
+            <div className="space-y-1.5">
+              <Input
+                label="Cash Purpose / Source"
+                placeholder="e.g. Fuel expenses, agricultural procurement"
+                value={cashPurpose}
+                onChange={(e) => setCashPurpose(e.target.value)}
+                className="min-h-[44px]"
+              />
+              <VoiceInput onInsert={(spoken) => setCashPurpose((v) => appendSpoken(v, spoken))} />
+            </div>
+          </div>
+          <div className="space-y-1.5">
             <Input
-              label="Cash Purpose / Source"
-              placeholder="e.g. Fuel expenses, agricultural procurement"
-              value={cashPurpose}
-              onChange={(e) => setCashPurpose(e.target.value)}
+              label="Goods Carried"
+              placeholder="e.g. Personal luggage, electronics cartons, none"
+              value={goods}
+              onChange={(e) => setGoods(e.target.value)}
               className="min-h-[44px]"
             />
+            <VoiceInput onInsert={(spoken) => setGoods((v) => appendSpoken(v, spoken))} />
           </div>
-          <Input
-            label="Goods Carried"
-            placeholder="e.g. Personal luggage, electronics cartons, none"
-            value={goods}
-            onChange={(e) => setGoods(e.target.value)}
-            className="min-h-[44px]"
-          />
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="inspection-remarks"
@@ -3332,14 +3342,17 @@ export function InspectPage() {
             >
               General Remarks
             </label>
-            <textarea
-              id="inspection-remarks"
-              rows={3}
-              value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
-              placeholder="Additional inspection observations..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 hover:border-slate-400 focus:border-navy-700"
-            />
+            <div className="space-y-1.5">
+              <textarea
+                id="inspection-remarks"
+                rows={3}
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                placeholder="Additional inspection observations..."
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 hover:border-slate-400 focus:border-navy-700"
+              />
+              <VoiceInput onInsert={(spoken) => setRemarks((v) => appendSpoken(v, spoken))} />
+            </div>
           </div>
         </div>
       </Card>

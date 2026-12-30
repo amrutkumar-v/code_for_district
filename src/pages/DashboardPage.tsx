@@ -25,6 +25,7 @@ import {
 import { OperationalInsightsPanel } from '../components/command/OperationalInsightsPanel';
 import { PersonnelAllocationSummary } from '../components/command/PersonnelAllocationSummary';
 import { CoordinationPanel } from '../components/coordination/CoordinationPanel';
+import { DashboardWorkload } from '../components/analytics/DashboardWorkload';
 import { JourneyMonitoringSection } from '../components/journey/JourneyMonitoringSection';
 import { useI18n } from '../i18n';
 import {
@@ -956,6 +957,8 @@ export function DashboardPage() {
 
       {/* P0/P1: District-Wide Vehicle Journey Monitoring */}
       <JourneyMonitoringSection />
+
+      <DashboardWorkload />
 
       {/* Phase 17: Explainable Operational Anomaly Detection (supervisor/admin only) */}
       <OperationalInsightsPanel />

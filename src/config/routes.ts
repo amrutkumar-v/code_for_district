@@ -25,6 +25,7 @@ export interface NavItemConfig {
   roles: UserRole[];
   icon:
     | 'dashboard'
+    | 'briefing'
     | 'map'
     | 'incidents'
     | 'reports'
@@ -41,6 +42,13 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'monitoring',
     roles: ['supervisor', 'admin'],
     icon: 'dashboard',
+  },
+  {
+    path: '/briefing',
+    label: 'Briefing',
+    group: 'monitoring',
+    roles: ['supervisor', 'admin'],
+    icon: 'briefing',
   },
   {
     path: '/map',
@@ -95,6 +103,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
 
 export const ROUTE_ACCESS = {
   dashboard: ['supervisor', 'admin'] as UserRole[],
+  briefing: ['supervisor', 'admin'] as UserRole[],
   map: ['supervisor', 'admin'] as UserRole[],
   incidents: ['supervisor', 'admin', 'revenue_officer', 'excise_officer'] as UserRole[],
   incidentDetail: ['supervisor', 'admin', 'officer', 'revenue_officer', 'excise_officer'] as UserRole[],

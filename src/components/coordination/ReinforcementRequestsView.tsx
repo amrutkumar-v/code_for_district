@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { VoiceInput, appendSpoken } from '../voice/VoiceInput';
 import { CheckCircle2, Info, Plus, UserPlus } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { computeWeeklyEndDate, getLocalTodayIso } from '../../lib/deploymentEngine';
@@ -259,17 +260,23 @@ export function ReinforcementRequestsView() {
               ]}
             />
           </div>
-          <Input
-            label={t('rf.reason')}
-            required
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-          <Input
-            label={t('rf.remarks')}
-            value={remarks}
-            onChange={(e) => setRemarks(e.target.value)}
-          />
+          <div className="space-y-1.5">
+            <Input
+              label={t('rf.reason')}
+              required
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            <VoiceInput onInsert={(spoken) => setReason((v) => appendSpoken(v, spoken))} />
+          </div>
+          <div className="space-y-1.5">
+            <Input
+              label={t('rf.remarks')}
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+            />
+            <VoiceInput onInsert={(spoken) => setRemarks((v) => appendSpoken(v, spoken))} />
+          </div>
           {formError && (
             <p role="alert" className="text-xs font-medium text-red-700">
               {formError}
