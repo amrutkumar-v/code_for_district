@@ -1,0 +1,21 @@
+# Render Blueprint: one free web service built from the Dockerfile. The database (PostgreSQL with
+# PostGIS) is external. Secrets are entered in the Render dashboard, never committed.
+# See docs/deployment/HOSTED.md.
+services:
+  - type: web
+    name: ecp-shivamogga
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: feat/phase24-final-operational-release
+    autoDeploy: false
+    healthCheckPath: /api/health
+    envVars:
+      - { key: ECP_ENVIRONMENT, value: sample } # synthetic demonstration data only
+      - { key: ECP_PORT, value: '10000' }
+      - { key: ECP_TRUST_PROXY, value: 'true' }
+      - { key: ECP_EVIDENCE_STORE, value: database } # the free disk is wiped on restart
+      - { key: ECP_ENGINE_DATABASE_URL, sync: false }
+      - { key: ECP_READER_DATABASE_URL, sync: false }
+      - { key: ECP_MFA_KEY, sync: false }
+      - { key: ECP_URL_SECRET, sync: false }

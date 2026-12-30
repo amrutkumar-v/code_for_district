@@ -38,7 +38,8 @@ await transaction(db.engine, async (c) => {
     accounts[user.id] = { username, password, role: user.role, totpSecretHex: secret?.toString('hex') };
   }
 });
-writeFileSync('server/.accounts.json', JSON.stringify(accounts, null, 2));
-console.log(`Seeded ${Object.keys(accounts).length} sample accounts. Credentials: server/.accounts.json (never commit).`);
+const accountsFile = process.env.ECP_ACCOUNTS_FILE || 'server/.accounts.json'; // a hosted seed must not overwrite the local one
+writeFileSync(accountsFile, JSON.stringify(accounts, null, 2));
+console.log(`Seeded ${Object.keys(accounts).length} sample accounts. Credentials: ${accountsFile} (never commit).`);
 await db.engine.end();
 await db.reader.end();

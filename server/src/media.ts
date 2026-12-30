@@ -26,6 +26,9 @@ const ALLOWED: Record<Kind, RegExp> = {
   video: /^video\//,
 };
 
+/** Hosts without a persistent disk keep the bytes in PostgreSQL, so one database dump backs up everything. */
+const inDatabase = () => process.env.ECP_EVIDENCE_STORE === 'database';
+
 export async function storeMedia(
   db: Db, dir: string, user: User, id: string, kind: string, name: string, bytes: Buffer
 ) {
@@ -38,15 +41,20 @@ export async function storeMedia(
 
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const storageName = randomBytes(24).toString('hex');
-  await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, storageName), bytes, { flag: 'wx' });
+  if (!inDatabase()) {
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, storageName), bytes, { flag: 'wx' });
+  }
   const cleanName = name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(0, 160) || 'evidence';
   try {
-    await db.engine.query(
-      `insert into ecp.media (id, kind, name, mime_type, size_bytes, sha256, storage_name, uploaded_by, check_post_id)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [id, kind, cleanName, mime, bytes.length, sha256, storageName, user.id, user.checkPostId ?? null]
-    );
+    await transaction(db.engine, async (c) => {
+      await c.query(
+        `insert into ecp.media (id, kind, name, mime_type, size_bytes, sha256, storage_name, uploaded_by, check_post_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [id, kind, cleanName, mime, bytes.length, sha256, storageName, user.id, user.checkPostId ?? null]
+      );
+      if (inDatabase()) await c.query('insert into ecp.media_blobs (storage_name, bytes) values ($1,$2)', [storageName, bytes]);
+    });
   } catch (err) {
     await rm(path.join(dir, storageName), { force: true }); // nothing refers to this copy
     if ((err as { code?: string }).code !== '23505') throw err;
@@ -89,8 +97,11 @@ export function checkSignature(secret: string, id: string, userId: string, exp: 
   if (!ok) throw new HttpError(403, 'LINK_EXPIRED', 'This evidence link has expired.');
 }
 
-export async function readContent(dir: string, media: { storage_name: string; sha256: string }): Promise<Buffer> {
-  const bytes = await readFile(path.join(dir, media.storage_name));
+export async function readContent(db: Db, dir: string, media: { storage_name: string; sha256: string }): Promise<Buffer> {
+  const bytes: Buffer | undefined = inDatabase()
+    ? (await db.engine.query('select bytes from ecp.media_blobs where storage_name = $1', [media.storage_name])).rows[0]?.bytes
+    : await readFile(path.join(dir, media.storage_name));
+  if (!bytes) throw new HttpError(500, 'INTEGRITY', 'Stored evidence is missing.');
   if (createHash('sha256').update(bytes).digest('hex') !== media.sha256) {
     throw new HttpError(500, 'INTEGRITY', 'Stored evidence failed its integrity check.');
   }

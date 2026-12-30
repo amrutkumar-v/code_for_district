@@ -373,7 +373,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (verify) {
     const b = await json(req);
     const m = await media.authorizeMedia(db, user, verify[1]);
-    await media.readContent(EVIDENCE_DIR, m); // the stored bytes still match the hash taken at upload
+    await media.readContent(db, EVIDENCE_DIR, m); // the stored bytes still match the hash taken at upload
     const match = b.expectedSha256 === m.sha256;
     const out = await runCommand(db, {
       name: 'recordEvidenceCheck',
@@ -410,7 +410,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (content) {
     media.checkSignature(URL_SECRET, content[1], user.id, url.searchParams.get('exp') ?? '', url.searchParams.get('sig') ?? '');
     const m = await media.authorizeMedia(db, user, content[1]);
-    const bytes = await media.readContent(EVIDENCE_DIR, m);
+    const bytes = await media.readContent(db, EVIDENCE_DIR, m);
     res.writeHead(200, {
       ...SECURITY_HEADERS,
       'Content-Type': m.mime_type,
