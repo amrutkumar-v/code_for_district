@@ -10,3 +10,7 @@ test-results
 playwright-report
 redesign-screens
 *.local
+
+# Never include Neon link metadata or root database credentials.
+.env
+.neon

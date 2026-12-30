@@ -21,9 +21,13 @@
     "server:test": "node server/tests/integration.mjs",
     "server:migrate": "node --env-file=server/.env server/scripts/migrate.mjs",
     "server:accept": "sh server/tests/acceptance.sh",
-    "build:backend": "tsc -b && vite build --mode backend --outDir dist-backend"
+    "build:backend": "tsc -b && vite build --mode backend --outDir dist-backend",
+    "server:setup:neon": "node --env-file-if-exists=.env --env-file-if-exists=.env.local server/scripts/hosted-setup.mjs",
+    "server:start:neon": "node --env-file=server/.data/hosted/runtime.env server/dist/main.js"
   },
   "dependencies": {
+    "@neon/config": "^1.20.2",
+    "@neon/env": "^2.2.3",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.96.0",
     "pg": "^8.23.1",

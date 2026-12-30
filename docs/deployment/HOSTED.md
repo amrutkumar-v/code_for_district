@@ -21,6 +21,29 @@ Synthetic data only. This is a hackathon demonstration, not a production or offi
 
 ## Deploy
 
+### Neon CLI setup (existing dedicated ECP project)
+
+Use the original Phase 24 hosted setup with the CLI-provided environment variables. Authenticate on your own laptop if necessary. Never paste the database password into chat or commit it.
+
+```powershell
+npm i -g neon@latest
+neon login
+neon init -y --org-id org-restless-mud-90715470 --project-id proud-sky-04857031 --branch production --services postgres
+neon deploy
+npm ci
+npm run build
+npm run build:backend
+npm run server:build
+npm run server:setup:neon
+npm run server:start:neon
+```
+
+The setup command reads `DATABASE_URL_UNPOOLED` first, then `DATABASE_URL`, then the original private URL file described below. It uses the direct owner connection only for migrations and role initialization. The runtime uses separate `ecp_engine` and `ecp_reader` database credentials, not the owner. Existing app-managed authentication and private database-backed evidence remain unchanged. `.env`, `.env.local`, `.neon`, and `server/.data/hosted/` are excluded from Git and the Docker context. Keep the generated `render.env` private, including the original MFA encryption key; setup refuses to regenerate secrets against a database already containing accounts. The local runtime is bound to loopback on port 8797, while Render uses HTTPS.
+
+Verify `http://127.0.0.1:8797/api/health` returns HTTP 200, sign in using the private `server/.data/hosted/accounts.json`, then test inspection creation and evidence upload/download. No real operational data may be used.
+
+### Existing manual setup alternative
+
 1. Create a free Neon project (region Singapore). Copy its connection string (direct, not pooled)
    into `server/.data/hosted/database-url.txt`. That folder is ignored by git.
 2. Run:

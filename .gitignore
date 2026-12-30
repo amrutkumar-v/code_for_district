@@ -13,3 +13,7 @@ server/.accounts.json
 server/.data/
 server/dist/
 dist-backend/
+.neon
+
+# Neon CLI may pull secrets here if this file already exists.
+.env
