@@ -39,6 +39,7 @@ fresh; run screens-scenario node server/tests/scenario.mjs
 fresh; run screens-conflicts node server/tests/browser.mjs
 fresh; run screens-policy node server/tests/csp.mjs
 fresh; run screens-phase23 node server/tests/phase23.mjs
+fresh; run screens-phase24 node server/tests/phase24.mjs
 stop
 # Leave the default build behind: no offline persistence of operational data.
 run build-backend npm run build:backend
