@@ -79,25 +79,85 @@ $env:ECP_ACCOUNTS_FILE="server/.data/hosted/accounts.json"; node server/scripts/
 - Application rollback: in Render, open Events and roll back to an earlier deploy.
 - Database: migrations only add. To undo one, restore the dump taken before it.
 
-## Local fallback
+## Local fallback (preserve existing data)
 
-Needs Docker Desktop; no internet once the images and packages are present. Map tiles need the
-internet; the built-in vector map does not. `load-local-demo.sh` resets the local sample database.
+Use Docker Desktop, the dedicated local `ecp-phase22-db` container and `server/.env`.
+This is separate from the Neon-backed local runtime started by `server:start:neon`. Stop
+that runtime (Ctrl+C in its terminal) **before** starting the local fallback on port 8797.
+Do not point `server/.env` at Neon or pass the hosted environment variables into the local scripts.
+
+**Existing initialized sample database:** from the project root in PowerShell:
 
 ```powershell
 docker start ecp-phase22-db
-```
-```powershell
-npm run server:build
-```
-```powershell
 npm run build:backend
-```
-```powershell
-sh server/scripts/load-local-demo.sh
-```
-```powershell
+npm run server:build
 npm run server:start
 ```
 
-Open http://127.0.0.1:8797. Accounts are in `server/.accounts.json`.
+Open http://127.0.0.1:8797 and check http://127.0.0.1:8797/api/health for
+`{"ok":true,"environment":"sample"}`. Use the local private `server/.accounts.json` credentials.
+Never copy the hosted accounts file over it.
+
+**First-time local Docker install only:** run `npm ci`, `npm run server:setup`,
+`npm run build:backend`, `npm run server:build`, then `npm run server:seed` before
+`npm run server:start`. Seeding an already populated database fails closed; do not reset
+an existing database to solve missing credentials. The frontend, local OCR and vector
+map can run offline once packages/images are installed, but live map tiles need internet.
+
+### Optional clean synthetic demonstration reset (destructive, not necessary for startup)
+
+Back up the local sample database and evidence first if you need them. From Git Bash
+with Docker available and **both servers stopped**:
+
+```bash
+sh server/scripts/load-local-demo.sh
+```
+
+This recreates the **local** sample database and local evidence only, generates new
+local sample credentials, and populates synthetic data. The guard refuses nonlocal
+database URLs or conflicting inherited database settings. The script preserves
+`server/.data/hosted/` (Neon URL, runtime settings, account and MFA secrets).
+It explicitly targets the local server and local accounts for loading demo records.
+It will not start when port 8797 already has a listener. Never use this reset on
+the hosted database. After the loader completes, run `npm run server:start`.
+
+### Last-resort UI-only fallback
+
+For a sample-data presentation without the database, run `npm run build` and
+`npm run preview -- --host 127.0.0.1`, then open the printed localhost URL.
+This is DEMO mode: it is not connected to Neon, does not prove server authorization
+or cross-device sync, and must never be used for real operational data.
+
+## Public deployment and repeatable verification
+
+- Public demo URL: https://ecp-shivamogga.onrender.com
+- Health: https://ecp-shivamogga.onrender.com/api/health
+- Render branch: `feat/neon-deployment-setup`; verified deployed version reported as `907654e`.
+- Hosted private account handover: `server/.data/hosted/accounts.json`, never committed.
+- The free Render instance may take time to wake. Warm it before judging and check
+  health. Auto-deploy is disabled; subsequent Git commits do not change the running app.
+- Keep only synthetic records in this environment. No real police data or public credentials.
+
+Repeat the read-only public responsive login/permission checks from a laptop with
+Playwright Chromium available:
+
+```powershell
+$env:ECP_BASE="https://ecp-shivamogga.onrender.com"
+npx playwright install chromium
+node server/tests/hosted-public-mobile.mjs
+```
+
+If Chrome is already installed, you can set `$env:CHROME_PATH` to its executable
+instead of downloading Playwright Chromium. The script checks the login at
+390×844, 768×1024 and 1440×900 in both languages, uncaught page errors, health,
+and the sign-in redirect for protected dashboard access. It does not create records.
+
+For the authenticated integration test, use the private hosted credentials with
+`server/tests/hosted-verify.mjs`. **Each run adds one synthetic inspection, incident and
+photo**; avoid rerunning it needlessly. For authenticated mobile verification, separately
+sign in as officer and supervisor and check inspection, evidence, dashboard, map,
+rosters, history and reporting on a real phone. Keep credentials and MFA secrets private.
+
+See [deployment verification report](PUBLIC_VERIFICATION.md) for the exact evidence
+and outstanding checks.
